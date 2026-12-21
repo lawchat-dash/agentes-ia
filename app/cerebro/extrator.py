@@ -685,7 +685,8 @@ def _conferir_valor_em_reais(extracao: Extracao) -> None:
 # Aposentadoria do próprio lead dita de passagem: "da minha aposentadoria", "me aposentei", "sou aposentado". Não vale
 # para quem ainda vai pedir ("vou me aposentar", "dei entrada na minha aposentadoria") nem aposentadoria parada.
 _APOSENTADO_NA_FALA = re.compile(r"\b(?:minha aposentadoria|me aposentei|sou aposentad[oa]|(?:to|estou) aposentad[oa]|"
-                                 r"recebo (?:a |minha )?aposentadoria)\b")
+                                 r"recebo (?:a |minha )?aposentadoria|"
+                                 r"(?:eu (?:ja )?|ja )so aposentad[oa])\b")      # 21/12: "Eu ja so aposentado" (sou, digitado errado)
 _NAO_E_APOSENTADO_HOJE = re.compile(
     r"\b(?:vou|quero|queria|pretendo|esperando|espero|antes de|entrada|pedir|pedido|encaminh\w*|processo)\b.{0,25}"
     r"\b(?:aposentar|aposentadoria)\b|\baposentadoria\b.{0,15}\b(?:cortad\w*|cessad\w*|suspens\w*|negad\w*|perdi)\b")

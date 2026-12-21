@@ -250,6 +250,9 @@ _ESPERA = ((re.compile(r"\b(?:estou|to|tou)(?: aqui)? (?:no hospital|internad\w*
            # 20/12: os pedidos de tempo mais comuns passavam e a cobrança saía 1 h depois.
            (re.compile(r"\b(?:quando|assim que|esperar|ate) (?:eu )?(?:peg\w+|sair|chegar|tiver)? ?(?:o )?(?:laudo|exame|resultado)\b"), 168.0),
            (re.compile(r"\bpreciso de um tempinho\b|\bna semana (?:eu )?vou ter tempo\b"), 72.0),
+           # 21/12 (consultoria dos 7 dias): "só quando eu tiver um tempinho" e "de manhã eu vou continuar" recebiam a cobrança 1 h depois.
+           (re.compile(r"\b(?:quando|assim que|na hora que) (?:eu )?tiver (?:um |com )?(?:tempinho|tempo)\b|\bpreciso ter um tempinho\b"), 24.0),
+           (re.compile(r"\bde manha (?:eu )?(?:vou |te |a gente )?(?:continu\w+|falo|chamo|respondo|termino|retorno|mando)\b"), 12.0),
            (re.compile(r"\b(?:assim que|quando|qdo) (?:eu )?(?:chegar|cheg\w+|estiver|sair)\b|\bchegando em casa\b|\bmeu intervalo\b|"
                        r"\b(?:na )?hora do almoco\b|\bfazendo um bico\b|\bexecutando tarefa\w*\b"), 5.0),
            (re.compile(r"\b(?:ja ja|daqui a pouco|so um (?:minut|instant|moment)\w*|pera ?i|um minutinho|ja te (?:mando|falo|respondo))\b"), 2.0),
@@ -260,7 +263,8 @@ _PROMETEU_VOLTAR = re.compile(
     r"\b(?:assim que|quando|na hora que|depois|vou (?:ver|falar|conversar|perguntar|dar uma olhada|pegar|buscar|procurar))\b.{0,90}"
     r"\b(?:(?:te|lhe) (?:mando|envio|retorno|aviso|respondo|passo|dou)|eu (?:ja )?(?:mando|envio|retorno|respondo|aviso)|"
     r"e (?:te )?(?:mando|envio|mostro))\b|\b(?:vou|preciso) (?:falar|conversar) com (?:o |a )?(?:meu|minha)\b|\bentro em contato\b|"
-    r"\boutra hora (?:eu|a gente)\b|\bvou esperar um tempo\b")
+    r"\boutra hora (?:eu|a gente)\b|\bvou esperar um tempo\b|"
+    r"\bvou (?:so )?(?:mostrar|falar|conversar) (?:pro|pra|para|ao|a|com) (?:o |a )?(?:meu|minha)\b")      # 21/12: "vou mostrar pro meu marido"
 _PEDE_AMANHA = re.compile(
     r"\b(?:pode(?:mos)?|podia|poderia|posso|vamos|deixa\w*|so|ate|quer\w*|prefiro|melhor)\b.{0,40}\bamanha\b|"
     r"\bamanha\b.{0,50}\b(?:falo|fala\w*|falamos|converso|conversa\w*|chamo|mando|envio|passo|assino|assinar|termin\w+|continu\w+|respond\w+|"
@@ -276,7 +280,8 @@ _NARRA_AMANHA = re.compile(r"\b(?:trabalhava|acorda|voltar ao trabalho|retornar 
 _NAO_E_DIA = (r"(?! (?:vez|via|passad|opcao|pessoa|cirurgia|pericia|parte|inspecao|visita|parcela|dose|tentativa|filh|"
               r"operacao|consulta|etapa|feira passad))")
 _DIA_PEDIDO = (r"(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: ?feira)?\b" + _NAO_E_DIA + r"|semana que vem|(?:proxima|outra) semana|mes que vem|"
-               r"(?:uns|alguns|mais uns) dias|(?:essa |a |na )?virada (?:de|do) ano|(?:fim|final) do ano|ano que vem")
+               r"(?:uns|alguns|mais uns) dias|(?:essa |a |na )?virada (?:de|do) ano|(?:fim|final) do ano|ano que vem|"
+               r"depois de amanha|amanha")        # 21/12: "vamos deixar para amanhã" também é dia pedido
 _ACAO_DEPOIS = (r"(?:falo|falar|falamos|fala|falaremos|converso|conversa|conversar|conversamos|volto|voltamos|voltar|chamo|chamar|"
                 r"respondo|responder|retomo|retomar|retorno|retornar|ligar|liga|ligo|marcar|marcamos|deixar|deixa|vejo|"
                 r"assino|assinar|aguardar|aguasdar|esperar|espero|passar|entro em contato|te mando|mandar)")
@@ -285,6 +290,11 @@ _SO_O_DIA = re.compile(rf"^(?:(?:pode ser|so|na|ate|talvez|agora so) )*(?:{_DIA_
                        r"(?: (?:de|a|pela|na) (?:manha|tarde|noite))?(?: (?:ok|ta|tudo bem|blz|pode ser|obrigad[oa]))*$")
 _NAO_E_PEDIDO = re.compile(r"\b(?:fui|falei|conversei|liguei|foi|era|estava|aconteceu|cai|trabalh\w*|toda|todo|desde|"
                            r"pericia|audiencia|ultima|passada|passado|sofri|acidente|quebrei|machuquei|atestado|licenca|embora)\b")
+# 21/12 (consultoria dos 7 dias): "amanhã" entrou nos dias pedidos. "Não vou deixar pra amanhã", "ainda hoje" e o
+# compromisso de amanhã (cirurgia, consulta, exame) não são pedido de adiar: a IA responde como antes.
+_AMANHA_NAO_E_PEDIDO = re.compile(r"\bnao (?:vou|quero|vamos|posso|da (?:pra|para)) (?:\w+ ){0,2}(?:deixar|esperar|aguardar)\b|"
+                                  r"\bhoje mesmo\b|\bainda hoje\b|\b(?:cirurgia|operar|operacao|consulta|exame|medico|internar|"
+                                  r"internacao|faz|fazem|completa)\b")
 
 
 def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
@@ -297,7 +307,9 @@ def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
         if regras.periodo_de_sossego(fala):              # "não me incomoda no meu final de semana" (6d9055fb)
             return str(fala)
         t = _limpo(fala)
-        if t and len(t) <= 200 and not _NAO_E_PEDIDO.search(t) and _PEDE_OUTRO_DIA.search(t):
+        if t and len(t) <= 200 and not _NAO_E_PEDIDO.search(t) and (achado := _PEDE_OUTRO_DIA.search(t)):
+            if "amanha" in achado.group(0) and _AMANHA_NAO_E_PEDIDO.search(t):
+                continue
             return str(fala)
     return junta if _limpo(junta) and _SO_O_DIA.match(_limpo(junta)) else None
 
@@ -324,6 +336,10 @@ def quando_pediu(falas: list[str] | str | None, agora: Any) -> Any | None:
     dia = next((n for nome, n in _DIAS_DA_SEMANA.items() if re.search(rf"\b{nome}\b(?: ?feira)?{_NAO_E_DIA}", t)), None)
     if dia is not None:
         dias = (dia - agora.weekday()) % 7 or 7
+    elif re.search(r"\bamanha\b", t):
+        if "depois de amanha" in t:
+            return (agora + timedelta(days=2)).replace(hour=hora, minute=0, second=0, microsecond=0)
+        return None         # "amanhã" segue com a conta que já existia: 24 h da fala, ou a hora dita ("amanhã às 11:40")
     else:
         return agora + timedelta(days=30 if "mes que vem" in t else 7 if "semana" in t else 3)
     return (agora + timedelta(days=dias)).replace(hour=hora, minute=0, second=0, microsecond=0)
@@ -446,7 +462,7 @@ def nao_sabe_ler(historico: list[dict[str, Any]]) -> bool:
     from app.cerebro import turno
 
     # "Não sei escrever direito" (7e706c98, b6a3af9e) escreve mal, mas lê: só a leitura conta.
-    return any((trecho := turno._nao_le_de_quem_fala(_normal(m.get("texto")))) and re.search(r"\bler\b|\ble\b|\bleio\b|analfab|letra|entendo|assinar", trecho)
+    return any((trecho := turno._nao_le_de_quem_fala(_normal(m.get("texto")))) and re.search(r"\bler\b|\ble\b|\bleio\b|a[nm]al?fab|letra|entendo|assinar", trecho)
                for m in historico or [] if m.get("autor") == "lead" and not str(m.get("texto") or "").startswith(("[O lead enviou", "Usuário enviou")))
 
 
@@ -1827,6 +1843,29 @@ def retoque(textos: list[str], toque: Toque) -> str | None:
     return None
 
 
+# 21/12 (consultoria dos 7 dias, 12 lembretes): "É importante para a análise que você tenha o laudo médico. Conseguiu
+# agendar a consulta?", "Você não tem nenhum comprovante do INSS para a gente começar a analisar?". Documento nunca trava
+# o caso (dono, 20/12). Quando foi o lead que prometeu o documento ("vou pegar meus exames amanhã"), perguntar por ele é certo.
+_PAPEL = r"(?:laudos?|relatorio medico|atestados?|exames?|documento medico|comprovantes?|pericia|consulta|cad ?unico)"
+_COBRA_DOCUMENTO = re.compile(
+    r"\be importante\b.{0,60}\b(?:tenha|ter|tiver|conseguir|consiga|pegar|pegue|levar)\b.{0,30}\b" + _PAPEL + r"\b|"
+    r"\b(?:so falta|falta so|(?:para|pra) nao travar)\b.{0,60}\b" + _PAPEL + r"\b|"
+    r"\b" + _PAPEL + r"\b.{0,40}\b(?:(?:para|pra) nao travar|so falta)\b|"
+    r"\bconseguiu (?:agendar|marcar)\b.{0,30}\b(?:consulta|pericia|medico|cras|cad ?unico)\b|"
+    r"\bnao tem (?:nenhum|nenhuma|algum|alguma)\b.{0,30}\b" + _PAPEL + r"\b.{0,60}\b(?:comecar|analis\w*|seguir)\b|"
+    r"\bnovidades? (?:sobre|d[oa]|com) (?:o |a |os |as )?" + _PAPEL + r"\b")
+_PROMETEU_O_PAPEL = re.compile(r"\b(?:vou|irei|ia|preciso|tenho que|fiquei de|falta)\b.{0,40}\b(?:laudos?|exames?|atestados?|"
+                               r"relatorio|consulta|pericia|comprovantes?|cad ?unico|medico)\b")
+
+
+def cobra_documento(normal: str, historico: list[dict[str, Any]]) -> bool:
+    """O lembrete cobra laudo, documento, perícia ou CadÚnico como condição, sem o lead ter prometido trazer."""
+    if not _COBRA_DOCUMENTO.search(normal):
+        return False
+    falas = [_limpo(m.get("texto")) for m in historico or [] if m.get("autor") == "lead"][-3:]
+    return not any(_PROMETEU_O_PAPEL.search(f) for f in falas)
+
+
 def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sistema: str, toque: Toque) -> str | None:
     """Por que esta versão não pode sair, em palavras que servem para pedir a reescrita. None = pode."""
     junto = "\n".join(textos)
@@ -1838,6 +1877,9 @@ def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sis
         return f"diz \"{achado.group(0)}\", que só vale no auxílio-acidente: tire"
     if achado := _DESPEDIDA.search(normal):
         return f"se despede ou fala de mandar mensagem (\"{achado.group(0)}\"): tire"
+    if cobra_documento(normal, historico):
+        return ("cobra laudo, documento, perícia ou cadastro como se isso travasse o caso: diga que dá para seguir sem "
+                "isso agora e faça a pergunta que ficou parada")
     inicio = (toque.etapa or "sdr") in ("sdr", "periododegraca")
     com_ponto = re.sub(r"[^\w$%?.! ]+", " ", _normal(junto))
     if (inicio or toque.etapa == "closer") and (achado := _PROGRESSO_FALSO.search(normal)):

@@ -235,7 +235,7 @@ _PEDIDO_DE_TEMPO = re.compile(r"\b(?:depois|mais tarde|amanha|agora nao|agora n|
                               r"trabalh\w*|volto|retomo|chamo|aviso|te falo|tempo|calma|aguard\w*|esper\w*|semana|"
                               r"mes que vem|nao (?:me )?mand\w*|para(?:r)? de mandar|viaj\w*|hospital|medico|internad\w*|"
                               r"dirigindo|nao posso|nao da|nao consigo|outra hora|outro dia|quando (?:eu )?puder|"
-                              r"melhorar|resolver|acalmar)\b")
+                              r"melhorar|resolver|acalmar|pensar|retorno|retornar)\b")
 MARCA_CONTATO_INTERNO = "_contato_interno_avisado"
 _TAREFA_INTERNA = re.compile(r"\bprazo final\b|\bpedir (?:ao|a|para o|para a|pro|pra) (?:autor|autora)\b|\bparte autora\b|"
                              r"\bdocumentos (?:estao )?no drive\b")
@@ -574,6 +574,8 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
         return "conteudo"
     if _responde_o_nome(entrada, palavras):
         return "conteudo"                   # 13/12 (Coelho): "Lea" a "me diz seu nome?" virou "Não entendi bem"
+    if _sim_digitado_errado(entrada, palavras):
+        return "conteudo"                   # 21/12: "Sum", "Som", "Sm" a uma pergunta de sim ou não
     if sum(len(p) for p in palavras) <= 3 or all(_TECLADO.fullmatch(p) for p in palavras):
         return "vazio"
     if any(p in _RESPOSTA_CURTA for p in palavras):
@@ -591,6 +593,16 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
 # uma pergunta aberta (qual, o que, como, onde, profissão, função) são a resposta.
 _PERGUNTA_ABERTA = re.compile(r"\b(?:qual|quais|o que|como|onde|quem|profissao|funcao|trabalhava|trabalha|fazia|cidade|"
                               r"gasto\w*|remedio\w*|tratamento|nome)\b")
+
+
+def _sim_digitado_errado(entrada: Entrada, palavras: list[str]) -> bool:
+    """21/12 (consultoria dos 7 dias): "Sum" a "Você recebeu auxílio-doença?" virava "Não entendi bem". Depois de pergunta
+    aberta ("qual era a sua profissão?") continua sem leitura."""
+    from app.cerebro import resposta_curta
+
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
+    return bool(pergunta) and not _PERGUNTA_ABERTA.search(pergunta) \
+        and bool(resposta_curta.SIM_DIGITADO_ERRADO.match(" ".join(palavras)))
 
 
 def _responde_o_nome(entrada: Entrada, palavras: list[str]) -> bool:
@@ -1655,8 +1667,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                                   and "grupo familiar" in normalizar_texto(g.orientacao))]
         if _preco_lido_ao_contrario(entrada.novas, textos_ditos):
             guardas.append(_Guarda("preco_lido_ao_contrario", ORIENTACAO_PRECO_AO_CONTRARIO))
-        if etapa == "closer" and not destino and _segurou_o_preco(entrada, textos_ditos):
+        if etapa in ("closer", "contratos") and not destino and _segurou_o_preco(entrada, textos_ditos,
+                                                                                 com_marca=etapa == "closer"):
             guardas.append(_Guarda("preco_segurado", ORIENTACAO_PRECO_SEGURADO))     # leve: refaz uma vez
+        elif etapa in ("closer", "contratos", "assinatura") and _nao_ganhar_sem_resposta(entrada, textos_ditos):
+            guardas.append(_Guarda("nao_ganhar_sem_resposta", ORIENTACAO_E_SE_NAO_GANHAR))     # conselho (21/12)
         if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
@@ -1769,6 +1784,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if repetida := _repetiu_a_fala_de_antes(entrada, textos_ditos):
             guardas.append(_Guarda("repetiu_a_fala", ORIENTACAO_REPETIU_A_FALA.format(             # conselho
                 lead=" ".join(entrada.novas)[:60], frase=repetida[:200])))
+        # Consultoria dos 7 dias (dono, 21/12): três conselhos novos; a IA refaz uma vez e a resposta seguinte sai como está.
+        if termo := _termo_interno_dito(entrada, textos_ditos):
+            guardas.append(_Guarda("termo_interno", ORIENTACAO_TERMO_INTERNO.format(termo=termo)))             # conselho
+        if etapa in ("sdr", "periododegraca") and (afirmado := _afirmou_sem_o_lead_dizer(entrada, saida, textos_ditos)):
+            guardas.append(_Guarda("afirmou_sem_o_lead_dizer", ORIENTACAO_AFIRMOU.format(                      # conselho
+                frase=afirmado[0][:160], motivo=afirmado[1])))
+        if (etapa == "sdr" and destino in (None, "", "sdr") and _familia(produto) == "auxilio_acidente"
+                and not any(g.codigo == "doenca_sem_acidente_no_sdr" for g in guardas)
+                and _nega_o_acidente_e_segue(entrada, textos_ditos)):
+            guardas.append(_Guarda("acidente_negado", ORIENTACAO_ACIDENTE_NEGADO))                             # conselho
         if _familia(produto) == "auxilio_acidente" and _so_depois_que_acabar(textos_ditos):
             guardas.append(_Guarda("so_depois_que_acabar", ORIENTACAO_SO_DEPOIS_QUE_ACABAR))   # leve: refaz uma vez
         if _familia(produto) == "auxilio_acidente" and any(_PERGUNTA_DE_PENSAO.search(normalizar_texto(q))
@@ -4277,6 +4302,12 @@ def _pediu_outro_dia(novas: list[str], historico: list[dict[str, Any]] | None = 
     if any(re.search(r"\b(?:quando|que dia|mes e ano|data)\b.*\b(?:acidente|aconteceu|foi|saiu)\b", normalizar_texto(q))
            for t in _ultimo_bloco_sem_o_lead(historico or []) for q in _PERGUNTA.findall(t)):
         return False                          # "Segunda" responde à data do acidente
+    # 21/12: "Amanhã" a "quando é a sua perícia?" ou "que dia você pega o laudo?" é resposta, não pedido de adiar.
+    if re.search(r"\bamanha\b", normalizar_texto(" ".join(str(t or "") for t in novas))) and any(
+            re.search(r"\b(?:quando|que dia|qual dia|que horas|data)\b", q := normalizar_texto(p))
+            and not re.search(r"\b(?:continu\w*|fal\w*|convers\w*|retom\w*|cham\w*|respond\w*|volt\w*)\b", q)
+            for t in _ultimo_bloco_sem_o_lead(historico or []) for p in _PERGUNTA.findall(t)):
+        return False
     return not re.search(r"\bescritorio\b|\bpessoalmente\b|\bpresencial\b|\bvou ai\b",
                          normalizar_texto(" ".join(str(t or "") for t in novas))) \
         and agente_fu.pediu_outro_dia([str(t or "") for t in novas if str(t or "").strip()]) is not None
@@ -5698,6 +5729,7 @@ def _audios_nao_ouvidos_seguidos(entrada: Entrada, saida: Saida, etapa: str) -> 
 _NAO_LE_PRA_MIM = re.compile(r"\bquem le (?:as mensagens |isso |tudo )?(?:pra|para) mim\b|"
                              r"\b(?:que|e quem) le (?:as mensagens |isso |tudo )?(?:pra|para) mim\b")
 _NAO_LE_EU = re.compile(
+    r"\ba[nm]al?fabet\w*|\bnao (?:estou |to |tou )?(?:consigo|conseguindo) (?:enxergar|ver|ler) (?:\w+ )?letras?\b|"      # 21/12
     r"\bnao (?:sei|consigo|aprendi a) ler\b(?! (?:agora|ainda|isso|esse|essa|ingles|pdf|arquivo|(?:o|a|os|as) "
     r"(?:pdf|arquivo|contrato|laudo|documento|mensage|foto|link|print)))|"
     r"\bnao leio\b(?! (?:ingles|agora|ainda|o |a ))|\banalfabet\w*|\bmal sei ler\b|\bsei ler (?:muito )?pouco\b|"
@@ -5838,13 +5870,27 @@ _MILITAR_QUE_SOCORREU = re.compile(
 FAMILIAS_COM_VINCULO = ("auxilio_acidente", "salario_maternidade", "previdenciario")
 
 
+# 21/12 (consultoria dos 7 dias): "Soldado" a "qual era a sua profissão na época?" seguiu a triagem sem a pergunta do regime.
+# Só a resposta curta à pergunta da profissão: "o soldado que me socorreu" e o cabo de aço do relato não contam.
+_POSTO_MILITAR = re.compile(r"^(?:eu )?(?:era |sou |fui )?(?:soldado|sargento|tenente|cabo|policial militar)"
+                            r"(?: d[oa] (?:exercito|pm|policia|policia militar|marinha|aeronautica))?$")
+
+
+def _posto_militar_na_profissao(entrada: "Entrada") -> bool:
+    from app.cerebro import resposta_curta
+
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
+    return bool(re.search(r"\bprofissao\b|\btrabalhava (?:com|de|como)\b|\bfuncao\b", pergunta)) and any(
+        _POSTO_MILITAR.match(normalizar_texto(str(t or "")).strip()) for t in entrada.novas or [])
+
+
 def _falou_de_militar(entrada: "Entrada", saida: "Saida", produto: Any) -> bool:
     """O lead falou do serviço militar (exército, PM, bombeiro militar) nas famílias com vínculo (nunca no BPC), e a
     pergunta do regime ainda não foi feita nem respondida."""
     from app.cerebro.extrator import PERGUNTA_DO_REGIME, normalizar
 
-    if _familia(produto) not in FAMILIAS_COM_VINCULO or not _MILITAR.search(
-            _MILITAR_QUE_SOCORREU.sub(" ", _so_o_que_o_lead_escreveu(entrada.novas))):
+    if _familia(produto) not in FAMILIAS_COM_VINCULO or not (_MILITAR.search(
+            _MILITAR_QUE_SOCORREU.sub(" ", _so_o_que_o_lead_escreveu(entrada.novas))) or _posto_militar_na_profissao(entrada)):
         return False
     if PERGUNTA_DO_REGIME.search(normalizar(" ".join(_ultima_resposta_da_ia(entrada.historico)))):
         return False                          # o lead está respondendo à pergunta do contracheque
@@ -7427,7 +7473,9 @@ _ASSUNTO_ANTES_DO_CLOSER = {
     "tem_advogado_no_caso": re.compile(r"\ba[dv]?[ei]?vogad\w*\b|\boutro escritorio\b"),
 }
 _SERVIDOR_NA_FALA = re.compile(r"\b(?:funcionari[oa]|servidor[a]?) public[oa]\b|\b(?:trabalh\w+|motorista|concursad[oa]) "
-                               r"(?:\w+ ){0,2}(?:prefeitura|(?:pro|pelo) estado)\b")
+                               r"(?:\w+ ){0,2}(?:prefeitura|(?:pro|pelo) estado)\b|"
+                               # 21/12: "trabalho de contrato pla prefeitura municipal a 23 anos"
+                               r"\b(?:contrato|contratad[oa]|temporari[oa]|comissionad[oa]) (?:\w+ ){0,3}(?:prefeitura|municipio|camara)\b")
 _DOCUMENTO_QUE_NAO_E_MEDICO = re.compile(r"\b(?:rural|roca|pesca|produtor|pronaf|sindicato|cpf|rg|certidao)\b")
 # O que o lead contou sem ninguém perguntar. "Sequela" solta não vale: está no texto pronto do anúncio (c9e8db83).
 _CONTOU_ANTES_DO_CLOSER = {
@@ -8008,6 +8056,8 @@ _INVALIDEZ_FUTURA = re.compile(r"\b(?:quero|queria|vou|vai|pedir|pedindo|batalha
 _PERGUNTOU_CARTEIRA = re.compile(r"\b(?:carteira assinada|registrad[oa]|clt|fichad[oa])\b")
 _TAVA_REGISTRADO = re.compile(r"\b(?:es)?tav[ao] (?:\w+ )?(?:registrad[oa]|fichad[oa]|de carteira assinada)\b")
 _SIM_COM_EMPRESA = re.compile(r"^sim\b.{0,60}\b(?:empresa|firma|registrad\w*|carteira|fichad\w*|clt|pela|na)\b")
+_DESCONTO_EM_FOLHA = re.compile(r"\bdescontad[oa] (?:em|na) folha\b(?!.*\b(?:emprestimo|consignado|pensao)\b)"
+                                r"|\bdescontav\w+ (?:em|na) folha\b")
 _SIM_MAS_SEM_REGISTRO = re.compile(r"\b(?:nao|sem registro|sem carteira|mei|autonom\w*|bico|informal|por conta)\b")
 
 
@@ -8061,7 +8111,9 @@ def _clt_pelo_sim(entrada: Entrada, saida: Saida) -> None:
             or _clt_de_outro_tempo(entrada):
         return
     primeira = normalizar_texto(next((t for t in entrada.novas or [] if str(t).strip()), "") or "")
-    if _SIM_COM_EMPRESA.search(primeira) and not _SIM_MAS_SEM_REGISTRO.search(primeira):
+    # 21/12 (consultoria dos 7 dias): "Já vinha descontado em folha" à pergunta da carteira e a IA perguntou de novo.
+    if (_SIM_COM_EMPRESA.search(primeira) or (len(primeira) <= 60 and _DESCONTO_EM_FOLHA.search(primeira))) \
+            and not _SIM_MAS_SEM_REGISTRO.search(primeira):
         saida.fatos_novos.append({"chave": "vinculo_na_data", "valor": "clt", "trecho": primeira[:200],
                                   "fonte": "extrator"})
         saida.fatos_depois["vinculo_na_data"] = "clt"
@@ -8091,7 +8143,10 @@ _LIMITACAO_DE_HOJE = re.compile(
     r"\b" + _PARTE_DO_CORPO + r"\b(?: \w+){0,3} nao (?:\w+ )?(?:mexe|mexo|fecha|fecho)\b|"
     r"\b(?:sinto|sente|continuo com|continua com|vivo com|fiquei com)\b(?: \w+){0,3} (?:dor|dores|dormencia|formigamento|inchaco)\b|"
     r"\b(?:ainda|hoje|ate hoje|hoje em dia|sempre)\b(?: \w+){0,4} (?:doi|doe|doendo|manco|manca|mancando|incha|inchad\w*|trava)\b|"
-    r"\b(?:ando|fiquei|anda|ficou) mancando\b")
+    r"\b(?:ando|fiquei|anda|ficou) mancando\b|"
+    # 21/12 (consultoria dos 7 dias): "hoje estou sem trabalhar pq nao aguento", "me gerou 4 hernias de disco", "não aguento trabalhar"
+    r"\bsem trabalhar (?:\w+ ){0,2}nao aguento\b|\bnao (?:\w+ )?aguento (?:mais )?trabalhar\b|"
+    r"\b(?:gerou|causou|deixou|fiquei com|ficou com)(?: \w+){0,3} (?:hernias?|bursite|tendinite|artrose)\b")
 _SEM_LIMITACAO_HOJE = re.compile(
     r"\b(?:nao|sem|nenhuma?|nunca)\b(?: \w+){0,3} (?:sequela|limitac)\w*|\bnao (?:sinto|sente|tenho)\b(?: \w+){0,3} (?:dor|dores|nada)\b|"
     r"\b(?:fiquei|estou|to|tou|ficou) (?:100|cem|bem|bom|boa|normal|curad\w*|recuperad\w*)\b|\brecuperei (?:bem|total\w*)\b")
@@ -11311,7 +11366,10 @@ _NAO_SABE_LER = re.compile(r"nao (sei|consigo|sabe|sabemos) (ler|escrever)|nao l
                            r"minha vista|letra (?:e )?miud|nao tem como eu ler|nao consigo (?:ler|enxergar)|pouco sei ler|"
                            r"sei ler pouco|ruim(?:zao)? (?:pra|para|de) ler|demor\w* (?:muito )?(?:pra|para) ler|"
                            r"leio (?:mal|pouco|devagar)|nao (?:sou|e) bom (?:de|pra|para) (?:leitura|ler)|nao tenho estudo|"
-                           r"quem le pra mim|nao consigo ver (?:as )?letras|o que (?:voces )?escrevem nao aparece")
+                           r"quem le pra mim|nao consigo ver (?:as )?letras|o que (?:voces )?escrevem nao aparece|"
+                           # 21/12: "não estou conseguindo enxergar essas letras", "amalfabeto", "anafabeto"
+                           r"nao (?:estou |to |tou )?conseguindo (?:ler|enxergar|ver)|enxergar (?:as|essas|estas) letras|"
+                           r"a[nm]al?fabet")
 
 
 # 20/12 (Renata f87f2d0b): "estou sem óculos... se você não mandar mensagem de áudio, eu não vou" recebeu o áudio pronto e a
@@ -11741,7 +11799,11 @@ _PEDE_PRESENCIAL = re.compile(
     r"\b(?:pessoalmente|presencial\w*|pessoa a pessoa|cara a cara|ir (?:ai|ate ai|ate o escritorio|no escritorio|ao escritorio|"
     r"la no escritorio|la|conversar|falar)|vou ai|posso ir|da (?:pra|para) ir|passar (?:ai|no escritorio|la)|"
     r"(?:marcar|agendar) (?:um )?(?:horario|hora|atendimento|visita|reuniao)|visitar|atendimento (?:ai|no escritorio)|"
-    r"no escritorio de voces|ir ate voces|onde (?:voces )?atendem|vcs atendem (?:ai|la)|voces atendem (?:ai|la))\b")
+    r"no escritorio de voces|ir ate voces|onde (?:voces )?atendem|vcs atendem (?:ai|la)|voces atendem (?:ai|la)|"
+    # 21/12 (consultoria dos 7 dias): "queria marca um horário pra nós conversar", "eu vou lá e a gente conversa", "vou semana que vem no escritório"
+    r"(?:marcar|marca|agendar) (?:um |uma )?(?:horario|hora|dia) (?:pra|para|p) (?:nos|a gente|gente|agente|eu) (?:conversar|falar|ir)|"
+    r"vou (?:la|ai) (?:e|pra|para) (?:a gente|agente|nos|gente)? ?(?:conversa\w*|fala\w*)|"
+    r"vou (?:\w+ ){0,3}(?:no|ao|ate o) escritorio)\b")
 # Dados do contrato (CPF, RG, documentos, assinatura) que o lead prefere entregar pessoalmente: na mesma frase, um verbo de
 # entregar, o dado e o "pessoalmente/no escritório".
 _DADO_DO_CONTRATO = re.compile(r"\b(?:cpf|rg|identidade|documentos?|dados|papeis|papelada|contrato|assinatura)\b")
@@ -13896,22 +13958,133 @@ _LEAD_PERGUNTA_PRECO = re.compile(
     r"quanto custa|quanto (?:e|fica|seria) (?:o|a) (?:honorari\w*|valor do servico|taxa|porcentagem|cobranca)|honorari\w*|"
     r"qual (?:e )?(?:o )?valor (?:do|de|pra|para)|preco|porcentagem|percentual|tem (?:que|q) pagar|preciso pagar|"
     r"como (?:faz|faco|que faz|que faco|e que faz) (?:pra|para|p) (?:voce |voces |vcs? |a gente )?(?:da|dar|de|comecar|iniciar|"
-    r"inicio|seguir|fechar|contratar)|como (?:comeco|comecamos|eu comeco|inicia|iniciamos)|quero (?:comecar|fechar|contratar))\b")
+    r"inicio|seguir|fechar|contratar)|como (?:comeco|comecamos|eu comeco|inicia|iniciamos)|quero (?:comecar|fechar|contratar)|"
+    # 21/12 (consultoria dos 7 dias): "qual meu custo pela prestação de serviço de vcs", "e os valores?"
+    r"(?:qual|quais|quanto)(?: \w+){0,3} custos?|custos? (?:pel[oa]|d[oa]) (?:servico|prestacao|trabalho|advogad\w*|escritorio)|"
+    r"(?:quais|e) (?:sao )?os valores(?! (?:d[oa]|que|atrasad\w*|retroativ\w*|a receber)\b))\b")
 _ADIA_O_PRECO = re.compile(
     r"antes de falar (?:em|de|sobre|do|dos) (?:valor|preco|honorari)|assim que (?:eu )?terminar|"
     r"(?:ja|depois|logo|em seguida) (?:te |eu te )?(?:explico|falo|passo|conto) (?:os|dos|o|do|sobre os) (?:valores|valor|preco|honorari)|"
-    r"vantagens? fariam|faz sentido (?:pra|para) voce|quero te mostrar por que")
+    r"vantagens? fariam|faz sentido (?:pra|para) voce|quero te mostrar por que|na hora certa")
 _DIZ_O_PRECO = re.compile(r"honorari|\d+ ?%|por ?cento|porcentagem|\bparcela|\bdo (?:valor )?(?:retroativo|atrasado)")
 
 
-def _segurou_o_preco(entrada: Entrada, textos: list[str]) -> bool:
-    """O lead perguntou o valor ou como começar e a resposta adia o preço (vantagens, "depois te explico") sem dizê-lo."""
+def _segurou_o_preco(entrada: Entrada, textos: list[str], com_marca: bool = True) -> bool:
+    """O lead perguntou o valor ou como começar e a resposta adia o preço (vantagens, "depois te explico") sem dizê-lo.
+    `com_marca=False` (etapa de contratos): o ✅ do resumo dos dados não conta como bloco de vantagens."""
     pergunta = any(_LEAD_PERGUNTA_PRECO.search(normalizar_texto(t)) for t in entrada.novas or [])
     if not pergunta:
         return False
     resposta = normalizar_texto(" ".join(str(t or "") for t in textos))
-    return bool(_ADIA_O_PRECO.search(resposta) or "✅" in " ".join(str(t or "") for t in textos)) \
+    return bool(_ADIA_O_PRECO.search(resposta) or (com_marca and "✅" in " ".join(str(t or "") for t in textos))) \
         and not _DIZ_O_PRECO.search(resposta)
+
+
+# 21/12 (consultoria dos 7 dias, 6 leads): "E se eu não ganhar?" depois dos honorários e a IA devolveu "Conseguiu entender
+# certinho as condições dos honorários?". Conselho: a dúvida é respondida antes do próximo passo.
+_E_SE_NAO_GANHAR = re.compile(r"\be se (?:eu )?(?:nao|n) (?:ganhar|ganha|der certo|for aprovad\w*|conseguir|sair)\b|"
+                              r"\bse (?:eu )?perder(?:$| (?:a causa|o processo|a acao)\b)|\bpago (?:mesmo )?se (?:nao|perder)\b")
+_RESPONDE_NAO_GANHAR = re.compile(r"\bnao (?:paga|pagara|tem custo|ha custo|cobra\w*|precisa pagar|vai pagar|tem que pagar)\b|"
+                                  r"\bso (?:paga|pagara|cobra\w*|ha cobranca|tem cobranca)\b|\bsem custo\b|"
+                                  r"\bnenhum (?:valor|custo)\b|\bnada a pagar\b")
+ORIENTACAO_E_SE_NAO_GANHAR = (
+    "O lead perguntou o que acontece se o benefício não for aprovado e a sua resposta não respondeu a isso. Responda "
+    "primeiro a essa dúvida, em 1 ou 2 frases, com o que os honorários do roteiro dizem para esse caso; só depois siga "
+    "para o próximo passo. Não devolva só \"conseguiu entender?\".")
+
+
+def _nao_ganhar_sem_resposta(entrada: Entrada, textos: list[str]) -> bool:
+    if not any(_E_SE_NAO_GANHAR.search(normalizar_texto(str(t or ""))) for t in entrada.novas or []):
+        return False
+    return not _RESPONDE_NAO_GANHAR.search(normalizar_texto(" ".join(str(t or "") for t in textos)))
+
+
+# 21/12 (consultoria dos 7 dias, 11 leads): "o card não especifica se os primeiros pagamentos...", "ainda preciso completar a
+# triagem", "(BLOCO B)". Palavra de dentro do escritório não vai ao lead. Quando foi o lead que usou a palavra ("na triagem
+# do hospital", "o sistema do INSS"), repetir não é vazamento.
+_TERMO_INTERNO = re.compile(r"\b(cards?|triagem|bloco [a-d]|closers?|sdr)\b|\b(?:aqui )?no (?:nosso )?(sistema)\b(?! d[oe]s? )|"
+                            r"\bqual pergunta (?:eu )?faco\b|\bnao (?:esta |estao )?especifica(?:d[oa]s?)?\b|"
+                            r"\bja considerei essa informacao\b")
+ORIENTACAO_TERMO_INTERNO = (
+    "Você usou uma palavra de dentro do escritório (\"{termo}\"), que o lead não conhece. Reescreva com as palavras "
+    "dele (as condições, as perguntas, os seus dados), sem citar card, triagem, bloco ou sistema e sem explicar por que "
+    "está perguntando.")
+
+
+def _termo_interno_dito(entrada: Entrada, textos: list[str]) -> str | None:
+    do_lead = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+                                        + [str(t or "") for t in entrada.novas or []]))
+    for achado in _TERMO_INTERNO.finditer(normalizar_texto(" ".join(str(t or "") for t in textos))):
+        chave = (achado.group(1) or achado.group(2) or "").split(" ")[0].rstrip("s")
+        if chave and re.search(rf"\b{chave}", do_lead):
+            continue
+        return achado.group(0)
+    return None
+
+
+# 21/12 (consultoria dos 7 dias, 28 falas): "Em que mês de 2026 aconteceu?" sem o lead ter dito ano, "Vi que você recebeu
+# auxílio-doença na época" sem ele ter dito, "a queda" para quem não falou de queda. Três gatilhos objetivos; o que está
+# nas falas do lead, da equipe, do sistema ou na ficha nunca dispara.
+_FRASE_DE_DATA = re.compile(r"\b(?:acidente|aconteceu|ocorreu|mes de|saiu|saida|demitid\w*)\b")
+_TEMPO_RELATIVO = re.compile(r"\b(?:ano passado|ano retrasado|esse ano|este ano|neste ano|nesse ano|mes passado|semana passada|"
+                             r"ontem|hoje|anteontem|(?:ha|faz|fazem|tem) (?:\w+ ){0,2}(?:anos?|mes|meses|dias|semanas?)|"
+                             r"(?:anos?|mes|meses|dias|semanas?) atras|agora em|recente\w*)\b")
+_AFIRMA_AUXILIO_DOENCA = re.compile(r"\b(?:recebeu|ficou recebendo|chegou a receber|estava recebendo|recebia)\b.{0,25}\bauxilio doenca\b")
+_LEAD_FALOU_DE_AFASTAMENTO = re.compile(r"\bauxilio doenca\b|\bencost\w*|\bafastad\w*|\bb ?31\b|\bb ?91\b|\bincapacidade\b|"
+                                        r"\bpelo inss\b|\bno inss\b|\bbeneficio\b|\brecebi\b|\bpericia\b")
+_PALAVRA_DO_RELATO = (
+    (re.compile(r"\b(?:a|sua|da|na|essa|dessa|pela|com a) queda\b"), re.compile(r"\bqued|\bcai\b|\bcaiu\b|\bcair\b|\bcaindo\b|\btomb|\bescorreg|\bdespenc|\bderrub|\bcaimos\b|\bcaido\b"), "queda"),
+    (re.compile(r"\b(?:o|seu|esse|do|no|desse) acidente de moto\b"), re.compile(r"\bmoto|\bpilot|\bcapacete|\bgarupa"), "moto"),
+    (re.compile(r"\b(?:o|seu|esse|do|no|desse) acidente de carro\b"), re.compile(r"\bcarro|\bautomove|\bveicul|\bcolis|\bbatida|\bcapot|\bcaminh"), "carro"))
+ORIENTACAO_AFIRMOU = (
+    "Você afirmou algo que o lead não disse (\"{frase}\"): {motivo}. Use só o que está na conversa; o que falta, "
+    "pergunte de forma simples, sem sugerir a resposta.")
+
+
+def _afirmou_sem_o_lead_dizer(entrada: Entrada, saida: Saida, textos: list[str]) -> tuple[str, str] | None:
+    """(frase, motivo) quando a resposta traz ano, auxílio-doença ou palavra do relato que não está em lugar nenhum."""
+    conversa = list(entrada.conversa_inteira or []) + list(entrada.historico or [])
+    fonte = normalizar_texto(" ".join([str(m.get("texto") or "") for m in conversa if m.get("autor") != "você"]
+                                      + [str(t or "") for t in entrada.novas or []]))
+    fatos = {**(entrada.fatos or {}), **(entrada.fatos_sistema or {}), **(saida.fatos_depois or {})}
+    ficha = normalizar_texto(" ".join(str(v) for v in fatos.values() if v not in (None, "")))
+    auxilio = str(fatos.get("auxilio_doenca") or "")
+    for frase in _FRASE.findall(" ".join(str(t or "") for t in textos)):
+        normal = normalizar_texto(frase)
+        if _FRASE_DE_DATA.search(normal) and not _TEMPO_RELATIVO.search(fonte):
+            for ano in re.findall(r"\b(19[5-9]\d|20[0-4]\d)\b", normal):
+                if ano not in fonte and ano not in ficha and not re.search(rf"\b{ano[2:]}\b", fonte):
+                    return frase.strip(), f"ele não disse o ano {ano}: pergunte o mês e o ano, sem sugerir"
+        if ("?" not in frase and auxilio in ("", "nao", "nao_sabe") and (achado := _AFIRMA_AUXILIO_DOENCA.search(normal))
+                and not re.search(r"\b(?:se|caso|quem|quando|nao)\b", normal[:achado.end()])
+                and not _LEAD_FALOU_DE_AFASTAMENTO.search(fonte)):
+            return frase.strip(), "ele não disse que recebeu auxílio-doença: pergunte, não afirme"
+        for dito, do_lead, palavra in _PALAVRA_DO_RELATO:
+            if dito.search(normal) and not do_lead.search(fonte) and not do_lead.search(ficha):
+                return frase.strip(), f"ele não falou de {palavra}: pergunte como foi o acidente, com as palavras dele"
+    return None
+
+
+# 21/12 (consultoria dos 7 dias, 12 leads): "Não sofri acidente não" e a IA seguiu perguntando a data e a carteira "na época
+# do acidente". A trava da causa só vale depois de a IA perguntar se veio do trabalho; esta vale na hora em que ele nega.
+_NEGA_ACIDENTE_DIRETO = re.compile(
+    r"\bnao (?:sofri|tive|teve|houve|tenho) (?:nenhum |nem um |nem )?acidente\b(?! (?:de|no|na|do|da|em) )|"
+    r"\bnao fui eu\b.{0,25}\bacidente\b|\bnao aconteceu (?:nada|nenhum acidente|acidente)\b")
+ORIENTACAO_ACIDENTE_NEGADO = (
+    "O lead disse que não sofreu acidente. Não pergunte data, carteira nem profissão \"na época do acidente\" como se "
+    "houvesse um. Pergunte uma vez, curto, se ele procurava outro assunto ou se fala por outra pessoa; confirmando, siga "
+    "o que o roteiro manda para engano ou para outro benefício.")
+
+
+def _nega_o_acidente_e_segue(entrada: Entrada, textos: list[str]) -> bool:
+    if not any(_NEGA_ACIDENTE_DIRETO.search(normalizar_texto(str(t or ""))) for t in entrada.novas or []):
+        return False
+    falas = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+                                      + [str(t or "") for t in entrada.novas or []]))
+    if _ACIDENTE_CONCRETO.search(_NEGA_ACIDENTE_DIRETO.sub(" ", falas)):
+        return False
+    resposta = normalizar_texto(" ".join(str(t or "") for t in textos))
+    return _segue_triagem_do_acidente(textos) or bool(re.search(r"\bauxilio doenca\b.{0,30}\b(?:epoca|acidente)\b", resposta))
 
 
 # Conferência de 13/12 (Coelho e17f7065): o Closer desqualificou o aposentado, o sistema pôs a entrada do encerramento

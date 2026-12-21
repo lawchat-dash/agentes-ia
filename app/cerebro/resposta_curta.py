@@ -34,6 +34,9 @@ _NAO_SEI = r"nao sei|sei la|nao lembro|nao me lembro|nao tenho certeza|talvez|na
 # Cortesias que podem vir junto ("não, senhora, obrigado"): não mudam a resposta.
 _COMPLEMENTO = r"(?:\s+(?:senhor|senhora|sr|sra|moca|doutor|doutora|obrigad[oa]|obg|viu|ta|tá|ok|kk+|rs+|hein|ne|uai|so|mesmo))*"
 _SO_SIM = re.compile(rf"^(?:{_SIM})(?:\s+(?:{_SIM}))*{_COMPLEMENTO}$")
+# 21/12 (consultoria dos 7 dias): o "sim" a uma letra de distância, sozinho na mensagem. Só vale depois de uma pergunta de
+# sim ou não (resolver, abaixo); solto numa pergunta aberta continua sem leitura.
+SIM_DIGITADO_ERRADO = re.compile(rf"^(?:som|sm|sum|sin|sjm|sim+n?){_COMPLEMENTO}$")
 _SO_NAO = re.compile(rf"^(?:{_NAO})(?:\s+(?:{_NAO}))*{_COMPLEMENTO}$")
 _SO_NAO_SEI = re.compile(rf"^(?:{_NAO_SEI}){_COMPLEMENTO}$")
 # Começo da mensagem, separado do resto por pontuação ("Não, nunca tive advogado", "Sim! Fiquei mancando"). Sem a
@@ -411,7 +414,9 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
             if (meses := tempo_em_meses(normal)) is not None:
                 return [Resolvido(regra.chave, meses, texto.strip(), True)]
             continue
-        if (resposta := sim_nao(normal, texto)) is None:
+        if (resposta := sim_nao(normal, texto)) is None and SIM_DIGITADO_ERRADO.match(normal):
+            resposta = ("sim", True)        # 21/12: "Som", "Sm", "Sum" sozinhos a uma pergunta de sim ou não
+        if resposta is None:
             continue
         valor_sn, sozinha = resposta
         if not sozinha:
