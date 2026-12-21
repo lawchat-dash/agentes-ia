@@ -5532,6 +5532,10 @@ def _verbo_de_acidente_perto(texto: str, inicio: int, fim: int) -> bool:
     return False
 
 
+_FALA_DO_ACIDENTE = re.compile(r"\b(?:acident\w*|sofri|machuq\w*|machuc\w*|quebr\w*|cai|caiu|queda|atropel\w*|fratur\w*|cort(?:ei|ou)|"
+                               r"queim\w*|perdi|perdeu|operad\w*|cirurgia)\b")
+
+
 def _acidente_de_crianca(novas: list[str]) -> bool:
     """O lead conta que quem sofreu o acidente era criança (menos de 14 anos, idade mínima de aprendiz)."""
     texto = normalizar_texto(" ".join(novas or []))
@@ -5541,6 +5545,9 @@ def _acidente_de_crianca(novas: list[str]) -> bool:
             continue
         if _PARENTE_COM_IDADE.search(m.group(0)) and idades and not _verbo_de_acidente_perto(texto, m.start(), m.end()):
             continue
+        if m.group(0).startswith("quando ") and len(texto.split()) > 8 and not _FALA_DO_ACIDENTE.search(
+                texto[max(0, m.start() - 70):m.end() + 70]):
+            continue        # 21/12 (Elson cc90e859): "tenho carteira desde os 18, e já com meu pai quando era criança" é o trabalho
         return True
     return False
 

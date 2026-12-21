@@ -482,3 +482,13 @@ def test_nao_pergunta_o_tempo_do_auxilio_que_o_lead_nao_disse_ter_recebido():
     assert "não disse que recebeu" in _ajuste(["Sim muito"], pergunta, antes)
     assert _ajuste(["Sim"], pergunta, antes, auxilio_doenca="sim") is None
     assert _ajuste(["fiquei encostado"], pergunta, antes) is None
+
+
+@pytest.mark.parametrize("fala, crianca", [
+    ("Tenho a carteira assinada desde os 18 anos, comecei a trabalhar em função de trabalho mesmo assim e já com meu pai quando era "
+     "criança, praticamente. Nunca fiquei um ano inteiro sem assinar", False),                                        # cc90e859
+    ("a situação minha é bem complicada, quando eu era criança não estudei nada, infelizmente", False),
+    ("tive um acidente quando era criança, hoje tenho 31 anos", True), ("Quando era criança", True),
+    ("não foi em serviço, foi acidente de bicicleta quando era pequeno", True), ("eu tinha 9 anos de idade", True)])
+def test_falar_da_infancia_nao_e_acidente_na_infancia(fala, crianca):
+    assert turno._acidente_de_crianca([fala]) is crianca
