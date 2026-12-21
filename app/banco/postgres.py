@@ -918,6 +918,15 @@ class RepositorioPostgres:
                                                               PRODUTOS.get(origem.get("produto", "")) if origem.get("produto") not in (None, "nao_sei") else None) if x)
         return fatos
 
+    async def assinou_pela_equipe(self, id_lead) -> bool:
+        """Contrato assinado fora da IA: última conferência do link da equipe diz "assinou" ou o card está em "assinado"."""
+        return bool(await self._pool.fetchval(
+            """select exists (select 1 from agentesia_crm_espelho x where x.id_lead = $1::uuid and not x.arquivado
+                                and x.fase = 'assinado')
+                   or coalesce((select (e.detalhe->>'assinou')::boolean from agentesia_eventos e
+                                 where e.id_lead = $1::uuid and e.tipo = 'contrato_conferido'
+                                 order by e.criado_em desc limit 1), false)""", id_lead))
+
     async def _ultima_linha_da_assinatura(self, id_lead) -> str | None:
         return await self._pool.fetchval(
             """select a.resultado->>'linha_ia' from agentesia_acoes a

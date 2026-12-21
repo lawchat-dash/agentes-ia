@@ -1513,9 +1513,10 @@ class Atendimento:
                 if await self._adiar_pela_midia(lead, agente, pendentes):
                     return None, False
                 # Releitura das pendentes (textos lidos agora), reparo da etapa e o histórico do turno, juntos. O histórico
-                # serve à conferência "a equipe falou por último" (as 20 últimas) e ao prompt (as 40).
+                # serve à conferência "a equipe falou por último" (as 20 últimas), às travas (as 40) e ao prompt (todas).
                 relidas, lead, historico = await self._juntos(
-                    self.repo.mensagens_pendentes(id_lead), self._reparar_etapa(lead, agente), self.repo.historico(id_lead))
+                    self.repo.mensagens_pendentes(id_lead), self._reparar_etapa(lead, agente),
+                    self.repo.historico(id_lead, memoria.CONVERSA_INTEIRA))
                 pendentes = relidas or pendentes
 
             # A pausa venceu: a IA volta (sem nota; a etiqueta "🟠 IA Pausada" sai, dono 18/12).
@@ -1655,6 +1656,12 @@ class Atendimento:
         id_lead = lead.id
         # Primeira conferência: a IA pode atender este lead?
         motivo = self._por_que_nao_atende(escritorio, agente, lead, etapa, modo) or fora_do_horario
+        if not motivo and modo != "laboratorio" and await self._assinou_pela_equipe(lead.id):
+            # Auditoria de 20/12 (Sousa & Costa b648ea57): a cliente assinou pelo link que a equipe mandou, a equipe
+            # confirmou, mas a etapa ficou em "contratos". No dia seguinte a IA refez as perguntas, mostrou os dados e
+            # disse "Estamos gerando o seu contrato". Assinou (conferido na ZapSign, pela auditoria ou card em
+            # "assinado"): é cliente, a IA não atende, como na etapa de contrato assinado.
+            motivo = "etapa_terminal"
         if not motivo:                               # vale também no modo teste: teste também gasta
             motivo = self._valor(preparo["consumo"]) if preparo else await self._conferir_consumo(escritorio)
         if motivo:
@@ -1896,6 +1903,14 @@ class Atendimento:
                 id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno,
                 acoes=[{"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia:pausa:{id_turno}:etiqueta",
                         "dados": {"adicionar": [ia_controle.ETIQUETA_ANALISE], "remover": []}}])))
+        if (modo != "laboratorio" and saida.motivo_estado == "engano" and saida.estado_lead == "encerrado"
+                and (enfileirar := getattr(self.repo, "enfileirar_acoes", None))):
+            # Dono, 20/12: "quem falar isso, colocar tag, não responde e ignora". A IA fica calada e o contato ganha a
+            # etiqueta "🤷 Engano" (uma vez por lead).
+            passos.append(seguro("etiqueta_engano", enfileirar(
+                id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno,
+                acoes=[{"tipo": "etiquetar", "chave_unica": f"{lead.id}:engano:etiqueta",
+                        "dados": {"adicionar": [automacoes.ETIQUETA_ENGANO], "remover": []}}])))
         notas = []
         provedor_interno = bool(set((saida.motivo or "").split(":")) & self.FALHAS_INTERNAS_DO_PROVEDOR)
         for evento in saida.eventos:
@@ -2515,7 +2530,7 @@ class Atendimento:
                   "spam). Quando a pausa acabar, ela responde a última mensagem. Se for um cliente de verdade, pode "
                   "responder manualmente antes.",
         "pediu_para_parar": "🛑 O lead pediu para não receber mais mensagens. A IA encerrou o atendimento desta conversa.",
-        "engano": "🤷 O lead disse que foi engano (não procurou o escritório). A IA encerrou o atendimento desta conversa.",
+        "engano": "🤷 O lead disse que foi engano (não procurou o escritório). A IA não respondeu e encerrou o atendimento desta conversa.",
         "contato_sem_numero": "🤖 A IA não iniciou a conversa com este contato: o WhatsApp não informou o número dele "
                               "(privacidade).\nResponda manualmente.",
         "ia_sem_credito": "🤖 A IA não conseguiu responder este lead agora.\nA mensagem do lead ficou registrada. "
@@ -2825,6 +2840,17 @@ class Atendimento:
         return getattr(m, "autor", None) == "humano" and bool(m.enviada_em) and m.enviada_em > depois_de \
             and not cls._BOAS_VINDAS_AUTOMATICA.search(texto) and cls._fala_real_da_equipe(m)
 
+    async def _assinou_pela_equipe(self, id_lead: str) -> bool:
+        """O contrato foi assinado fora do que a IA gerou (link da equipe conferido, card em "assinado")."""
+        consulta = getattr(self.repo, "assinou_pela_equipe", None)
+        if consulta is None:
+            return False
+        try:
+            return bool(await consulta(id_lead))
+        except Exception:                            # a conferência nunca segura o atendimento
+            log.exception("conferência de contrato assinado pela equipe falhou")
+            return False
+
     def _por_que_nao_atende(self, escritorio: Escritorio, agente: Agente | None, lead: Lead,
                             etapa: Any, modo: str) -> str | None:
         if modo == "laboratorio":
@@ -2948,7 +2974,7 @@ class Atendimento:
                       if isinstance(agente.config.get("catalogo"), dict) else None)
         resultados = await _em_paralelo(
             self._conferir_consumo(escritorio) if consumo else self._nada(None),
-            self._nada(historico) if historico is not None else self.repo.historico(lead.id),
+            self._nada(historico) if historico is not None else self.repo.historico(lead.id, memoria.CONVERSA_INTEIRA),
             self.repo.fatos_vigentes(lead.id),
             self.repo.fatos_do_sistema(lead.id),
             memoria.ler_comeco(self.repo, lead.id),
@@ -2989,7 +3015,13 @@ class Atendimento:
                               etapa: str, pendentes: list[Any], lidos: dict[str, Any] | None = None) -> cerebro.Entrada:
         if lidos is None:
             lidos = await self._ler_para_o_turno(escritorio, agente, lead, None, consumo=False)
-        historico = _sem_eco_importado(self._valor(lidos["historico"]))
+        lido = self._valor(lidos["historico"]) or []
+        completo = _sem_eco_importado(lido)
+        historico = _sem_eco_importado(lido[-memoria.JANELA:])
+
+        def falas(mensagens: list[Any]) -> list[dict[str, str]]:
+            return [{"autor": "você" if m.autor == "ia" else ("atendente" if m.autor == "humano" else m.autor),
+                     "texto": m.para_a_ia()} for m in mensagens if m.para_a_ia()]
         modelos = agente.config.get("modelos", {})
         produto = produtos.carregar(agente.produto, agente.config)
         etapa_atual = agente.etapa(etapa)
@@ -3006,8 +3038,9 @@ class Atendimento:
             etapa=etapa,
             novas=[m.para_a_ia() for m in pendentes if m.para_a_ia()] or ["(mensagem vazia)"],
             fatos=self._valor(lidos["fatos"]),
-            historico=[{"autor": "você" if m.autor == "ia" else ("atendente" if m.autor == "humano" else m.autor),
-                        "texto": m.para_a_ia()} for m in historico if m.para_a_ia()],
+            historico=falas(historico),
+            conversa_inteira=falas(completo),
+            conversa_cortada=len(lido) >= memoria.CONVERSA_INTEIRA,
             instrucoes={e.codigo: e.instrucao for e in agente.etapas},
             honorarios=agente.config.get("honorarios") or escritorio.config.get("honorarios"),
             midias={chave: m.get("descricao", "") for chave, m in agente.config.get("midias", {}).items()},

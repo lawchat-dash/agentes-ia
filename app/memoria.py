@@ -19,7 +19,12 @@ from typing import Any
 
 log = logging.getLogger("agentesia.memoria")
 
-JANELA = 40                     # mensagens que a IA vê inteiras (mesmo limite do histórico do turno)
+JANELA = 40                     # mensagens que as travas do motor olham
+# Dono, 20/12: "a IA do n8n lia o histórico completo, todas as interações; tem que ler sempre, na memória da IA, e a ficha".
+# Medido no mesmo dia: depois da mensagem 40 (dali para trás só ia o resumo) a IA errava 9,7% das falas, contra 4,3%
+# antes. A IA que responde e o verificador leem a conversa inteira; o resumo só entra se ela passar deste tamanho (a maior
+# de 20/12 tinha 172 mensagens).
+CONVERSA_INTEIRA = 400
 RESUMIR_A_CADA = 20             # antigas sem resumo que disparam uma ficha nova
 ANTIGAS_NO_PROMPT = 60          # antigas ainda sem resumo que entram no prompt
 CORTE_NO_PROMPT = 600           # caracteres de cada antiga no prompt

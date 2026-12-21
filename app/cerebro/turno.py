@@ -73,6 +73,10 @@ class Entrada:
     temperatura: float | None = None                            # do assistente (agentes do catálogo)
     agora: datetime | None = None                               # data de hoje no prompt (vazio = agora; os testes fixam)
     comeco_conversa: Any = None                                 # memoria.ComecoDaConversa: ficha e antigas fora da janela
+    # A conversa inteira (dono, 20/12): é o que a IA que responde e o verificador leem. `historico` (as 40 últimas) é das
+    # travas do motor. Vazia = só há o `historico`. `conversa_cortada`: passou do limite, o resumo do começo entra junto.
+    conversa_inteira: list[dict[str, str]] = field(default_factory=list)
+    conversa_cortada: bool = False
     obrigatorios_contrato: tuple[str, ...] | None = None        # do modelo ZapSign do agente (vazio = padrão do contrato)
     # Áudios dinâmicos (migração 021): nome normalizado do marcador -> URL da mídia de hoje do escritório para o produto
     # (app/gestao/midias_do_roteiro.py). O turno troca cada [[audio:Nome]] dos textos do escritório por ela. O valor
@@ -672,7 +676,8 @@ def _ultima_resposta_da_ia_brutas(historico: list[dict[str, Any]]) -> list[dict[
 
 def _sair_pela_intencao(entrada: Entrada, saida: Saida, intencao: str, estado: str) -> Saida:
     saida.estado_lead, saida.motivo_estado, saida.motivo = estado, intencao, intencao
-    saida.mensagens = _fixa(entrada, intencao)
+    # Dono, 20/12: quem diz que foi engano ganha a etiqueta "🤷 Engano" (pipeline) e a IA não responde nada.
+    saida.mensagens = [] if intencao == "engano" else _fixa(entrada, intencao)
     saida.eventos.append(_evento(intencao, "aviso", "lead", f"Lead: {intencao}"))
     return saida
 
@@ -688,8 +693,10 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         produto = produto.para_o_papel(papel_do_turno, entrada.instrucoes.get(papel_do_turno))
 
     # 0. Senha mandada no chat sai de tudo antes de qualquer leitura (BPC P12/P13/P29): vira MASCARA_SENHA.
+    antes_da_mascara = entrada.historico
     entrada = _sem_senha(entrada, saida)
     entrada = _sem_dado_bancario(entrada, saida)      # agência e conta, chave PIX aleatória (SM P38)
+    entrada = _conversa_inteira_mascarada(entrada, antes_da_mascara)
     # Entrada do lead: anúncio, código de campanha, citação da IA, ruído do WhatsApp e repetidas saem do que vai ao
     # extrator e aos detectores (entrada.novas passa a ser o texto limpo); o modelo da etapa vê a mensagem original.
     entrada, limpeza = _limpar_entrada(entrada, produto, saida)
@@ -886,6 +893,14 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.intencoes = extracao.intencoes
         saida.eventos.append(_evento("engano_recusado", "info", "lawchat", "O extrator marcou engano sem frase explícita "
                                      "de engano do lead: a conversa segue.", texto=" ".join(entrada.novas)[:200]))
+    if not extracao.intencoes.get("engano") and _engano_no_comeco(entrada):
+        # 20/12 (Renata 8804ae6d, 597c953a, 4f4c7368, 073a3659): "foi eradu", "enviei sem qrer", "acionei aqui sem querer"
+        # logo na abertura e o extrator não marcou engano; a IA seguiu perguntando do acidente. No começo da triagem a
+        # frase explícita do lead basta.
+        extracao.intencoes["engano"] = True
+        saida.intencoes = extracao.intencoes
+        saida.eventos.append(_evento("engano_pelo_motor", "info", "lead", "O lead disse com todas as letras que foi "
+                                     "engano no começo da conversa: a IA se despede.", texto=" ".join(entrada.novas)[:200]))
     if voltou_do_engano(entrada) or (extracao.intencoes.get("engano") and assunto_depois_do_engano(entrada.novas)):
         # 20/12 (Paloma 1dd4dcea): "foi um engano" e, em seguida, "estava vendo quantos anos faltam pra me aposentar". A
         # frase fixa diz "é só chamar": quem chama com assunto é atendido.
@@ -1085,7 +1100,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         conteudo = agente.montar_conteudo(
             etapa=passo.etapa, fatos=saida.fatos_depois, faltam=passo.faltam, motivo=passo.motivo,
             sinais=extracao.sinais, honorarios=entrada.honorarios, midias=entrada.midias,
-            historico=entrada.historico, novas=_novas_do_modelo(entrada), correcao=correcao, produto=produto,
+            historico=_conversa_toda(entrada), novas=_novas_do_modelo(entrada), correcao=correcao, produto=produto,
             fatos_sistema=entrada.fatos_sistema, agora=agora, base=bloco_base,
         )
         try:
@@ -1242,7 +1257,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # E vai DEPOIS da conversa: de um turno para o outro a conversa só cresce no fim, então ela também entra no cache
     # (prefixo idêntico); a hora no começo do conteúdo quebrava o prefixo logo depois do sistema.
     linhas = ["CONVERSA ATÉ AQUI (mais antiga primeiro):"]
-    linhas += [f"{m['autor']}: {m['texto']}" for m in entrada.historico[-60:]] or ["(nenhuma)"]
+    linhas += [f"{m['autor']}: {m['texto']}" for m in _conversa_toda(entrada)] or ["(nenhuma)"]
     linhas += ["", contexto.linha_de_hoje(agora)]
     # Trechos da base (FAQ e objeções indexadas) também guardam o marcador: vira a mídia de hoje ou sai.
     busca_base = await _esperar_base(entrada)
@@ -1270,6 +1285,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # 10/12 (dono: "a IA manda, o motor auxilia"): a ficha é anotação do sistema e pode errar (renda "1000" no lugar
         # da soma, "conta própria" de quem fez o pedido virando vínculo). A conversa vale mais.
         linhas.append(LINHA_FICHA_E_RASCUNHO)
+    linhas.append("\n" + LINHA_RELEIA_A_CONVERSA)
     if duvidosos := _dados_a_conferir(saida):
         linhas.append("\nPOSSÍVEIS DADOS QUE O SISTEMA NÃO CONFIRMOU (confira na CONVERSA ATÉ AQUI antes de perguntar de "
                       "novo; se o lead disse, use e siga): " + duvidosos)
@@ -1630,6 +1646,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                                   and "grupo familiar" in normalizar_texto(g.orientacao))]
         if _preco_lido_ao_contrario(entrada.novas, textos_ditos):
             guardas.append(_Guarda("preco_lido_ao_contrario", ORIENTACAO_PRECO_AO_CONTRARIO))
+        if etapa == "closer" and not destino and _segurou_o_preco(entrada, textos_ditos):
+            guardas.append(_Guarda("preco_segurado", ORIENTACAO_PRECO_SEGURADO))     # leve: refaz uma vez
         if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
@@ -5907,9 +5925,13 @@ def _sem_faq_de_documento_antigo(busca: Any, produto: Any, saida: Saida) -> None
 _ENGANO_EXPLICITO = re.compile(
     r"\b(?:foi|e|era|isso e|so)\s+(?:um\s+)?engano\b|\bpor engano\b|^\s*engano\s*$|\bengano meu\b|"
     r"\b(?:numero|contato|pessoa|conversa|mensagem|lugar)\s+errad[oa]\b|"
-    r"\b(?:cliquei|apertei|mandei|enviei|liguei|digitei|toquei)\s+(?:no\s+|na\s+|o\s+|a\s+)?(?:\w+\s+)?errad[oa]\b|"
-    r"\b(?:cliquei|apertei|mandei|enviei|liguei|toquei)\b.{0,25}\bsem querer\b|\bsem querer\b.{0,25}\b(?:cliquei|apertei|mandei|enviei)\b|"
+    r"\b(?:cliquei|apertei|mandei|enviei|liguei|digitei|toquei|acionei|acertei|cliquei)\s+(?:no\s+|na\s+|o\s+|a\s+)?(?:\w+\s+)?err?ad[oau]\b|"
+    r"\b(?:cliquei|apertei|mandei|enviei|liguei|toquei|acionei|acertei)\b.{0,25}\bsem (?:querer|qrer|quere|qerer|kerer)\b|"
+    r"\bsem (?:querer|qrer|quere|qerer|kerer)\b.{0,25}\b(?:cliquei|apertei|mandei|enviei|acionei)\b|"
+    # 20/12 (Renata 8804ae6d "Desculpa foi eradu"): desculpa seguida de "foi errado" escrito do jeito que der.
+    r"\b(?:desculp\w*|foi mal)\b.{0,12}\bfoi\s+err?ad[oau]\b|"
     r"\bnao (?:procurei|chamei|pedi nada|solicitei|entrei em contato|mandei mensagem)\b")
+_ENGANO_FORTE = re.compile(_ENGANO_EXPLICITO.pattern.split(r"|\bnao (?:procurei")[0])
 _ENGANO_NEGADO = re.compile(r"\bnao (?:foi|e|era)\s+(?:um\s+)?(?:por\s+)?engano\b")
 
 
@@ -5960,6 +5982,18 @@ def _traz_assunto(novas: list[str]) -> bool:
         clausulas += [c for c in _CLAUSULA.split(_do_proprio_lead([fala])) if c and c.strip()]
     ultimo = max((i for i, c in enumerate(clausulas) if engano_explicito([c])), default=-1)
     return any(_clausula_com_assunto(c) for c in clausulas[ultimo + 1:])
+
+
+def _engano_no_comeco(entrada: Entrada) -> bool:
+    """Frase explícita de engano, sem assunto, na triagem, quando o lead ainda não contou nada do caso (até 3 falas antes)."""
+    if (entrada.etapa or "sdr") != "sdr" or not engano_explicito(entrada.novas) or _traz_assunto(entrada.novas):
+        return False
+    # "não procurei" sozinho não basta aqui: "não procurei médico na época" (ee938637), "por isso não procurei ainda"
+    # (6f86c3f3). Sem o extrator, só valem as frases de engano de verdade.
+    if not any(_ENGANO_FORTE.search(normalizar_texto(_do_proprio_lead([f]))) for f in entrada.novas or []):
+        return False
+    falas = [m for m in entrada.historico or [] if m.get("autor") == "lead" and str(m.get("texto") or "").strip()]
+    return len(falas) <= 3
 
 
 def assunto_depois_do_engano(novas: list[str]) -> bool:
@@ -6139,6 +6173,23 @@ def _sem_dado_bancario(entrada: Entrada, saida: Saida) -> Entrada:
     return replace(entrada, historico=historico, novas=[mascarar_dado_bancario(str(t)) for t in entrada.novas],
                    novas_do_modelo=None if entrada.novas_do_modelo is None
                    else [mascarar_dado_bancario(str(t)) for t in entrada.novas_do_modelo])
+
+
+def _conversa_inteira_mascarada(entrada: Entrada, antes: list[dict[str, str]]) -> Entrada:
+    """A conversa inteira passa pela mesma máscara do histórico: senha e dado bancário nunca chegam ao modelo."""
+    if not entrada.conversa_inteira:
+        return entrada
+    # O que a máscara já trocou nas 40 últimas (inclui o token que só "essa é a senha" denunciou) vale aqui também.
+    trocadas = {str(a.get("texto") or ""): str(d.get("texto") or "") for a, d in zip(antes or [], entrada.historico or [])
+                if a.get("texto") != d.get("texto")}
+    limpa: list[dict[str, str]] = []
+    for m in entrada.conversa_inteira:
+        texto = str(m.get("texto") or "")
+        if m.get("autor") == "lead":
+            tokens = _tokens_de_senha([texto], [str(x.get("texto") or "") for x in limpa[-2:]])[0]
+            texto = mascarar_dado_bancario(_mascarar(trocadas.get(texto, texto), tokens))
+        limpa.append({**m, "texto": texto})
+    return replace(entrada, conversa_inteira=limpa)
 
 
 def _linha_da_senha(saida: Saida, acoes: list[str]) -> str | None:
@@ -11381,7 +11432,7 @@ ORIENTACAO_JA_RESPONDIDA = ("O lead JÁ respondeu isto na conversa: \"{prova}\".
 async def _verificar_repeticao(modelo: Modelo, entrada: Entrada, saida: Saida, textos: list[str]) -> Any:
     from app.cerebro import verificador
 
-    v = await verificador.verificar(modelo, historico=entrada.historico, novas=list(entrada.novas), resposta=textos,
+    v = await verificador.verificar(modelo, historico=_conversa_toda(entrada), novas=list(entrada.novas), resposta=textos,
                                     nome_modelo=str(entrada.modelo_verificador))
     saida.chamadas.extend(v.chamadas)
     if v.falhou:
@@ -13743,6 +13794,36 @@ def _email_opcional(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[
     return mensagens
 
 
+# Auditoria de 20/12: no Closer o lead perguntou o preço ou como começar e a IA seguiu os ✅ de vantagens ("Antes de falar
+# em valor ou contrato, quero te mostrar...", "assim que eu terminar essas perguntinhas, te explico os valores", "Essas
+# vantagens fariam diferença?"). Sousa & Costa 5759beae parou de responder; Meire c9a38e47 ("como faz pra você dá
+# início") ficou girando. Lição dos contratos (20/12): dúvida respondida antes de seguir fecha 85% x 38%.
+ORIENTACAO_PRECO_SEGURADO = (
+    "O lead perguntou o valor ou como começar: responda AGORA, sem as vantagens que faltam. Diga os honorários do roteiro "
+    "(use o texto ou o áudio de honorários) e, na mesma resposta, convide para começar a ficha. Não adie o valor.")
+_LEAD_PERGUNTA_PRECO = re.compile(
+    r"\b(?:pago quanto|quanto (?:eu )?(?:pago|vou pagar|teria que pagar|tenho que pagar)|quanto (?:voces? )?cobra\w*|"
+    r"quanto custa|quanto (?:e|fica|seria) (?:o|a) (?:honorari\w*|valor do servico|taxa|porcentagem|cobranca)|honorari\w*|"
+    r"qual (?:e )?(?:o )?valor (?:do|de|pra|para)|preco|porcentagem|percentual|tem (?:que|q) pagar|preciso pagar|"
+    r"como (?:faz|faco|que faz|que faco|e que faz) (?:pra|para|p) (?:voce |voces |vcs? |a gente )?(?:da|dar|de|comecar|iniciar|"
+    r"inicio|seguir|fechar|contratar)|como (?:comeco|comecamos|eu comeco|inicia|iniciamos)|quero (?:comecar|fechar|contratar))\b")
+_ADIA_O_PRECO = re.compile(
+    r"antes de falar (?:em|de|sobre|do|dos) (?:valor|preco|honorari)|assim que (?:eu )?terminar|"
+    r"(?:ja|depois|logo|em seguida) (?:te |eu te )?(?:explico|falo|passo|conto) (?:os|dos|o|do|sobre os) (?:valores|valor|preco|honorari)|"
+    r"vantagens? fariam|faz sentido (?:pra|para) voce|quero te mostrar por que")
+_DIZ_O_PRECO = re.compile(r"honorari|\d+ ?%|por ?cento|porcentagem|\bparcela|\bdo (?:valor )?(?:retroativo|atrasado)")
+
+
+def _segurou_o_preco(entrada: Entrada, textos: list[str]) -> bool:
+    """O lead perguntou o valor ou como começar e a resposta adia o preço (vantagens, "depois te explico") sem dizê-lo."""
+    pergunta = any(_LEAD_PERGUNTA_PRECO.search(normalizar_texto(t)) for t in entrada.novas or [])
+    if not pergunta:
+        return False
+    resposta = normalizar_texto(" ".join(str(t or "") for t in textos))
+    return bool(_ADIA_O_PRECO.search(resposta) or "✅" in " ".join(str(t or "") for t in textos)) \
+        and not _DIZ_O_PRECO.search(resposta)
+
+
 # Conferência de 13/12 (Coelho e17f7065): o Closer desqualificou o aposentado, o sistema pôs a entrada do encerramento
 # e o resto da resposta era o bloco de vendas ("Quero te mostrar...", "✅ Renda extra...", "Essas vantagens fariam
 # diferença?"). Na desqualificação, frase que vende sai; a explicação do motivo fica.
@@ -14221,10 +14302,24 @@ def _correcao_repetida(entrada: Entrada, saida: Saida) -> list[str] | None:
     return [e.campo for e in erros] if ja_pedido and not dado_novo else None
 
 
+LINHA_RELEIA_A_CONVERSA = (
+    "ANTES DE PERGUNTAR: releia a CONVERSA ATÉ AQUI inteira, desde a primeira mensagem, e responda ao que o lead acabou de "
+    "dizer. O que ele já contou vale mesmo com erro de escrita, em áudio, em foto ou no meio de outro assunto: não pergunte "
+    "de novo, use. Não repita explicação, vantagem ou frase que você já mandou.")
+
+
+def _conversa_toda(entrada: Entrada) -> list[dict[str, str]]:
+    """O que a IA lê: a conversa desde a primeira mensagem. Sem ela (testes, laboratório), o histórico da entrada."""
+    return list(entrada.conversa_inteira or entrada.historico or [])
+
+
 def _com_comeco_da_conversa(sistema: str, entrada: Entrada) -> str:
-    """Fim do sistema, como no n8n: a ficha do começo da conversa e as antigas que ainda não entraram nela."""
+    """Fim do sistema, como no n8n: a ficha do começo da conversa e as antigas que ainda não entraram nela. Só quando a
+    conversa não coube inteira: resumo de mensagem que a IA já está lendo só atrapalha."""
     from app import memoria
 
+    if entrada.conversa_inteira and not entrada.conversa_cortada:
+        return sistema
     bloco = memoria.bloco_comeco_da_conversa(entrada.comeco_conversa)
     return f"{sistema}\n\n---\n\n{bloco}" if bloco else sistema
 

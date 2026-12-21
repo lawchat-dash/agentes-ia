@@ -91,7 +91,7 @@ class Verificacao:
     chamadas: list[Chamada] = field(default_factory=list)
 
 
-def conteudo(historico: list[dict[str, Any]], novas: list[str], resposta: list[str], limite: int = 40) -> str:
+def conteudo(historico: list[dict[str, Any]], novas: list[str], resposta: list[str], limite: int = 400) -> str:
     nomes = {"você": "atendente", "ia": "atendente", "atendente": "equipe", "lead": "lead"}
     linhas = [f"{nomes.get(str(m.get('autor')), m.get('autor'))}: {m.get('texto', '')}" for m in historico[-limite:]]
     linhas += [f"lead (nova): {t}" for t in novas]

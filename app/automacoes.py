@@ -25,6 +25,8 @@ ETIQUETA_SDR = "📞 SDR"
 # Pedido do dono (13/12): lead que parou de responder e passou pelos follow-ups sem voltar (o mesmo momento do "lead
 # parado") ganha esta etiqueta em todos os escritórios, para filtro e métrica. Também é etiqueta padrão da conta.
 ETIQUETA_NUNCA_RESPONDEU = "🔕 Nunca Respondeu"
+# Dono (20/12): quem diz que foi engano ("apertei errado", "sem querer") ganha esta etiqueta e a IA não responde.
+ETIQUETA_ENGANO = "🤷 Engano"
 NOTA_CARD_NAO_CRIADO = "⚠️ Card do lead não foi criado no CRM.\nMotivo: {detalhe}"
 
 GATILHOS_FIXOS: dict[str, str] = {

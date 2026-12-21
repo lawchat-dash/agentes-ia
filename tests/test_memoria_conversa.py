@@ -110,13 +110,14 @@ async def _lead_com_conversa(quantas):
     return atendimento, repo, helena, lead
 
 
-async def test_antigas_fora_da_janela_entram_no_prompt_e_pedem_o_resumo():
+async def test_a_conversa_inteira_entra_no_prompt_e_as_antigas_pedem_o_resumo():
     atendimento, repo, _helena, lead = await _lead_com_conversa(60)      # + as 2 do primeiro turno = 62
     await atendimento.receber(webhook("e agora?"))
     await atendimento.aguardar_esperas()
-    sistema = atendimento.modelo.pedidos[-1]["sistema"]
-    assert "# COMEÇO DA CONVERSA" in sistema and "Lead: antiga 0\nAtendimento: antiga 1" in sistema
-    assert "antiga 22" not in sistema.split("# COMEÇO DA CONVERSA")[1]   # 62 - 40 = 22 antigas fora da janela (0 a 21)
+    pedido = atendimento.modelo.pedidos[-1]
+    # Dono, 20/12: a IA lê a conversa inteira, não o resumo do que passou das 40 últimas.
+    assert "# COMEÇO DA CONVERSA" not in pedido["sistema"]
+    assert "[lead] antiga 0\n[você] antiga 1" in pedido["conteudo"] and "antiga 59" in pedido["conteudo"]
     acao = next(a for a in repo.acoes if a["tipo"] == "resumir_conversa")
     assert acao["chave_unica"] == f"{lead.id}:resumir_conversa:inicio:1" and acao["dados"] == {"pendentes": 22}
 
@@ -125,7 +126,7 @@ async def test_poucas_antigas_nao_pedem_resumo():
     atendimento, repo, _helena, _lead = await _lead_com_conversa(45)
     await atendimento.receber(webhook("e agora?"))
     await atendimento.aguardar_esperas()
-    assert "Lead: antiga 0" in atendimento.modelo.pedidos[-1]["sistema"]
+    assert "[lead] antiga 0" in atendimento.modelo.pedidos[-1]["conteudo"]
     assert not [a for a in repo.acoes if a["tipo"] == "resumir_conversa"]
 
 

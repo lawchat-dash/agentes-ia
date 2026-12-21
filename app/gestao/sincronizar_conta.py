@@ -36,6 +36,7 @@ ETIQUETAS_PADRAO: list[tuple[str, str]] = [
     ("🙋 Análise Humana", "RED_500"),     # a IA saiu da conversa por um aviso (ia_controle.ETIQUETA_ANALISE)
     ("🔕 Nunca Respondeu", "GRAY_400"),      # lead parado depois dos follow-ups (automacoes.ETIQUETA_NUNCA_RESPONDEU)
     ("🟠 IA Pausada", "ORANGE_500"),         # a equipe falou e a IA está pausada (ia_controle.ETIQUETA_PAUSADA)
+    ("🤷 Engano", "GRAY_400"),               # o lead disse que foi engano: a IA não responde (automacoes.ETIQUETA_ENGANO)
 ]
 
 # Equipe (departamento) que o n8n cria para a IA: POST core/v1/department {"name", "isDefault": true}.
