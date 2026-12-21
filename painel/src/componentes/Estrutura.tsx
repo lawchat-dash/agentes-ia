@@ -200,11 +200,12 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
     grupos.push({ titulo: "Menu", itens });
   }
   const todosItens = grupos.flatMap((g) => g.itens.map((i) => ({ ...i, grupo: g.titulo })));
+  const filhosVisiveis = useFilhosVisiveis();
   // Busca (Ctrl K): também as telas de dentro de CRM, Apps e Ajustes (o grupo aparece ao lado de cada uma).
   const itensDaBusca: Item[] = todosItens.flatMap((i) => {
     const grupo = GRUPOS_DO_MENU[i.para];
     if (!grupo) return [{ ...i, grupo: "Menu" }];
-    return grupo.filhos.map((f) => ({ para: f.para, rotulo: f.rotulo, icone: f.icone, grupo: i.rotulo }));
+    return filhosVisiveis(grupo).map((f) => ({ para: f.para, rotulo: f.rotulo, icone: f.icone, grupo: i.rotulo }));
   });
   const subtitulo = lawchat && !impersonando ? "Equipe LawChat" : impersonando ? nomeEscritorio : eu?.nome_escritorio ?? "";
 
@@ -408,6 +409,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
 
 /** Menu no topo (como o da LawChat, com as nossas cores): itens lado a lado; CRM e Ajustes abrem uma lista embaixo. */
 function MenuDoTopo({ itens }: { itens: Item[] }) {
+  const filhosVisiveis = useFilhosVisiveis();
   const local = useLocation();
   const [aberto, setAberto] = useState<string | null>(null);
   useEffect(() => { setAberto(null); }, [local.pathname, local.search]);
@@ -454,7 +456,7 @@ function MenuDoTopo({ itens }: { itens: Item[] }) {
             </button>
             {aberto === i.para && (
               <div className="lc-mt-lista" role="menu">
-                {grupo.filhos.map((f) => (
+                {filhosVisiveis(grupo).map((f) => (
                   <NavLink key={f.para} to={f.para} role="menuitem" className={({ isActive }) => (isActive ? "on" : "")}>
                     {f.icone}<span>{f.rotulo}</span>
                   </NavLink>
@@ -503,11 +505,16 @@ const GRUPOS_DO_MENU: Record<string, GrupoDoMenu> = {
   },
 };
 
+/** Os itens do grupo que esta pessoa pode ver: sem "Créditos da IA" para o cliente de saldo infinito (21/12). */
+function useFilhosVisiveis() {
+  const verCreditos = useVerCreditos();
+  return (grupo: GrupoDoMenu) => grupo.filhos.filter((f) => f.para !== "/consumo" || verCreditos);
+}
+
 function GrupoMenu({ item, grupo }: { item: Item; grupo: GrupoDoMenu }) {
   const local = useLocation();
   const dentro = dentroDo(grupo, local.pathname);
-  const verCreditos = useVerCreditos();
-  const filhos = grupo.filhos.filter((f) => f.para !== "/consumo" || verCreditos);
+  const filhos = useFilhosVisiveis()(grupo);
   const [aberto, setAberto] = useState(dentro);
   useEffect(() => { if (dentro) setAberto(true); }, [dentro]);
   return (

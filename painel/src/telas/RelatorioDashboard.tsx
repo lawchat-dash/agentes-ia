@@ -4,6 +4,7 @@
  * tempo até assinar, evolução por dia, origem + estados, horários, agentes, leads por etapa e os cards do CRM.
  * Dados: GET /api/relatorios/dashboard (e /api/relatorios/campanhas para o ranking de anúncios).
  */
+import { useVerCreditos } from "../componentes/AvisoSaldo";
 import Counter from "@/components/reactbits/Counter";
 import BorderGlow from "@/components/reactbits/BorderGlow";
 import GooeyNav from "@/components/reactbits/GooeyNav";
@@ -576,6 +577,7 @@ function TempoAteAssinar({ d }: { d: Dashboard }) {
 
 // --------------------------------------------------------------------------- atendimento da IA (no lugar da "Meta de Vendas")
 function AtendimentoIA({ d }: { d: Dashboard }) {
+  const verCreditos = useVerCreditos();
   const ia = d.ia, k = d.kpis;
   const pct = ia.turnos ? (ia.respondidos / ia.turnos) * 100 : 0;
   const cor = (ia.taxa_erro ?? 0) > 5 ? "#ef4444" : (ia.taxa_erro ?? 0) > 1 ? "#f59e0b" : "#16a34a";
@@ -595,7 +597,7 @@ function AtendimentoIA({ d }: { d: Dashboard }) {
             <h3 className="text-sm font-semibold text-foreground">Atendimento da IA</h3>
             <Dica texto="Cada vez que a IA processou mensagens de um lead no período: respondeu, esperou de propósito ou deu erro." />
           </div>
-          <p className="text-[11px] text-muted-foreground">Respostas, tempo e custo da IA no período</p>
+          <p className="text-[11px] text-muted-foreground">{verCreditos ? "Respostas, tempo e custo da IA no período" : "Respostas e tempo da IA no período"}</p>
         </div>
       </div>
       <div className="relative mt-4 flex items-end justify-between gap-3">
@@ -639,13 +641,13 @@ function AtendimentoIA({ d }: { d: Dashboard }) {
           camadas={[{ rotulo: "Respondidos", cor: "#00bc33" }, { rotulo: "Com erro", cor: "#ef4444" }]}
           dados={d.serie.map((s) => ({ rotulo: curta(s.dia), rotuloLongo: longa(s.dia), valores: [s.turnos, s.erros] }))} />
       </div>
-      <div className="mt-4">
+      {verCreditos && <div className="mt-4">
         <Insight icone={<CircleDollarSign className="h-3.5 w-3.5 text-emerald-600" />}>
           A IA custou <strong className="text-foreground">{fmtBRL(k.custo_brl)}</strong> no período
           {k.custo_por_lead != null && <> (<strong className="text-foreground">{fmtBRL(k.custo_por_lead)}</strong> por lead</>}
           {k.custo_por_contrato != null && <>, {fmtBRL(k.custo_por_contrato)} por contrato</>}{k.custo_por_lead != null && ")"}, em {fmtNum(k.chamadas_ia)} chamadas.
         </Insight>
-      </div>
+      </div>}
     </motion.div>
   );
 }
@@ -671,7 +673,8 @@ function Evolucao({ d }: { d: Dashboard }) {
   const [faixa, setFaixa] = useState<Faixa>("tudo");
   const [tipo, setTipo] = useState<"area" | "linha">("area");
   const [chave, setChave] = useState<SerieChave>(d.cards ? "cards" : "leads");
-  const series = d.cards ? SERIES : SERIES.filter((x) => x.valor !== "cards");
+  const verCreditos = useVerCreditos();
+  const series = SERIES.filter((x) => (x.valor !== "cards" || d.cards) && (x.valor !== "custo_brl" || verCreditos));
   const [periodoAtivo, setPeriodoAtivo] = useState<number | null>(null);
   const conf = series.find((s) => s.valor === chave) ?? series[0];
   const brl = chave === "custo_brl";
@@ -1163,6 +1166,7 @@ function CardsDoCrm({ d, pedirImportacao, pedindo }: { d: Dashboard; pedirImport
 // --------------------------------------------------------------------------- faixa da IA, taxas e mapa de calor
 /** Leads, custo e custos médios da IA com a minicurva real de cada dia (custos médios: acumulado até o dia). */
 function FaixaIA({ d }: { d: Dashboard }) {
+  const verCreditos = useVerCreditos();
   const k = d.kpis;
   const metricas = useMemo<Metrica[]>(() => {
     let cl = 0, cc = 0, ca = 0;
@@ -1184,8 +1188,8 @@ function FaixaIA({ d }: { d: Dashboard }) {
         dica: <Dica texto="Custo da IA ÷ leads que entraram no período. Na curva: o valor acumulado até cada dia." />, serie: porLead },
       { rotulo: "Custo por Contrato", valor: k.custo_por_contrato, formatar: fmtBRL, icone: FileSignature, sub: `${fmtNum(k.assinados)} contratos (equipe + IA)`, prefixoDia: "até",
         dica: <Dica texto="Custo da IA ÷ contratos assinados no período. Na curva: o valor acumulado até cada dia." />, serie: porContrato },
-    ];
-  }, [d.serie, k]);
+    ].filter((m) => verCreditos || !m.rotulo.startsWith("Custo")) as Metrica[];
+  }, [d.serie, k, verCreditos]);
   return <FaixaMetricas metricas={metricas} />;
 }
 

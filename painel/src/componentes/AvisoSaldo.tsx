@@ -25,8 +25,13 @@ export function useVerCreditos(): boolean | null {
   const { escritorio, visao } = useSessao();
   const { dados, erro } = useCarregar<{ infinito?: boolean; ver_creditos?: boolean }>(escritorio ? "/carteira/estado" : null, [escritorio, visao]);
   if (!dados) return erro ? true : null;
-  return !dados.infinito || dados.ver_creditos === true;
+  escondeCustos = !!dados.infinito && dados.ver_creditos !== true;
+  return !escondeCustos;
 }
+
+/** Os arquivos CSV dos relatórios saem sem as colunas e linhas de custo quando a conta não vê créditos. */
+let escondeCustos = false;
+export const custosEscondidos = () => escondeCustos;
 
 /** Faixa no topo de todas as telas quando a IA do escritório está pausada por falta de saldo (todos os papéis veem). */
 export function AvisoSaldo({ escritorio, podeGerir }: { escritorio: string; podeGerir: boolean }) {

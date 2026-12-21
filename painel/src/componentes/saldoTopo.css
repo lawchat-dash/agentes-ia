@@ -4,7 +4,7 @@ span.lc-saldo-topo{display:inline-flex;align-items:center;gap:8px;height:38px;pa
 .lc-saldo-zerado .lc-saldo-ponto{background:var(--danger,#BF3520);box-shadow:0 0 0 3px color-mix(in srgb,var(--danger,#BF3520) 22%,transparent)}
 .lc-saldo-topo .lc-saldo-valor{font-family:var(--mono,ui-monospace,monospace);font-weight:700;color:var(--ink,#0C1811);font-size:13px}
 span.lc-saldo-infinito{padding-right:14px}
-.lc-saldo-infinito .lc-saldo-valor{font-size:22px;line-height:1;color:var(--brand-800,#0B5E27)}
+.lc-saldo-topo.lc-saldo-infinito .lc-saldo-valor{font-family:inherit;font-size:24px;line-height:1;color:var(--brand-800,#0B5E27)}
 .lc-saldo-botao{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:999px;background:var(--mint,#E6F5EB);color:var(--brand-800,#0B5E27);font-weight:600;text-decoration:none;transition:background .15s}
 .lc-saldo-botao:hover{background:#d4eedd}
 @media (max-width:980px){.lc-saldo-rotulo{display:none}}

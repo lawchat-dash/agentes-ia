@@ -4,6 +4,7 @@
  * campanhas, alertas, tempo até converter + plataformas, horários, leads por dia + teste A/B e o detalhe do anúncio.
  * Dados: GET /api/relatorios/campanhas e /api/relatorios/campanhas/anuncio/{chave}.
  */
+import { useVerCreditos } from "../componentes/AvisoSaldo";
 import { useMemo, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
@@ -297,6 +298,7 @@ function RankingAnuncios({ d, abrir }: { d: Campanhas; abrir: (c: string) => voi
 
 // --------------------------------------------------------------------------- comparação e tabela de campanhas
 function Comparacao({ d }: { d: Campanhas }) {
+  const verCreditos = useVerCreditos();
   const [escolhidas, setEscolhidas] = useState<string[]>([]);
   const metricas = escolhidas.map((n) => d.campanhas.find((c) => c.campanha === n)).filter(Boolean) as Campanha[];
   const alternar = (n: string) => setEscolhidas((e) => (e.includes(n) ? e.filter((x) => x !== n) : e.length >= 3 ? e : [...e, n]));
@@ -306,7 +308,7 @@ function Comparacao({ d }: { d: Campanhas }) {
     { rotulo: "Taxa Conversão", valor: (c) => c.conversao, fmt: (v) => fmtPct(v ?? 0), maiorMelhor: true },
     { rotulo: "Contratos", valor: (c) => c.assinados, fmt: (v) => fmtNum(v), maiorMelhor: true },
     { rotulo: "Tempo Médio", valor: (c) => c.horas_ate_assinar, fmt: (v) => (v != null ? `${(v / 24).toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} dias` : "—"), maiorMelhor: false },
-    { rotulo: "Custo da IA", valor: (c) => c.custo_brl, fmt: (v) => fmtBRL(v), maiorMelhor: false },
+    ...(verCreditos ? [{ rotulo: "Custo da IA", valor: (c: Campanha) => c.custo_brl, fmt: (v: number | null) => fmtBRL(v), maiorMelhor: false }] : []),
   ];
   return (
     <div className={cn(CARTAO, "p-5")}>
@@ -354,6 +356,7 @@ function Comparacao({ d }: { d: Campanhas }) {
 type Coluna = "leads" | "closer" | "contratos" | "assinados" | "desqualificados" | "conversao" | "horas_ate_assinar" | "custo_brl";
 
 function TabelaCampanhas({ d, filtrar }: { d: Campanhas; filtrar: (c: string) => void }) {
+  const verCreditos = useVerCreditos();
   const [coluna, setColuna] = useState<Coluna>("leads");
   const lista = useMemo(() => [...d.campanhas].sort((a, b) => ((b[coluna] ?? -1) as number) - ((a[coluna] ?? -1) as number)), [d.campanhas, coluna]);
   const max = Math.max(1, ...d.campanhas.map((c) => c.leads));
@@ -375,7 +378,7 @@ function TabelaCampanhas({ d, filtrar }: { d: Campanhas; filtrar: (c: string) =>
             <tr className="border-b border-border">
               <th className="py-2 text-left text-xs font-medium text-muted-foreground">Campanha</th>
               <Cab c="leads" rotulo="Leads" /><Cab c="closer" rotulo="Closer" /><Cab c="contratos" rotulo="Contratos" /><Cab c="assinados" rotulo="Assinados" />
-              <Cab c="desqualificados" rotulo="Desqualif." /><Cab c="conversao" rotulo="Conversão" /><Cab c="horas_ate_assinar" rotulo="Até assinar" /><Cab c="custo_brl" rotulo="Custo da IA" />
+              <Cab c="desqualificados" rotulo="Desqualif." /><Cab c="conversao" rotulo="Conversão" /><Cab c="horas_ate_assinar" rotulo="Até assinar" />{verCreditos && <Cab c="custo_brl" rotulo="Custo da IA" />}
             </tr>
           </thead>
           <tbody>
@@ -395,7 +398,7 @@ function TabelaCampanhas({ d, filtrar }: { d: Campanhas; filtrar: (c: string) =>
                 <td className="py-2.5 text-right tabular-nums text-red-500">{fmtNum(c.desqualificados)}</td>
                 <td className="py-2.5 text-right tabular-nums text-foreground">{fmtPct(c.conversao ?? 0)}</td>
                 <td className="py-2.5 text-right tabular-nums text-foreground">{fmtHoras(c.horas_ate_assinar)}</td>
-                <td className="py-2.5 text-right tabular-nums text-foreground" title={c.custo_por_contrato != null ? `${fmtBRL(c.custo_por_contrato)} por contrato` : undefined}>{fmtBRL(c.custo_brl)}</td>
+                {verCreditos && <td className="py-2.5 text-right tabular-nums text-foreground" title={c.custo_por_contrato != null ? `${fmtBRL(c.custo_por_contrato)} por contrato` : undefined}>{fmtBRL(c.custo_brl)}</td>}
               </tr>
             ))}
           </tbody>

@@ -382,7 +382,7 @@ export function TelaInicio() {
       }} />
 
       {/* Gráficos leves (SVG) dos últimos 30 dias: leads, contratos, custo, horários e conversão */}
-      {dash30.dados && <GraficosInicio d={dash30.dados} mostrarCusto={podeGerir} contratosTotal={v.contratos_total ?? 0} honorarios={podeGerir ? v.honorarios ?? null : null} atendidos={v.atendidos ?? null} />}
+      {dash30.dados && <GraficosInicio d={dash30.dados} mostrarCusto={podeGerir && !!verCreditos} contratosTotal={v.contratos_total ?? 0} honorarios={podeGerir ? v.honorarios ?? null : null} atendidos={v.atendidos ?? null} />}
 
       {/* Interação dos leads com a IA: 1ª a 4ª mensagem, parada na abertura e volta pelo follow-up (10/12) */}
       {podeGerir && <CartaoInteracao escritorio={escritorio} />}

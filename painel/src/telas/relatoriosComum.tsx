@@ -6,6 +6,7 @@
  * prefers-reduced-motion (MotionConfig nas telas + CSS).
  * Os números vêm prontos do servidor (/api/relatorios/*); aqui só formata e desenha.
  */
+import { custosEscondidos, useVerCreditos } from "../componentes/AvisoSaldo";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion, type Variants } from "framer-motion";
@@ -649,6 +650,11 @@ export function BotoesExportar({ csv }: { csv: { rotulo: string; aoClicar: () =>
 
 /** CSV com ";" e BOM (abre certo no Excel em português). */
 export function baixarCsv(nome: string, cabecalho: string[], linhas: (string | number | null | undefined)[][]) {
+  if (custosEscondidos()) {                              // saldo infinito: o cliente não vê custo da IA (21/12)
+    const fica = cabecalho.map((c) => !/custo/i.test(c));
+    cabecalho = cabecalho.filter((_, i) => fica[i]);
+    linhas = linhas.filter((l) => !/^custo (da|por) /i.test(String(l[1] ?? ""))).map((l) => l.filter((_, i) => fica[i]));
+  }
   const celula = (v: string | number | null | undefined) => {
     if (v == null) return "";
     const texto = typeof v === "number" ? String(v).replace(".", ",") : String(v);
@@ -1265,10 +1271,11 @@ function LeadsDoAnuncio({ a, aoAbrirConversa }: { a: DetalheAnuncio; aoAbrirConv
 }
 
 function CorpoDoAnuncio({ a, aoFechar }: { a: DetalheAnuncio; aoFechar: () => void }) {
+  const verCreditos = useVerCreditos();
   const horasTexto = fmtHoras(a.horas_ate_assinar);
   const indicadores = [
     { rotulo: "Leads", cor: "linear-gradient(135deg,#8ED393,#15BF41)", icone: <Users className="h-3.5 w-3.5" />,
-      valor: <Contador valor={a.leads} />, sub: a.custo_por_lead != null ? `${fmtBRL(a.custo_por_lead)} de IA por lead` : "no período" },
+      valor: <Contador valor={a.leads} />, sub: verCreditos && a.custo_por_lead != null ? `${fmtBRL(a.custo_por_lead)} de IA por lead` : "no período" },
     { rotulo: "Qualificados", cor: "linear-gradient(135deg,#22d3ee,#0891b2)", icone: <UserCheck className="h-3.5 w-3.5" />,
       valor: <Contador valor={a.qualificados} />, sub: <><b className="text-foreground"><Contador valor={a.qualificacao ?? 0} casas={1} sufixo="%" /></b> dos leads</> },
     { rotulo: "Contratos assinados", cor: "linear-gradient(135deg,#fbbf24,#f59e0b)", icone: <Trophy className="h-3.5 w-3.5" />,
@@ -1280,7 +1287,7 @@ function CorpoDoAnuncio({ a, aoFechar }: { a: DetalheAnuncio; aoFechar: () => vo
       valor: <Contador valor={a.conversao ?? 0} casas={1} sufixo="%" />, sub: "de lead para contrato" },
     { rotulo: "Tempo até assinar", cor: "linear-gradient(135deg,#60a5fa,#2563eb)", icone: <Clock className="h-3.5 w-3.5" />,
       valor: horasTexto, sub: a.horas_ate_assinar != null ? "média entre a entrada e a assinatura" : "nenhum contrato assinado" },
-    ...(a.custo_brl > 0 ? [{ rotulo: "Custo da IA", cor: "linear-gradient(135deg,#94a3b8,#475569)", icone: <Bot className="h-3.5 w-3.5" />,
+    ...(verCreditos && a.custo_brl > 0 ? [{ rotulo: "Custo da IA", cor: "linear-gradient(135deg,#94a3b8,#475569)", icone: <Bot className="h-3.5 w-3.5" />,
       valor: <Contador valor={a.custo_brl} casas={2} prefixo="R$ " />,
       sub: a.custo_por_contrato != null ? `${fmtBRL(a.custo_por_contrato)} por contrato` : "nenhum contrato ainda" }] : []),
   ];
