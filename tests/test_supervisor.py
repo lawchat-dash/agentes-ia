@@ -15,7 +15,7 @@ ERRADA = {"veredito": "errada", "prova": "sou aposentado", "explicacao": "O lead
 FICA = resposta("Certo! Me conta: você já se aposentou?")
 
 
-async def rodar(julgamento, respostas, *, sup="gpt-6.2-sol"):
+async def rodar(julgamento, respostas, *, sup="gpt-6-luna"):
     modelo = ModeloFalso({"extrator": extrai(), "etapa": list(respostas), "supervisor": [julgamento]})
     e = entrada(["Não"], fatos=COMPLETO)
     e.modelo_supervisor = sup
@@ -109,7 +109,7 @@ async def test_em_silencio_a_fila_julga_e_registra_sem_mexer_no_lead():
     async def gerar(**k):
         assert k["modelo"] == supervisor.modelo() and "PERGUNTE O ADVOGADO" in k["conteudo"] and "sou aposentado" in k["conteudo"]
         return SimpleNamespace(dados=ERRADA, chamadas=[SimpleNamespace(
-            papel="supervisor", modelo="gpt-6.2-sol", tokens_entrada=900, tokens_saida=80, custo_usd=0.01, duracao_ms=900,
+            papel="supervisor", modelo="gpt-6-luna", tokens_entrada=900, tokens_saida=80, custo_usd=0.01, duracao_ms=900,
             sucesso=True, erro=None)])
 
     async def lead(*a):

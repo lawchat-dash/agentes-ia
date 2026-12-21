@@ -8,7 +8,7 @@ parece errada, o dono recebe um aviso no WhatsApp (o lead ainda está com o celu
 Nada muda no lead e nenhuma mensagem sai para ele: quem decide voltar é uma pessoa. São 10 a 20 por dia em todas as
 contas, e o custo é da LawChat (não entra nos créditos do escritório).
 
-Desligar: AGENTESIA_CONFERIR_DESQUALIFICADOS=0. Modelo: AGENTESIA_MODELO_CONFERENCIA (padrão gpt-6.2-sol).
+Desligar: AGENTESIA_CONFERIR_DESQUALIFICADOS=0. Modelo: AGENTESIA_MODELO_CONFERENCIA (padrão gpt-6-luna; dono, 21/12, custo).
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ def ligada() -> bool:
 
 
 def modelo() -> str:
-    return os.environ.get("AGENTESIA_MODELO_CONFERENCIA", "").strip() or "gpt-6.2-sol"
+    return os.environ.get("AGENTESIA_MODELO_CONFERENCIA", "").strip() or "gpt-6-luna"
 
 
 def acao(id_lead: str, id_turno: str) -> dict[str, Any]:

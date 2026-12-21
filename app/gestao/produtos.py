@@ -263,13 +263,10 @@ async def regras_do_sistema(ctx: Contexto = Depends(ADMIN)) -> list[dict[str, An
 
 
 
-# 14/12 (dono): com o Luna, a etapa do Período de Graça roda no GPT-6.2 Sol (o cálculo de prazo errava no Luna).
-MODELO_PERIODO_GRACA = "gpt-6.2-sol"
-
-
 def modelo_da_etapa(codigo: str, modelo: str) -> str:
-    """Modelo gravado na etapa ao salvar o agente: o do agente, menos o Período de Graça quando o agente está no Luna."""
-    return MODELO_PERIODO_GRACA if codigo == "periododegraca" and modelo == "gpt-6-luna" else modelo
+    """Modelo gravado na etapa ao salvar o agente: o do agente, em toda etapa. 21/12 (dono, custo): o Período de Graça saiu
+    do GPT-6.2 Sol e voltou ao Luna (a conta das datas vem pronta do motor); tela antiga que ainda mande o Sol cai no Luna."""
+    return "gpt-6-luna" if modelo == "gpt-6.2-sol" else modelo
 
 class PreviaSistema(BaseModel):
     papel: str = "sdr"

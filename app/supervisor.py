@@ -12,7 +12,7 @@ Duas fases, sozinhas:
               supervisor nunca desqualifica nem qualifica sozinho, e julga uma vez por troca (sem pingue-pongue).
 
 AGENTESIA_SUPERVISOR: auto (padrão: silencioso até LIGAR_DEPOIS_DE, depois ativo) | silencioso | ativo | desligado.
-Modelo: AGENTESIA_MODELO_SUPERVISOR (padrão gpt-6.2-sol). O custo vai na conta de cada escritório (dono, 20/12), como
+Modelo: AGENTESIA_MODELO_SUPERVISOR (padrão gpt-6-luna; dono, 21/12, custo). O custo vai na conta de cada escritório (dono, 20/12), como
 "Supervisor" no relatório de consumo (papel "supervisor" em agentesia_chamadas_ia), em silêncio e decidindo.
 """
 
@@ -74,7 +74,7 @@ def modo() -> str:
 
 
 def modelo() -> str:
-    return os.environ.get("AGENTESIA_MODELO_SUPERVISOR", "").strip() or "gpt-6.2-sol"
+    return os.environ.get("AGENTESIA_MODELO_SUPERVISOR", "").strip() or "gpt-6-luna"
 
 
 def julga(de: str | None, para: str | None) -> bool:
@@ -85,10 +85,11 @@ _contagem: dict[str, Any] = {"em": float("-inf"), "n": 0}
 
 
 async def julgadas(pool: Any) -> int:
-    """Quantas trocas o supervisor já julgou (todas as contas). Guardado por 2 min."""
+    """Quantas trocas o supervisor já julgou com o modelo de agora (todas as contas). Guardado por 2 min. Trocou de modelo
+    (Sol -> Luna, 21/12): a contagem até ligar recomeça, porque quem vai decidir é outro."""
     if time.monotonic() - _contagem["em"] < 120:
         return int(_contagem["n"])
-    n = await pool.fetchval("select count(*) from agentesia_eventos where tipo = $1", EVENTO)
+    n = await pool.fetchval("select count(*) from agentesia_eventos where tipo = $1 and detalhe->>'modelo' = $2", EVENTO, modelo())
     _contagem.update(em=time.monotonic(), n=int(n or 0))
     return int(n or 0)
 

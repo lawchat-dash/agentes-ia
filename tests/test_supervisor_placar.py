@@ -25,7 +25,7 @@ async def test_quadro_do_supervisor(ambiente, monkeypatch):  # noqa: F811
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
                values ($1::uuid, $2::uuid, $3, 'info', 'lawchat', 'x', $4::jsonb)""", a["escritorio"], a["lead"], supervisor.EVENTO,
             json.dumps({"veredito": veredito, "de": de, "para": para, "modo": "silencioso", "agiu": agiu,
-                        "explicacao": f"exp {veredito}", "prova": "", "pergunta": "", "custo_usd": 0.01}))
+                        "explicacao": f"exp {veredito}", "prova": "", "pergunta": "", "custo_usd": 0.01, "modelo": supervisor.modelo()}))
     supervisor._contagem.update(em=float("-inf"))
     r = await cliente.get(f"/api/admin/placar/supervisor?escritorio={a['escritorio']}")
     assert r.status_code == 200, r.text
