@@ -1176,6 +1176,36 @@ const SENHA_TEXTO: Record<Acesso["senha"], [string, string]> = {
   propria: ["ok", "Senha própria"], provisoria: ["prov", "Senha provisória"], so_codigo: ["cod", "Ainda sem senha"], fora: ["cod", "Ainda sem senha"],
 };
 
+/** Senha LawChat da conta (dono, 21/12): só da equipe. E-mail de qualquer pessoa da conta + esta senha = entra como ela. */
+function SenhaLawChat({ idEscritorio }: { idEscritorio: string }) {
+  const { ocupado, executar } = useAcao();
+  const [senha, setSenha] = useState<string | null>(null);
+  const [copiada, setCopiada] = useState(false);
+  const [confirmar, setConfirmar] = useState(false);
+  const buscar = (nova: boolean) => executar(async () => {
+    const r = await enviar<{ senha: string }>(`/admin/escritorios/${idEscritorio}/acessos/senha-lawchat`, { nova });
+    setSenha(r.senha); setConfirmar(false);
+  }, nova ? "Senha LawChat nova gerada: a antiga não vale mais." : undefined);
+  const copiar = async () => { if (!senha) return; await navigator.clipboard.writeText(senha); setCopiada(true); window.setTimeout(() => setCopiada(false), 1600); };
+  return (
+    <div className="ac-senha ac-senha-lc">
+      <div className="ac-senha-txt">
+        <span className="cd-lbl">Senha LawChat · só a equipe</span>
+        {senha ? <span className="ac-senha-val">{senha}</span> : <span className="ac-senha-val">••••••••••••</span>}
+        <span className="ac-senha-dica">Entre no painel com o <b>e-mail de qualquer pessoa</b> desta conta e esta senha. A senha da pessoa não muda. Não envie ao cliente.</span>
+      </div>
+      {!senha ? <button className="btn sm" disabled={ocupado} onClick={() => void buscar(false)}><KeyRound size={14} />{ocupado ? "Buscando…" : "Mostrar"}</button> : <>
+        <button className="btn sm ghost" onClick={() => setSenha(null)}>Ocultar</button>
+        <button className="btn sm" onClick={() => void copiar()}>{copiada ? <><Check size={14} />Copiada</> : <><Copy size={14} />Copiar senha</>}</button>
+        {confirmar ? <span className="ac-confirma">A antiga para de valer.
+            <button className="btn sm pri" disabled={ocupado} onClick={() => void buscar(true)}>Gerar nova</button>
+            <button className="btn sm ghost" onClick={() => setConfirmar(false)}>Cancelar</button></span>
+          : <button className="btn sm ghost" onClick={() => setConfirmar(true)}><RefreshCw size={14} />Gerar nova</button>}
+      </>}
+    </div>
+  );
+}
+
 /** Acesso ao painel (dono, 15/12): uma senha provisória por conta; cada usuário entra com o próprio e-mail e ela, e no
  *  primeiro acesso cria a senha dele. O código de 6 dígitos no e-mail continua valendo. */
 export function AcessoAoPainel({ idEscritorio, aoEnviar }: { idEscritorio: string; aoEnviar: (email: string, nome: string) => void }) {
@@ -1230,6 +1260,7 @@ export function AcessoAoPainel({ idEscritorio, aoEnviar }: { idEscritorio: strin
                 <button className="btn sm ghost" onClick={() => setConfirmarNova(false)}>Cancelar</button></span>
             : <button className="btn sm ghost" onClick={() => setConfirmarNova(true)}><RefreshCw size={14} />Gerar nova</button>}
       </div>
+      <SenhaLawChat idEscritorio={idEscritorio} />
       {senha && semSenha > 0 && <div className="ac-aviso">{semSenha} {semSenha === 1 ? "pessoa ainda não tem" : "pessoas ainda não têm"} a senha provisória. Clique em <b>Liberar acesso para todos</b>.</div>}
 
       {erro && <Alerta tipo="bad">{erro}</Alerta>}

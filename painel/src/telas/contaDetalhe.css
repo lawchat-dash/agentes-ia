@@ -95,3 +95,6 @@
   .ac-pessoa { grid-template-columns: auto 1fr; }
   .ac-acoes { grid-column: 1 / -1; justify-content: flex-start; }
 }
+.ac-senha-lc { border-color: #c9b8f5; background: #faf8ff; }
+.ac-senha-lc .ac-senha-val { color: #5b3fc4; }
+.ac-senha-dica { font-size: 12px; color: #667085; line-height: 1.4; }

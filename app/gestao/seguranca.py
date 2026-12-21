@@ -39,6 +39,7 @@ def senha_provisoria() -> str:
 class Sessao:
     id_usuario: str
     expira_em: float
+    suporte: bool = False        # a equipe LawChat entrou no usuário com a senha LawChat da conta (21/12)
 
 
 class Assinador:
@@ -53,9 +54,9 @@ class Assinador:
     def _assinar(self, corpo: bytes) -> str:
         return base64.urlsafe_b64encode(hmac.new(self._segredo, corpo, hashlib.sha256).digest()).decode().rstrip("=")
 
-    def criar(self, id_usuario: str, duracao_s: int = DURACAO_SESSAO_S) -> str:
+    def criar(self, id_usuario: str, duracao_s: int = DURACAO_SESSAO_S, *, suporte: bool = False) -> str:
         corpo = base64.urlsafe_b64encode(json.dumps(
-            {"u": id_usuario, "e": int(time.time()) + duracao_s}).encode()).decode().rstrip("=")
+            {"u": id_usuario, "e": int(time.time()) + duracao_s, **({"s": 1} if suporte else {})}).encode()).decode().rstrip("=")
         return f"{corpo}.{self._assinar(corpo.encode())}"
 
     def ler(self, token: str | None) -> Sessao | None:
@@ -70,4 +71,4 @@ class Assinador:
             return None
         if dados.get("e", 0) < time.time():
             return None
-        return Sessao(id_usuario=str(dados["u"]), expira_em=float(dados["e"]))
+        return Sessao(id_usuario=str(dados["u"]), expira_em=float(dados["e"]), suporte=dados.get("s") == 1)

@@ -216,6 +216,28 @@ async def listar_acessos(id_escritorio: str, pedido: Request, ctx: Contexto = De
     return {**base, "usuarios": saida, "erro": None, "senha_provisoria": senha}
 
 
+class SenhaLawChat(BaseModel):
+    nova: bool = False
+
+
+@api.post("/admin/escritorios/{id_escritorio}/acessos/senha-lawchat")
+async def senha_lawchat(id_escritorio: str, dados: SenhaLawChat, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Senha LawChat da conta (dono, 21/12): criada no primeiro pedido, trocada com nova=True (a antiga para de valer).
+    Só sai do cofre quando a equipe pede, e cada pedido fica no histórico (sem a senha)."""
+    from app.gestao import acesso_senha
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", id_escritorio):
+        raise HTTPException(404, "Escritório não encontrado.")
+    repo = _repo(pedido)
+    escritorio = await repo.escritorio(id_escritorio)
+    if not escritorio:
+        raise HTTPException(404, "Escritório não encontrado.")
+    senha = await acesso_senha.garantir(repo, escritorio, nova=dados.nova, chave=acesso_senha.CHAVE_LAWCHAT)
+    await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=None, tabela="agentesia_escritorios",
+                                   id_registro=id_escritorio, acao="senha_lawchat",
+                                   resumo=("Gerou uma senha LawChat nova: " if dados.nova else "Viu a senha LawChat: ") + escritorio["nome"])
+    return {"senha": senha, "vale_horas": acesso_senha.DURACAO_SUPORTE_S // 3600}
+
+
 class Liberar(BaseModel):
     nova: bool = False
 

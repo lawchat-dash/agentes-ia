@@ -162,6 +162,8 @@ async def contexto(pedido: Request) -> Contexto:
     usuario = await _repo(pedido).usuario(sessao.id_usuario)
     if not usuario or not usuario["ativo"]:
         raise HTTPException(401, "Usuário desativado.")
+    if sessao.suporte:
+        usuario = {**usuario, "suporte": True, "trocar_senha": False}
     if usuario["papel"] in PAPEIS_LAWCHAT:
         escolhido = pedido.headers.get("x-escritorio") or None
         if escolhido and not re.fullmatch(r"[0-9a-fA-F-]{36}", escolhido):
@@ -295,7 +297,15 @@ async def entrar(dados: Entrar, pedido: Request, resposta: Response) -> dict[str
     if _login_bloqueado(chaves):
         raise HTTPException(429, "Muitas tentativas erradas. Espere 15 minutos e tente de novo.")
     usuario = await repo.usuario_por_email(dados.email.strip())
-    if not usuario or not usuario["ativo"] or not seguranca.conferir_senha(dados.senha, usuario["senha_hash"]):
+    suporte = False
+    if usuario and usuario["ativo"] and not seguranca.conferir_senha(dados.senha, usuario["senha_hash"]):
+        # Senha LawChat da conta (dono, 21/12): a equipe entra no usuário da pessoa para manutenção.
+        from app.gestao import acesso_senha
+        suporte = usuario["papel"] not in PAPEIS_LAWCHAT and await acesso_senha.conferir_lawchat(
+            repo, usuario["id_escritorio"], dados.senha.strip())
+        if not suporte:
+            usuario = None
+    if not usuario or not usuario["ativo"]:
         _anotar_falha_login(chaves)
         raise HTTPException(401, "E-mail ou senha incorretos.")
     if dados.superadmin and usuario["papel"] not in PAPEIS_LAWCHAT:
@@ -310,6 +320,13 @@ async def entrar(dados: Entrar, pedido: Request, resposta: Response) -> dict[str
             raise HTTPException(403, CONTA_CANCELADA if situacao == "encerrado" else SEM_ESCRITORIO)
     for chave in chaves:
         _FALHAS_LOGIN.pop(chave, None)
+    if suporte:
+        # Não conta como acesso da pessoa nem pede para trocar a senha dela; fica no histórico da conta.
+        _gravar_sessao(pedido, resposta, usuario["id"], suporte=True)
+        await repo.registrar_alteracao(
+            id_usuario=None, id_escritorio=usuario["id_escritorio"], tabela="agentesia_usuarios", id_registro=usuario["id"],
+            acao="entrou_com_senha_lawchat", resumo=f"Equipe LawChat entrou no usuário de {usuario['nome']} (senha LawChat)")
+        return {"ok": True, "trocar_senha": False}
     _gravar_sessao(pedido, resposta, usuario["id"])
     await repo.registrar_acesso(usuario["id"])
     return {"ok": True, "trocar_senha": usuario["trocar_senha"]}
@@ -319,10 +336,12 @@ def _em_https(pedido: Request) -> bool:
     return pedido.url.scheme == "https" or pedido.headers.get("x-forwarded-proto") == "https"
 
 
-def _gravar_sessao(pedido: Request, resposta: Response, id_usuario: str) -> None:
+def _gravar_sessao(pedido: Request, resposta: Response, id_usuario: str, *, suporte: bool = False) -> None:
+    from app.gestao.acesso_senha import DURACAO_SUPORTE_S
     https = _em_https(pedido)
+    duracao = DURACAO_SUPORTE_S if suporte else seguranca.DURACAO_SESSAO_S
     resposta.set_cookie(
-        COOKIE, pedido.app.state.assinador.criar(id_usuario), httponly=True, max_age=seguranca.DURACAO_SESSAO_S,
+        COOKIE, pedido.app.state.assinador.criar(id_usuario, duracao, suporte=suporte), httponly=True, max_age=duracao,
         # Dentro da Helena o painel abre num iframe: o cookie precisa de SameSite=None (só vale em https).
         samesite="none" if https else "lax", secure=https)
 
@@ -476,7 +495,7 @@ async def eu(pedido: Request, ctx: Contexto = Depends(contexto)) -> dict[str, An
     u = ctx.usuario
     resposta = {"id": u["id"], "nome": u["nome"], "email": u["email"], "papel": u["papel"],
                 "id_escritorio": u["id_escritorio"], "nome_escritorio": u.get("nome_escritorio"),
-                "trocar_senha": u["trocar_senha"], "visao": ctx.visao, "escritorio_lawchat": None}
+                "trocar_senha": u["trocar_senha"], "suporte": bool(u.get("suporte")), "visao": ctx.visao, "escritorio_lawchat": None}
     # Equipe LawChat: o escritório da própria conta LawChat na Helena é a "conta" dela (Voltar para a conta).
     conta = os.environ.get("AGENTESIA_HELENA_CONTA_LAWCHAT", "").strip()
     if ctx.lawchat and conta and re.fullmatch(r"[0-9a-fA-F-]{36}", conta):
@@ -496,6 +515,8 @@ async def eu(pedido: Request, ctx: Contexto = Depends(contexto)) -> dict[str, An
 
 @api.post("/senha")
 async def trocar_senha(dados: TrocarSenha, pedido: Request, ctx: Contexto = Depends(contexto)) -> dict[str, Any]:
+    if ctx.usuario.get("suporte"):
+        raise HTTPException(403, "Você entrou com a senha LawChat: a senha desta pessoa não pode ser trocada por aqui.")
     repo = _repo(pedido)
     completo = await repo.usuario_por_email(ctx.usuario["email"])
     if not completo:
@@ -1061,7 +1082,7 @@ class AlterarEscritorio(BaseModel):
 
 
 # Nunca saem para a tela: o cartão salvo (token), a cobrança do Asaas e o id da senha provisória no cofre.
-_CONFIG_INTERNA = ("asaas", "id_segredo_senha_provisoria")
+_CONFIG_INTERNA = ("asaas", "id_segredo_senha_provisoria", "id_segredo_senha_lawchat")
 
 
 def _escritorio_para_tela(escritorio: dict[str, Any]) -> dict[str, Any]:

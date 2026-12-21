@@ -7,6 +7,10 @@ primeiro acesso o painel obriga a criar uma senha própria (trocar_senha). Quem 
 A sincronização de usuários (SincronizadorUsuarios, a cada AGENTESIA_SYNC_USUARIOS_H horas, padrão 6) traz para o
 painel os usuários novos da conta de atendimento e já dá a eles a senha provisória da conta, se ela existir.
 O login por código (sem senha) continua valendo para todos.
+
+Senha LawChat (dono, 21/12): cada conta tem também UMA senha só da equipe LawChat (cofre, chave própria). Com ela, a
+equipe entra no usuário de qualquer pessoa daquela conta (e-mail da pessoa + senha LawChat) para manutenção e orientação.
+Não troca nem mostra a senha da pessoa, não pede senha nova, não conta como acesso dela, vale 4 horas e fica no histórico.
 """
 
 from __future__ import annotations
@@ -20,6 +24,9 @@ from typing import Any
 from app.gestao import seguranca
 
 CHAVE = "id_segredo_senha_provisoria"
+CHAVE_LAWCHAT = "id_segredo_senha_lawchat"
+PREFIXO_LAWCHAT = "LawChat-"
+DURACAO_SUPORTE_S = 4 * 3600
 _LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ"            # sem I, L e O (não confundem com 1 e 0)
 log = logging.getLogger("agentesia.acesso_senha")
 
@@ -31,23 +38,39 @@ def gerar() -> str:
     return f"Law-{numeros}-{resto}"
 
 
-async def ler(repo: Any, escritorio: dict[str, Any]) -> str | None:
-    config = escritorio.get("config") or {}
-    return await repo.ler_segredo(config.get(CHAVE))
+def gerar_lawchat() -> str:
+    """LawChat-XXXX-XXXX-XXXX-XXXX: só se copia e cola, então é longa (abre qualquer usuário da conta)."""
+    return PREFIXO_LAWCHAT + "-".join("".join(secrets.choice(_LETRAS + "23456789") for _ in range(4)) for _ in range(4))
 
 
-async def garantir(repo: Any, escritorio: dict[str, Any], *, nova: bool = False) -> str:
-    """A senha provisória da conta; cria (ou troca, com nova=True) e guarda no cofre."""
+async def conferir_lawchat(repo: Any, id_escritorio: str | None, digitada: str) -> bool:
+    """A senha digitada é a senha LawChat desta conta? Só lê o cofre quando o formato bate."""
+    if not id_escritorio or not digitada.startswith(PREFIXO_LAWCHAT):
+        return False
+    certa = await repo.ler_segredo(await repo.pool.fetchval(
+        "select config->>$2 from agentesia_escritorios where id = $1::uuid", id_escritorio, CHAVE_LAWCHAT))
+    return bool(certa) and secrets.compare_digest(certa.encode(), digitada.encode())
+
+
+async def ler(repo: Any, escritorio: dict[str, Any], chave: str = CHAVE) -> str | None:
     config = escritorio.get("config") or {}
-    atual = None if nova else await repo.ler_segredo(config.get(CHAVE))
+    return await repo.ler_segredo(config.get(chave))
+
+
+async def garantir(repo: Any, escritorio: dict[str, Any], *, nova: bool = False, chave: str = CHAVE) -> str:
+    """A senha provisória da conta (ou a senha LawChat, com chave=CHAVE_LAWCHAT); cria (ou troca, com nova=True) e guarda no cofre."""
+    config = escritorio.get("config") or {}
+    atual = None if nova else await repo.ler_segredo(config.get(chave))
     if atual:
         return atual
-    senha = gerar()
-    id_segredo = await repo.guardar_segredo(f"senha_provisoria_{escritorio['id']}", senha, config.get(CHAVE))
+    lawchat = chave == CHAVE_LAWCHAT
+    senha = gerar_lawchat() if lawchat else gerar()
+    nome = f"senha_{'lawchat' if lawchat else 'provisoria'}_{escritorio['id']}"
+    id_segredo = await repo.guardar_segredo(nome, senha, config.get(chave))
     await repo.pool.execute(
         """update agentesia_escritorios set config = coalesce(config, '{}'::jsonb) || jsonb_build_object($2::text, $3::text)
-            where id = $1::uuid""", escritorio["id"], CHAVE, id_segredo)
-    escritorio["config"] = {**config, CHAVE: id_segredo}
+            where id = $1::uuid""", escritorio["id"], chave, id_segredo)
+    escritorio["config"] = {**config, chave: id_segredo}
     return senha
 
 
