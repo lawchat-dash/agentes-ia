@@ -422,3 +422,9 @@
 .aov-cartao .aov-fu-ciclo { margin-top: 0; }
 .aov-mon-lista .aov-mon-esqueleto { flex: none; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 @media (prefers-reduced-motion: reduce) { .aov-cartao.novo { animation: none; } }
+
+/* Análise humana (dono, 21/12): quatro abas em duas linhas iguais, sem quebrar o nome nem espremer o número. */
+.aov-pop-lado-abas.quatro { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.aov-pop-lado-abas.quatro button { justify-content: space-between; min-width: 0; padding: 6px 8px 6px 12px; white-space: nowrap; }
+.aov-pop-lado-abas button.t-analise.on > .aov-pop-aba-fundo { background: #b8740a; box-shadow: 0 4px 14px rgb(184 116 10 / .32); }
+.aov-tag.t-analise, .aov-cartao .aov-tag.t-analise { background: #b8740a; }

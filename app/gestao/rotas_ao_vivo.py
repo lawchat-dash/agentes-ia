@@ -64,6 +64,25 @@ def situacao_ia(estado: str | None, motivo: str | None) -> tuple[str, str | None
     return "com_a_equipe", texto or "IA passou o lead para a equipe"
 
 
+def analise_humana(estado: str | None, motivo: str | None, fase: str | None = None) -> bool:
+    """A própria IA saiu e pediu a equipe (a etiqueta "🙋 Análise Humana"): sinal, análise, pedido de pessoa ou contrato com
+    correção repetida. Quem a equipe assumiu ou desligou por conta própria não entra (dono, 21/12: filtro do painel)."""
+    if estado != "pausado":
+        return False
+    motivo = motivo or ""
+    return fase == "analise" or motivo in ("pediu_humano", "contrato_correcao_repetida") \
+        or motivo.startswith(("sinal:", "analise_manual:"))
+
+
+def _motivo_da_analise(motivo: str | None) -> str:
+    """O motivo com o nome do aviso ("Não sabe ler"), para o cartão."""
+    from app import notificacoes
+    motivo = motivo or ""
+    return {"pediu_humano": "Pediu para falar com a equipe", "contrato_correcao_repetida": "Dados do contrato com erro repetido",
+            "sinal:analise_humana": "A IA pediu análise da equipe"
+            }.get(motivo) or notificacoes.NOMES_DE_EVENTO.get(motivo) or "A IA pediu análise da equipe"
+
+
 def _iso(momento: Any) -> str | None:
     return momento.isoformat() if momento else None
 
@@ -137,6 +156,8 @@ async def _listar(pool: Any, horas: int, escritorio: str | None) -> dict[str, An
             "produto": r["produto"], "etapa": r["etapa"], **{k: prog[k] for k in ("fase", "nome_fase", "pct", "feitos", "total", "faltam")},
             "com_a_equipe": r["estado"] == "pausado",
             **dict(zip(("situacao_ia", "motivo_pausa"), situacao_ia(r["estado"], r["motivo_estado"]))),
+            "analise_humana": (na_analise := analise_humana(r["estado"], r["motivo_estado"], prog["fase"])),
+            "motivo_analise": _motivo_da_analise(r["motivo_estado"]) if na_analise else None,
             "pausado_ate": _iso(r["pausado_ate"]), "tem_atendimento": bool(r["id_sessao_helena"]),
             # Quem falou por último: "lead" = esperando a IA (ou a equipe); "ia" = a IA esperando o lead.
             "ultimo_autor": r["ultimo_autor"], "ultima_em": _iso(r["ultima_em"]),
@@ -144,6 +165,7 @@ async def _listar(pool: Any, horas: int, escritorio: str | None) -> dict[str, An
         })
     contagem = {f: sum(1 for x in leads if x["fase"] == f) for f in ("sdr", "closer", "analise", "contratos", "assinatura")}
     contagem |= {s: sum(1 for x in leads if x["situacao_ia"] == s) for s in ("ativa", "desativada", "com_a_equipe")}
+    contagem["analise_humana"] = sum(1 for x in leads if x["analise_humana"])
     return {"liberado": True, "leads": leads, "contagem": contagem, "horas": horas, "limite": LIMITE,
             "agora": agora().isoformat()}
 

@@ -24,6 +24,7 @@ export interface Lead {
   id: string; nome: string; telefone: string | null; agente: string | null; produto: string | null; etapa: string | null;
   fase: Fase; nome_fase: string; pct: number | null; feitos: number; total: number; faltam: string[];
   situacao_ia: SituacaoIA; motivo_pausa: string | null; pausado_ate: string | null; tem_atendimento: boolean;
+  analise_humana?: boolean; motivo_analise?: string | null;
   ultimo_autor: "lead" | "ia" | "humano" | null; ultima_em: string | null; ultimo_texto: string | null;
 }
 export interface Resposta { liberado: boolean; aviso?: string; leads: Lead[]; horas: number; limite: number }

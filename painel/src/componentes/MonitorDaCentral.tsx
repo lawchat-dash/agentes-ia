@@ -1,6 +1,6 @@
 // Monitor da IA dentro do Atendimento (dono, 17/12): a aba Atendimento continua a mesma e ganha, na lateral, um trilho
 // escuro e fino (no estilo do menu lateral da referência do dono) com os atalhos da IA ao vivo: Atendimento, Ao vivo
-// (com o total), Potencial, IA desativada e Tempo real. Ao vivo / Potencial / IA desativada abrem um pop-up
+// (com o total), Potencial, Análise humana, IA desativada e Tempo real. Todos menos o Tempo real abrem um pop-up
 // com os leads (etapa, termômetro e o que falta); "Ver chat" abre a conversa do lead na própria Central (o mesmo
 // caminho do "Assumir conversa" do sino: /atendimento?lead=<id>) e fecha o pop-up.
 // Do plano Ouro para cima (a rota /api/ao-vivo diz "liberado"); abaixo, o pop-up mostra o aviso do plano.
@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BotOff, Check, ChevronDown, Clock3, Headset, Lock, MessageCircle, MessagesSquare, Radio, Repeat, Search, TrendingUp, X } from "lucide-react";
+import { Bell, BotOff, Check, ChevronDown, Clock3, Headset, Lock, MessageCircle, MessagesSquare, Radio, Repeat, Search, TrendingUp, UserCheck, X } from "lucide-react";
 import { api } from "../api";
 import { pedirConversaNaCentral } from "./camadaLawChat";
 import {
@@ -35,10 +35,11 @@ function semResposta(l: Lead, agora: number): boolean {
 /** Recado do lead, só quando há algo a dizer; o que falta já aparece nas etiquetas. */
 function recadoDoLead(l: Lead, agora: number): { texto: string; tom: "pronto" | "alerta" | "neutro" } | null {
   if (semResposta(l, agora)) {
-    const quem = l.situacao_ia === "desativada" ? "IA desativada: lead" : l.situacao_ia === "com_a_equipe" ? "Com a equipe: lead" : "Lead";
+    const quem = l.situacao_ia === "desativada" ? "IA desativada: lead" : l.analise_humana ? `${l.motivo_analise ?? "Análise humana"}: lead` : l.situacao_ia === "com_a_equipe" ? "Com a equipe: lead" : "Lead";
     return { texto: `${quem} sem resposta ${haQuanto(l.ultima_em, agora)}`, tom: "alerta" };
   }
   if (l.situacao_ia === "desativada") return { texto: l.ultimo_autor === "humano" ? "IA desativada: a equipe está atendendo" : "IA desativada: a equipe precisa assumir", tom: "neutro" };
+  if (l.analise_humana) return { texto: `${l.motivo_analise ?? "A IA pediu análise da equipe"}${l.ultimo_autor === "humano" ? ": a equipe está atendendo" : ""}`, tom: "neutro" };
   if (l.pct !== null && !l.faltam.length) return { texto: `Pronto para ${PROXIMA[l.fase]}`, tom: "pronto" };
   return null;
 }
@@ -83,12 +84,15 @@ function Recado({ l, agora }: { l: Lead; agora: number }) {
   return r && <p className={`aov-cartao-recado tom-${r.tom}`}>{r.tom === "pronto" ? <Check size={14} /> : r.tom === "alerta" ? <Clock3 size={14} /> : <BotOff size={14} />}{r.texto}</p>;
 }
 
-type Filtro = "todos" | "potencial" | "desativada";
-const TITULO: Record<Filtro, string> = { todos: "Ao vivo com a IA", potencial: "Leads com potencial", desativada: "IA desativada" };
+type Filtro = "todos" | "potencial" | "analise" | "desativada";
+const TITULO: Record<Filtro, string> = { todos: "Ao vivo com a IA", potencial: "Leads com potencial", analise: "Análise humana", desativada: "IA desativada" };
+const ROTULO: Record<Filtro, string> = { todos: "Todos", potencial: "🔥 Potencial", analise: "🙋 Análise humana", desativada: "IA desativada" };
 // Potencial (dono, 17/12): quem está do Closer para frente (Proposta, Dados do contrato e Assinatura), para a equipe
 // ir acompanhando os leads mais perto de fechar.
 const POTENCIAL: Fase[] = ["closer", "contratos", "assinatura"];
 const ePotencial = (l: Lead) => POTENCIAL.includes(l.fase);
+/** O lead entra na aba? Análise humana (dono, 21/12): a IA saiu e pediu a equipe, como a etiqueta "🙋 Análise Humana". */
+const naAba = (l: Lead, f: Filtro) => f === "todos" || (f === "potencial" ? ePotencial(l) : f === "analise" ? !!l.analise_humana : l.situacao_ia === "desativada");
 
 /** Os leads ao vivo (o trilho e o pop-up usam a mesma busca): de novo a cada 20 s com a aba visível. */
 function useLeadsAoVivo() {
@@ -170,6 +174,7 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
   const leads = dados?.liberado ? dados.leads : [];
   const potencial = leads.filter(ePotencial).length;
   const desativada = leads.filter((l) => l.situacao_ia === "desativada").length;
+  const analise = leads.filter((l) => naAba(l, "analise")).length;
   const bloqueado = dados?.liberado === false;
   const fechar = useCallback(() => setAberto(null), []);
   // 17/12 (dono): o pop-up flutua por cima (portal no body, position fixed ao lado do trilho). Dentro da tela ele
@@ -207,6 +212,7 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
         <span className="aov-trilho-sep" />
         {item("vivo", "Ao vivo com a IA", MessagesSquare, aberto === "todos", () => alternar("todos"), leads.length, "verde")}
         {item("potencial", "Leads com potencial (Proposta em diante)", TrendingUp, aberto === "potencial", () => alternar("potencial"), potencial, "verde")}
+        {item("analise", "Análise humana", UserCheck, aberto === "analise", () => alternar("analise"), analise, "ambar")}
         {item("off", "IA desativada", BotOff, aberto === "desativada", () => alternar("desativada"), desativada, "vermelho")}
         {item("followup", "Follow-up", Repeat, aberto === "followup", () => alternar("followup"), emFollowup, "azul")}
         <span className="aov-trilho-sep" />
@@ -287,11 +293,11 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
   const leads = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return todos
-      .filter((l) => (filtro === "todos" || (filtro === "potencial" ? ePotencial(l) : l.situacao_ia === "desativada"))
+      .filter((l) => naAba(l, filtro)
         && (fase === "todas" || l.fase === fase) && (!termo || `${l.nome} ${l.telefone ?? ""}`.toLowerCase().includes(termo)))
       .sort((a, b) => {
-        // Na aba IA desativada, quem está sem resposta vem primeiro, do que espera há mais tempo para o mais novo.
-        if (filtro === "desativada") {
+        // Nas abas IA desativada e Análise humana, quem está sem resposta vem primeiro, do que espera há mais tempo para o mais novo.
+        if (filtro === "desativada" || filtro === "analise") {
           const ea = a.ultimo_autor === "lead", eb = b.ultimo_autor === "lead";
           if (ea !== eb) return ea ? -1 : 1;
           if (ea) return (a.ultima_em ?? "").localeCompare(b.ultima_em ?? "");
@@ -351,13 +357,13 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
       ) : (
         <>
           {/* abas com fundo que desliza e números que contam (dono, 17/12: "mais animado") */}
-          <div className="aov-pop-lado-abas">
-            {(["todos", "potencial", "desativada"] as Filtro[]).map((f) => {
-              const n = f === "todos" ? todos.length : f === "potencial" ? conta(ePotencial) : conta((l) => l.situacao_ia === "desativada");
+          <div className="aov-pop-lado-abas quatro">
+            {(["todos", "potencial", "analise", "desativada"] as Filtro[]).map((f) => {
+              const n = conta((l) => naAba(l, f));
               return (
                 <button key={f} className={`${filtro === f ? "on" : ""} t-${f}`} onClick={() => setFiltro(f)}>
                   {filtro === f && <motion.span layoutId="aov-pop-aba" className="aov-pop-aba-fundo" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
-                  <span className="aov-pop-aba-txt">{f === "todos" ? "Todos" : f === "potencial" ? "🔥 Potencial" : "IA desativada"}</span>
+                  <span className="aov-pop-aba-txt">{ROTULO[f]}</span>
                   <motion.small key={n} initial={{ scale: 1.35 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 14 }}>
                     <Numero valor={n} />
                   </motion.small>
@@ -413,7 +419,8 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
               <CartaoLead key={`${filtro}-${fase}-${l.id}`} l={l} ordem={i} aberto={leadAberto === l.id} novo={novos.has(l.id)} alerta={semResposta(l, agora)} aoAbrir={() => verChat(l)}
                 etiquetas={<>
                   {l.situacao_ia === "desativada" && <span className="aov-tag t-off">IA desativada</span>}
-                  {l.situacao_ia === "com_a_equipe" && <span className="aov-tag t-equipe">Com a equipe</span>}
+                  {l.analise_humana ? <span className="aov-tag t-analise">Análise humana</span>
+                    : l.situacao_ia === "com_a_equipe" && <span className="aov-tag t-equipe">Com a equipe</span>}
                 </>}
                 rodape={semResposta(l, agora) ? "Último a falar: o lead" : `${l.ultimo_autor === "lead" ? "Lead respondeu" : l.ultimo_autor === "humano" ? "Equipe respondeu" : "IA respondeu"} ${haQuanto(l.ultima_em, agora)}`}>
                 <Recado l={l} agora={agora} />

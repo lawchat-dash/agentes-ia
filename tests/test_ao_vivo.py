@@ -96,6 +96,11 @@ async def test_rota_lista_leads_ativos_com_progresso(ambiente):  # noqa: F811
     assert set(por_id) == {joel, maria}
     assert por_id[joel]["fase"] == "sdr" and por_id[joel]["feitos"] == 1 and por_id[joel]["ultimo_autor"] == "lead"
     assert por_id[maria]["fase"] == "closer" and por_id[maria]["com_a_equipe"] is True
+    assert por_id[maria]["analise_humana"] is False
+    await pool.execute("update agentesia_leads set motivo_estado = 'sinal:nao_sabe_ler' where id = $1::uuid", maria)
+    r = (await cliente.get("/api/ao-vivo", headers={"x-escritorio": str(esc)})).json()
+    assert r["contagem"]["analise_humana"] == 1 and {x["id"]: x["motivo_analise"] for x in r["leads"]} == {
+        joel: None, maria: "Lead não sabe ler"}
 
     d = (await cliente.get(f"/api/ao-vivo/{joel}", headers={"x-escritorio": str(esc)})).json()
     assert d["mensagens"][0]["texto"] == "meu filho tem autismo"
@@ -148,3 +153,17 @@ async def test_rota_do_escritorio_so_do_ouro_para_cima(ambiente):  # noqa: F811
     assert (await cliente.get(f"/api/ao-vivo/{lead}", headers=h)).json()["situacao_ia"] == "desativada"
     # Lead de outro escritório não abre pela sessão deste.
     assert (await cliente.get(f"/api/ao-vivo/{lead}", headers={"x-escritorio": str(outro)})).status_code in (403, 404)
+
+
+def test_analise_humana_e_so_quando_a_ia_pediu_a_equipe():
+    """Dono, 21/12: filtro Análise humana no painel Ao vivo."""
+    from app.gestao.rotas_ao_vivo import _motivo_da_analise, analise_humana
+    for motivo in ("sinal:analise_humana", "sinal:nao_sabe_ler", "sinal:lead_hostil", "analise_manual:x", "pediu_humano",
+                   "contrato_correcao_repetida"):
+        assert analise_humana("pausado", motivo), motivo
+    assert analise_humana("pausado", None, "analise")
+    for motivo in ("humano_assumiu", "desativada_pela_equipe", "lead_suspeito", None):
+        assert not analise_humana("pausado", motivo, "sdr"), motivo
+    assert not analise_humana("ativo", "sinal:analise_humana")
+    assert _motivo_da_analise("sinal:nao_sabe_ler") == "Lead não sabe ler"
+    assert _motivo_da_analise("analise_manual:x") == "A IA pediu análise da equipe"
