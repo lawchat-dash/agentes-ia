@@ -157,3 +157,9 @@ def test_lead_qualificado_no_mesmo_estilo():
     assert texto.startswith("🟢 *LEAD QUALIFICADO* 🟢\n\n*Eder Romney Gomes Alvim* passou na triagem da IA")
     assert "📂 *Caso:* Auxílio-Acidente" in texto and "🔗 *Origem:* INSTAGRAM" in texto and "(31) 98767-6879" in texto
     assert "Anúncio:" not in _render(item["modelo"], anuncio=None)
+
+
+def test_notificacoes_padrao_sao_as_19_que_o_dono_escolheu():
+    assert len(ra.PADRAO) == len(set(ra.PADRAO)) == 19 and all(c in ra.POR_CHAVE for c in ra.PADRAO)
+    fora = {c for c in ra.POR_CHAVE if c not in ra.PADRAO}
+    assert {"lead_novo", "desqualificado", "lead_hostil", "trava", "ia_falhou"} <= fora          # só volume ou sistema

@@ -170,6 +170,13 @@ SOBRE_OS_GRUPOS = {
 }
 POR_CHAVE = {item["chave"]: item for item in CATALOGO}
 TODAS_AS_CHAVES = {c for item in CATALOGO for c in item["chaves"]}
+# O conjunto padrão (dono, 21/12): o que todo cliente recebe no grupo de alerta. De fora ficam os que só fazem volume
+# (lead novo, desqualificado) e os de sistema (travas, IA sem resposta, lead hostil). Botão "Ativar notificações padrão".
+PADRAO = ("lead_qualificado", "coleta_dados", "aguardando_assinatura", "contrato_assinado",
+          "pediu_humano", "nao_sabe_ler", "fora_do_chat", "cliente_antigo", "ofensa_na_assinatura", "outro_beneficio",
+          "muitas_objecoes", "deficiencia_auditiva",
+          "foto_contrato", "endereco_sem_falar", "contrato_manual", "dificuldade_assinatura", "contrato_falhou",
+          "analise_humana", "analise_manual")
 
 MARCADORES = [
     ("nome", "Nome do cliente"), ("telefone", "WhatsApp do cliente"), ("produto", "Produto"), ("etapa", "Etapa do funil"),
@@ -249,7 +256,7 @@ async def ver_avisos(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[s
             salvos = [por_tipo[c] for c in item["chaves"] if c in por_tipo]
             salvo = next((s for s in salvos if s["habilitada"]), salvos[0] if salvos else None)
             itens.append({"chave": item["chave"], "nome": item["nome"], "descricao": item["descricao"], "icone": item["icone"],
-                          "ligado": bool(salvo and salvo["habilitada"]), "configurado": bool(salvo),
+                          "ligado": bool(salvo and salvo["habilitada"]), "configurado": bool(salvo), "padrao": item["chave"] in PADRAO,
                           "acoes": item.get("acoes", []), "pausa": bool(item.get("pausa")), "emoji": item.get("emoji", ""), "etapas": item.get("etapas", ""),
                           "nome_interno": (salvo or {}).get("nome") or item["nome"],
                           "modelo": (salvo or {}).get("modelo_mensagem") or item["modelo"], "modelo_padrao": item["modelo"]})

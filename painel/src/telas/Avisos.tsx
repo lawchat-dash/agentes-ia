@@ -19,7 +19,7 @@ import "../estilo-automacao.css";
 // --------------------------------------------------------------------------- tipos
 interface Canal { id: string; numero: string; nome: string | null; tipo: string | null; tipo_helena: string | null; ativo: boolean; agente: string | null; oficial: boolean; pode_enviar: boolean }
 interface Pessoa { rotulo: string; numero: string }
-interface Item { chave: string; nome: string; descricao: string; icone: string; acoes: string[]; pausa: boolean; etapas: string; emoji: string; ligado: boolean; configurado: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
+interface Item { chave: string; nome: string; descricao: string; icone: string; acoes: string[]; pausa: boolean; etapas: string; emoji: string; ligado: boolean; configurado: boolean; padrao: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
 interface Grupo { chave: string; titulo: string; emoji: string; sobre: string; itens: Item[] }
 interface GrupoAlerta { nome: string; link: string | null; ativo: boolean; titular: string | null; foto_ok: boolean; descricao_ok: boolean; criado_em: string | null }
 interface Dados {
@@ -116,6 +116,10 @@ export function TelaAvisos() {
       avisar(`Não deu para ${v ? "ligar" : "desligar"} "${item.nome}": ${(e as Error).message}`, "bad");
     }
   };
+  // Conjunto padrão da LawChat (dono, 21/12): um clique liga o que todo cliente recebe; o que já estava ligado continua.
+  const padroes = itens.filter((i) => i.padrao).map((i) => i.chave);
+  const faltaPadrao = itens.some((i) => i.padrao && !i.ligado);
+  const ativarPadrao = () => ligarVarios(padroes, `Notificações padrão ativadas (${padroes.length} avisos).`);
   const ligarVarios = (chaves: string[], rotulo: string) => {
     const ligadosAgora = itens.filter((i) => i.ligado).map((i) => i.chave);
     const todos = [...new Set([...ligadosAgora, ...chaves])];
@@ -177,7 +181,10 @@ export function TelaAvisos() {
               <div className="av-passo-cab"><span className={`av-num ${passos[1] ? "feito" : ""}`}>{passos[1] ? <Check /> : 2}</span>
                 <div><b>Ligar os avisos</b><small>Quais acontecimentos te avisam.</small></div></div>
               <span className="sec" style={{ fontSize: 13 }}><b className="num">{ligados}</b> {ligados === 1 ? "aviso ativo" : "avisos ativos"}</span>
-              <BotaoBrilho suave size="sm" radius={10} style={{ alignSelf: "flex-start" }} onClick={() => setJanela("gerenciar")}><Bell />Gerenciar avisos</BotaoBrilho>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {faltaPadrao && <BotaoBrilho suave size="sm" radius={10} disabled={ocupado} onClick={ativarPadrao}><Bell />Ativar notificações padrão</BotaoBrilho>}
+                <button type="button" className="btn sm" onClick={() => setJanela("gerenciar")}><Pencil />Gerenciar avisos</button>
+              </div>
             </div>
           </div>
         </section>
@@ -185,8 +192,10 @@ export function TelaAvisos() {
 
       <div className="au-titulo-grupo" style={{ marginTop: 6 }}>
         <h3>Seus avisos</h3><span>{ligados} de {itens.length} ligados</span><span className="sp" style={{ flex: 1 }} />
-        {ligados < itens.length && <button type="button" className="btn sm" disabled={ocupado}
-          onClick={() => ligarVarios(itens.map((i) => i.chave), "Todos os avisos ligados.")}><Bell />Ligar todos</button>}
+        {faltaPadrao
+          ? <button type="button" className="btn sm" disabled={ocupado} onClick={ativarPadrao}
+              title="Liga os avisos que a LawChat recomenda para todo escritório. O que já está ligado continua."><Bell />Ativar notificações padrão</button>
+          : <span className="chip ok"><Check size={12} /> Padrão ativado</span>}
         <button type="button" className="au-link" onClick={() => setJanela("gerenciar")}>Gerenciar</button>
       </div>
       {dados.grupos.map((g) => g.itens.length > 0 && (
