@@ -8622,6 +8622,22 @@ def renda_listada(fala: str) -> float | None:
     return round(valores[0], 2) if repetida and valores else None
 
 
+_SO_UM_NUMERO = re.compile(r"\s*(?:r\$)?\s*[\d.,]+\s*(?:reais)?\s*", re.I)
+
+
+def _zeros_corrigidos(falas: list[str]) -> list[str]:
+    """21/12 (Elson 2f5e2305): "15000" e, em seguida, "1500,00" é o lead corrigindo os zeros, não duas rendas; a soma deu
+    R$ 16.500. Só quando as duas mensagens são um número puro e uma é a outra com zeros a mais: vale a última."""
+    saida: list[str] = []
+    for fala in falas:
+        atual = valores_em_reais(fala) if _SO_UM_NUMERO.fullmatch(fala) else []
+        antes = valores_em_reais(saida[-1]) if saida and _SO_UM_NUMERO.fullmatch(saida[-1]) else []
+        if len(atual) == len(antes) == 1 and max(atual[0], antes[0]) / min(atual[0], antes[0]) in (10, 100, 1000):
+            saida.pop()
+        saida.append(fala)
+    return saida
+
+
 def _renda_listada_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
     """Grava a soma da renda listada (resposta a uma pergunta de renda). E segura a renda total do sistema contra um
     número solto que o extrator tirou de uma fala que não era sobre renda."""
@@ -8629,7 +8645,9 @@ def _renda_listada_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> No
         return
     fatos = saida.fatos_depois
     pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
-    fala = "\n".join(str(t or "") for t in entrada.novas)
+    ditas = [str(t or "") for t in entrada.novas]
+    corrigidas = _zeros_corrigidos(ditas)
+    fala = "\n".join(corrigidas)
     normal = normalizar_texto(fala)
     responde_renda = bool(_PERGUNTA_DE_RENDA.search(pergunta) or _FALA_DE_RENDA_DO_LEAD.search(normal))
     antes = entrada.fatos.get("renda_total_reais")
@@ -8646,6 +8664,8 @@ def _renda_listada_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> No
     if not responde_renda:
         return
     soma = renda_listada(fala)
+    if soma is None and len(corrigidas) < len(ditas) and len(unico := valores_em_reais(fala)) == 1:
+        soma = unico[0]                      # corrigiu os zeros e só disse esse valor
     if soma is None:
         return
     total = int(round(soma))
