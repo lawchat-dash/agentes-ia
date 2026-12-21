@@ -41,7 +41,7 @@ export function PlacarSupervisor({ escritorio }: { escritorio?: string }) {
         <h3><UserCheck size={17} style={{ color: "#6e56cf" }} /> Supervisor das trocas</h3>
         <span className={`pl-nota ${d.ativo ? "bom" : "medio"}`}>{situacao}</span>
       </div>
-      <p className="pl-sub">Uma IA mais forte relê a conversa inteira, com o roteiro do escritório, a cada passagem para o Closer ou
+      <p className="pl-sub">Uma segunda IA relê a conversa inteira, com o roteiro do escritório, a cada passagem para o Closer ou
         para o Desqualificado, e diz se a decisão estava certa. Nas primeiras {d.ligar_depois_de} só registra; depois, quando discorda,
         a IA refaz e, se insistir, a troca não acontece e o lead segue na conversa.</p>
       {!d.ativo && d.modo === "auto" && (

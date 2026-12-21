@@ -2000,6 +2000,15 @@ class Executor:
                 await self._enfileirar(contexto, "alertar_dono", f"{dados.get('_id_acao')}:desq:{numero}", {"para": numero, "texto": texto})
         return {"conferencia": veredito}
 
+    async def _fatos_do_lead(self, id_lead: Any, ate: Any = None) -> dict[str, Any]:
+        """Os fatos do lead valendo na hora `ate` (a da troca), ou os de agora."""
+        linhas = await self._pool.fetch(
+            """select distinct on (chave) chave, valor from agentesia_lead_fatos where id_lead = $1
+                 and ($2::timestamptz is null or (criado_em <= $2::timestamptz + interval '1 minute'
+                      and (substituido_em is null or substituido_em > $2::timestamptz)))
+                 and ($2::timestamptz is not null or substituido_em is null) order by chave, criado_em desc""", id_lead, ate)
+        return {r["chave"]: json.loads(r["valor"]) if isinstance(r["valor"], str) else r["valor"] for r in linhas}
+
     async def _supervisionar_troca(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         """Supervisor em silêncio (app/supervisor.py, dono 20/12): julga a troca que a IA acabou de fazer e grava o veredito
         para o Placar. Não muda o lead nem fala com ele."""
@@ -2026,7 +2035,8 @@ class Executor:
         try:
             resultado = await self._modelo.gerar(
                 papel=supervisor.PAPEL_IA, sistema=supervisor.SISTEMA, esquema=supervisor.ESQUEMA, modelo=supervisor.modelo(),
-                esforco="medium", conteudo=supervisor.conteudo(caso=caso, de=de, para=para, roteiro=roteiro, mensagens=mensagens))
+                esforco="medium", conteudo=supervisor.conteudo(caso=caso, de=de, para=para, roteiro=roteiro, mensagens=mensagens,
+                                                             regras=supervisor.conta_do_sistema(await self._fatos_do_lead(lead["id"], criada))))
         except ErroModelo as erro:
             tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados.get("_id_acao")) or 99
             if tentativas < 3:

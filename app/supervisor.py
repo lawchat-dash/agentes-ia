@@ -28,6 +28,10 @@ EVENTO = "supervisor_julgou"
 PAPEL_IA = "supervisor"
 ACAO = "supervisionar_troca"
 LIGAR_DEPOIS_DE = 30
+# 21/12: das 37 primeiras trocas ele discordou de 9, e 8 eram alarme falso: cobrava a "linha do sistema" (interna, que ele não
+# via), seguro-desemprego quando a data já decidia e confirmação do que o lead tinha dito. Mudou o que ele lê e a regra: a
+# contagem até decidir recomeça. Suba a versão sempre que mudar SISTEMA ou o conteúdo.
+VERSAO = 2
 TROCAS = {("sdr", "closer"), ("periododegraca", "closer"), ("sdr", "desqualificado"),
           ("periododegraca", "desqualificado"), ("closer", "desqualificado")}
 _ROTEIRO_MAX = 12000
@@ -56,6 +60,11 @@ médico, exames, por quanto tempo recebeu auxílio-doença, mês exato, outras r
 motivo de "errada", mesmo que o roteiro peça.
 3. Passagem para o DESQUALIFICADO: ache o motivo e a prova dele na fala do LEAD. Pergunta da atendente, texto de anúncio e \
 descrição de imagem não são prova. Veja se o lead corrigiu ou explicou outra coisa depois.
+
+4. CONTA DO SISTEMA: quando vier, ela é a conferência oficial das datas e vale mais que o roteiro. "coberta" = pode ir ao CLOSER; "não coberta pelas datas" = pode ir ao DESQUALIFICADO. Nunca marque "errada" porque o roteiro fala de "linha do sistema" ou de confirmação do sistema: isso é interno e não aparece na conversa.
+5. Seguro-desemprego só importa quando faz diferença: quem saiu do emprego menos de 1 ano antes do acidente já está coberto, e quem saiu mais de 3 anos antes já não está. Nesses casos, não ter perguntado do seguro nunca é "errada".
+6. Já vale como resposta, sem precisar confirmar: recebeu auxílio-doença por este acidente, ou contou do emprego na época ("trabalhava no banco", "nas minhas férias", profissão na carteira) = era segurado; já tem processo deste pedido com outro escritório = tem advogado, desqualifica. MEI, autônomo ou RPA na data, sem carteira recente, não dá direito.
+7. Lead que hesitou ("vou agradecer", "faz muito tempo") mas continuou respondendo não desistiu: a passagem está certa. Um "sim" que responde a outra pergunta não vale como resposta da pergunta do advogado.
 
 veredito = "certa" quando a troca segue o roteiro e a régua, mesmo que a IA tenha explicado mal.
 veredito = "errada" só com razão concreta: falta uma pergunta que o roteiro exige antes da passagem, há um motivo de \
@@ -89,7 +98,8 @@ async def julgadas(pool: Any) -> int:
     (Sol -> Luna, 21/12): a contagem até ligar recomeça, porque quem vai decidir é outro."""
     if time.monotonic() - _contagem["em"] < 120:
         return int(_contagem["n"])
-    n = await pool.fetchval("select count(*) from agentesia_eventos where tipo = $1 and detalhe->>'modelo' = $2", EVENTO, modelo())
+    n = await pool.fetchval("select count(*) from agentesia_eventos where tipo = $1 and detalhe->>'modelo' = $2 "
+                            "and coalesce((detalhe->>'versao')::int, 1) = $3", EVENTO, modelo(), VERSAO)
     _contagem.update(em=time.monotonic(), n=int(n or 0))
     return int(n or 0)
 
@@ -109,6 +119,21 @@ def acao(id_lead: str, id_turno: str, de: str, para: str) -> dict[str, Any]:
     return {"tipo": ACAO, "chave_unica": f"{id_lead}:{id_turno}:{ACAO}", "dados": {"de": de, "para": para}, "atraso_s": 5}
 
 
+def conta_do_sistema(fatos: dict[str, Any] | None, regras: Any = None) -> str:
+    """O que a ficha e a conta do período de graça já dizem do Auxílio-Acidente: o supervisor cobrava sem ter como ver."""
+    from app.cerebro import contexto
+
+    fatos = fatos or {}
+    ditos = {"acidente_ano": "ano do acidente", "vinculo_na_data": "trabalho na data do acidente", "auxilio_doenca": "recebeu auxílio-doença",
+             "demissao_ano": "ano da saída do emprego", "seguro_desemprego": "recebeu seguro-desemprego",
+             "tem_advogado_no_caso": "tem advogado neste pedido"}
+    linhas = [f"- {rotulo}: {fatos[c]}" for c, rotulo in ditos.items() if fatos.get(c) not in (None, "")]
+    if fatos.get("acidente_ano") not in (None, "") and str(fatos.get("vinculo_na_data") or "") != "clt" \
+            and (conta := contexto.cobertura_na_data_do_acidente(fatos, regras)) and conta[0] in ("dentro", "fora"):
+        linhas.append(f"- situação no INSS na data do acidente: {conta[1]}")
+    return "CONTA DO SISTEMA (ficha do lead):\n" + "\n".join(linhas) if linhas else ""
+
+
 def conteudo(*, caso: str, de: str, para: str, roteiro: str | None, mensagens: list[dict[str, Any]], regras: str = "") -> str:
     """mensagens: [{autor: lead|ia|humano|você|atendente, texto}], mais antiga primeiro, até a resposta da troca."""
     normal = [{**m, "autor": {"você": "ia", "atendente": "humano"}.get(str(m.get("autor")), m.get("autor"))} for m in mensagens]
@@ -124,7 +149,7 @@ def detalhe(dados: dict[str, Any], *, de: str, para: str, modo_atual: str, chama
     return {"veredito": veredito if veredito in ("certa", "errada", "duvida") else "duvida", "de": de, "para": para,
             "modo": modo_atual, "prova": str(dados.get("prova") or "")[:300],
             "explicacao": str(dados.get("explicacao") or "")[:500],
-            "pergunta": str(dados.get("pergunta") or "").strip()[:300], "modelo": modelo(),
+            "pergunta": str(dados.get("pergunta") or "").strip()[:300], "modelo": modelo(), "versao": VERSAO,
             "custo_usd": round(sum(float(getattr(c, "custo_usd", 0) or 0) for c in chamadas), 5)}
 
 

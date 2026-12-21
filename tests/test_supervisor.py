@@ -85,7 +85,9 @@ class _Pool:
     def __init__(self, roteiro="PERGUNTE O ADVOGADO"):
         self.executados, self.roteiro = [], roteiro
 
-    async def fetch(self, *a):
+    async def fetch(self, sql, *a):
+        if "lead_fatos" in sql:
+            return [{"chave": "acidente_ano", "valor": "2024"}, {"chave": "vinculo_na_data", "valor": '"clt"'}]
         return [{"autor": "lead", "texto": "sou aposentado"}, {"autor": "ia", "texto": "Maravilha! Vamos seguir."}]
 
     async def fetchval(self, sql, *a):
@@ -108,6 +110,7 @@ async def test_em_silencio_a_fila_julga_e_registra_sem_mexer_no_lead():
 
     async def gerar(**k):
         assert k["modelo"] == supervisor.modelo() and "PERGUNTE O ADVOGADO" in k["conteudo"] and "sou aposentado" in k["conteudo"]
+        assert "CONTA DO SISTEMA" in k["conteudo"] and "ano do acidente: 2024" in k["conteudo"]
         return SimpleNamespace(dados=ERRADA, chamadas=[SimpleNamespace(
             papel="supervisor", modelo="gpt-6-luna", tokens_entrada=900, tokens_saida=80, custo_usd=0.01, duracao_ms=900,
             sucesso=True, erro=None)])

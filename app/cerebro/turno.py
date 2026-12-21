@@ -801,6 +801,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _mora_sozinho_pela_fala(entrada, produto, saida)
         _sem_beneficio_pela_fala(entrada, produto, saida)
         _negou_o_beneficio(entrada, produto, saida)
+        if _e_bpc(_familia(produto)):
+            _idade_com_nao_na_frente(entrada, saida)
         _numero_junto_da_rua(entrada, saida)
         _renda_listada_pela_fala(entrada, produto, saida)
         _conta_propria_do_pedido(entrada, saida)
@@ -1498,6 +1500,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_ABERTURA_SEM_EXPLICAR)
     if etapa in ("sdr", "periododegraca", "closer", "contratos") and _recusou_ha_pouco(entrada):
         linhas.append("\n" + LINHA_RECUSOU_HA_POUCO)
+    if etapa == "desqualificado" and _familia(produto) == "auxilio_acidente" and _POR_CONTA.search(
+            " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])):
+        linhas.append("\n" + LINHA_AUTONOMO_NO_DESQUALIFICADO)
+    if etapa in ("sdr", "periododegraca") and any(
+            _QUAL_DOS_DOIS.search(normalizar_texto(str(t))) for t in _ultimo_bloco_sem_o_lead(entrada.historico)):
+        linhas.append("\n" + LINHA_QUAL_ACIDENTE)
     if etapa == "contratos" and _MEDO_DO_LEAD.search(" ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])):
         linhas.append("\n" + LINHA_MEDO_NO_CONTRATO)
     if linha_tela := _linha_nao_da_tela(entrada):
@@ -2132,6 +2140,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 [str(prompt or ""), str(conhecimento_texto or ""), str(regras_escritorio or "")]
                 + [linha for linha in linhas if "(sistema)" in linha]), saida.sinais):
             guardas.append(_Guarda("falou_do_canal", ORIENTACAO_FALOU_DO_CANAL))     # leve: nunca pausa
+        if ajuste := _ajustes_da_leitura(entrada, saida, etapa, textos_turno):
+            guardas.append(_Guarda("ajuste_da_leitura", ajuste))                                      # conselho
         if _explica_na_abertura(entrada, textos_turno):
             guardas.append(_Guarda("explicou_na_abertura", ORIENTACAO_EXPLICA_NA_ABERTURA))
         if _apresentou_de_novo(entrada, textos_turno, bool(boas_vindas)):
@@ -8374,6 +8384,63 @@ def _nunca_teve_acidente(entrada: Entrada) -> bool:
         r"(?: (?:muito )?obrigad[oa]| desculpa?| graças a deus| gracas a deus)*$", " ".join(" ".join(novas).replace(",", " ").split())))
 
 
+# ---- 21/12, ajustes da leitura do dia (dono: "não é erro, mas é ponto de ajuste"). São conselhos: a IA refaz uma vez.
+_TEMPO_DE_AFASTAMENTO = re.compile(r"\b(?:afastad[oa]|encostad[oa]|parad[oa]|auxilio doenca)\b(?: \w+){0,4}? (?:por |uns |durante |mais de )?"
+                                   r"(?:\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez) (?:mes(?:es)?|anos?|dias|semanas)\b")
+_PERGUNTA_O_TEMPO = re.compile(r"\b(?:quanto tempo|quantos meses|ate quando)\b.{0,60}\b(?:auxilio doenca|afastad\w+|recebeu|beneficio)\b")
+_LEAD_FALOU_DE_MELHORA = re.compile(r"\b(?:melhor\w*|recuper\w*|curad\w*|sarei|sarou)\b")
+_OUTRO_VAI_CHAMAR = re.compile(r"\b(?:ele|ela)s? (?:\w+ ){0,2}?(?:vai|vao|entrara|ira) (?:\w+ ){0,2}?(?:contato|chamar|mandar|falar|ligar)\b|"
+                               r"\b(?:ja )?falei com (?:ele|ela)\b.{0,40}\b(?:contato|chamar|chama|procurar)\b")
+_ADIOU = re.compile(r"\b(?:eu )?te (?:retorno|dou (?:uma )?resposta|aviso|falo)\b|\bla pro dia \d+|\bvolt\w+ (?:la )?(?:pro|no|depois do) dia \d+|"
+                    r"\bvou esperar (?:ele|ela|meu|minha)\b")
+_CHAMA_PARA_A_FICHA = re.compile(r"\b(?:iniciar|comecar|retomar|abrir)\b.{0,15}\bficha\b")
+LINHA_AUTONOMO_NO_DESQUALIFICADO = (
+    "(sistema) O lead contou que trabalhava por conta (autônomo, RPA, MEI ou carnê). Isso não muda a decisão: o auxílio-acidente "
+    "não cobre quem contribui por conta própria. Explique em uma frase, com carinho, e feche a conversa; não deixe no ar que a "
+    "informação \"é importante\".")
+_POR_CONTA = re.compile(r"\b(?:autonom[oa]|rpa|mei|carne|por conta propria)\b")
+_QUAL_DOS_DOIS = re.compile(r"\bqual (?:dos|das|desses|dessas)?(?: dois| duas)? ?(?:acidentes?|lesoes)\b")
+LINHA_QUAL_ACIDENTE = (
+    "(sistema) Você perguntou qual acidente deixou a limitação mais forte. Siga pelo que o lead apontou (o primeiro que ele citou "
+    "na resposta) e diga qual é; não escolha outro.")
+
+
+def _ajustes_da_leitura(entrada: Entrada, saida: Saida, etapa: str, textos: list[str]) -> str | None:
+    """A orientação do primeiro ajuste que a resposta pede, ou None."""
+    lead = [_so_a_fala_do_lead(m.get("texto")) for m in entrada.historico or [] if m.get("autor") == "lead"]
+    novas = [_so_a_fala_do_lead(t) for t in entrada.novas or []]
+    falas, ditas = " | ".join(lead + novas), [normalizar_texto(t or "") for t in textos]
+    if etapa in ("sdr", "periododegraca") and (achado := _TEMPO_DE_AFASTAMENTO.search(falas)) \
+            and any(_PERGUNTA_O_TEMPO.search(t) for t in ditas):
+        return f"O lead já disse quanto tempo ficou afastado (\"{achado.group(0)[:80]}\"): não pergunte de novo. Siga para a próxima pergunta."
+    if not _LEAD_FALOU_DE_MELHORA.search(falas) and any(
+            re.search(r"\b(?:que bom|fico feliz)\b.{0,30}\b(?:melhor\w+|recuper\w+)\b", t) for t in ditas):
+        return "O lead não disse que está melhorando: tire essa frase e acolha o que ele contou de verdade."
+    if etapa in ("sdr", "closer", "contratos") and any(_ADIOU.search(f) for f in (lead + novas)[-6:]) \
+            and any("?" in str(o) and _CHAMA_PARA_A_FICHA.search(t) for o, t in zip(textos, ditas)):
+        return "O lead já combinou de responder depois: não chame para a ficha agora. Responda ao que ele disse e deixe a porta aberta."
+    if str(saida.fatos_depois.get("beneficiario_relacao") or "") == "proprio" \
+            and not re.search(r"\b(?:ele|ela|marido|esposa|mae|pai|filh[oa])\b", " ".join(novas)) and any(
+            re.match(r"^(?:ele|ela) (?:ja |hoje |ainda )?(?:recebe|tem|mora|trabalha|consegue|faz|toma)\b", normalizar_texto(q))
+            for t in textos for q in _PERGUNTA.findall(t or "")):
+        return "O benefício é para quem está escrevendo: faça a mesma pergunta com \"você\", não com \"ele\" ou \"ela\"."      # 0ef478a6
+    if etapa == "sdr" and any(_OUTRO_VAI_CHAMAR.search(f) for f in novas) and any("?" in str(t) for t in textos):
+        return ("O lead disse que a outra pessoa vai entrar em contato: não faça perguntas sobre o caso dela para ele. Agradeça e diga "
+                "que espera a mensagem dela por aqui.")
+    return None
+
+
+def _idade_com_nao_na_frente(entrada: Entrada, saida: Saida) -> None:
+    """Fernando bb1cfeb3: "O BPC é para quem tem 65" / "Não tenho 62" é "não, tenho 62"; a ficha gravou 61."""
+    for texto in entrada.novas or []:
+        if achado := re.match(r"^(?:nao|n)[, ]*(?:eu )?tenho (\d{2})(?: anos)?$", _so_a_fala_do_lead(texto).strip(" .!")):
+            if _inteiro(saida.fatos_depois.get("beneficiario_idade")) in (0, int(achado.group(1)) - 1):
+                saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "beneficiario_idade"]
+                saida.fatos_novos.append({"chave": "beneficiario_idade", "valor": int(achado.group(1)),
+                                          "trecho": str(texto).strip()[:80], "fonte": "extrator"})
+                saida.fatos_depois["beneficiario_idade"] = int(achado.group(1))
+
+
 def _nome_completo_pelo_nome(saida: Saida) -> None:
     """17/12 (Fabrício 50134432): "meu nome completo é Marcelo Antunes Ribeiro" ficou só em nome e o contrato pediu o
     nome completo de novo. Nome com 3 palavras ou mais vale como nome completo quando este ainda não existe."""
@@ -12308,7 +12375,9 @@ async def _supervisionar(modelo: Modelo, entrada: Entrada, produto: Any, saida: 
         with tempos.passo("supervisor"):
             resultado = await modelo.gerar(papel=supervisor.PAPEL_IA, sistema=supervisor.SISTEMA, esquema=supervisor.ESQUEMA,
                                            conteudo=supervisor.conteudo(caso=caso, de=etapa, para=destino,
-                                                                        roteiro=entrada.instrucoes.get(etapa), mensagens=conversa),
+                                                                        roteiro=entrada.instrucoes.get(etapa), mensagens=conversa,
+                                                                        regras=supervisor.conta_do_sistema(
+                                                                            saida.fatos_depois, _regras_do_periodo(entrada, produto))),
                                            modelo=entrada.modelo_supervisor or supervisor.modelo(), esforco="medium")
     except ErroModelo as erro:
         saida.chamadas.extend(getattr(erro, "chamadas", []))

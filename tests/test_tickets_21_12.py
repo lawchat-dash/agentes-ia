@@ -370,3 +370,50 @@ async def test_medo_no_contrato_e_respondido_antes_do_dado():
     ("Você recebeu auxílio-doença na época do acidente?", "Sim", "Por quanto tempo você recebeu o auxílio-doença?")])
 def test_pergunta_seguinte_nao_e_repetida(ultima, fala, nova):
     assert turno._repetiu_a_respondida(entrada([fala], historico=[_ia(ultima)]), [nova]) is None
+
+
+# ------------------------------------------------------------------ ajustes da leitura do dia e supervisor das trocas
+def _ajuste(novas, resposta_ia, historico=(), etapa="sdr", **fatos):
+    e = entrada(novas, etapa=etapa, fatos=fatos, historico=list(historico))
+    e.historico = list(historico)
+    return turno._ajustes_da_leitura(e, turno.Saida(fatos_depois=dict(fatos)), etapa, [resposta_ia])
+
+
+def test_ajustes_da_leitura():
+    contou = [_lead("Tive um acidente de trajeto e fiquei afastado por 1 ano e 4 meses")]
+    assert "não pergunte de novo" in _ajuste(["Sim"], "Por quanto tempo você recebeu o auxílio-doença?", contou)
+    assert _ajuste(["Sim"], "Por quanto tempo você recebeu o auxílio-doença?", [_lead("sofri uma queda")]) is None
+    assert "melhorando" in _ajuste(["Assistente"], "Que bom que você já está melhorando dessa lesão. Recebeu auxílio-doença?")
+    assert _ajuste(["já estou melhor"], "Que bom que você já está melhorando.") is None
+    assert "ficha" in _ajuste(["Qual o seu nome"], "Sou a Ana. Você já quer iniciar sua ficha?", [_lead("lá pro dia 8 te dou uma resposta")], "closer")
+    assert "outra pessoa" in _ajuste(["Eu já falei com ele, entrará em contato com você."], "Combinado! Ele recebeu auxílio-doença?")
+    assert _ajuste(["Sim"], "Você tem advogado?") is None and not comando.duro("ajuste_da_leitura")
+
+
+def test_pergunta_a_quem_recebe_e_com_voce():
+    pergunta = "Ela já recebe algum benefício do INSS hoje, como BPC ou pensão?"
+    assert "você" in _ajuste(["Tenho uns mais antigos"], pergunta, beneficiario_relacao="proprio")
+    assert _ajuste(["Tenho uns mais antigos"], pergunta, beneficiario_relacao="filho") is None
+
+
+@pytest.mark.parametrize("fala, gravado, fica", [("Não tenho 62", 61, 62), ("não, tenho 70 anos", None, 70), ("Não tenho 65 ainda", 64, 64)])
+def test_nao_tenho_62_e_nao_tenho_62(fala, gravado, fica):
+    s = turno.Saida(fatos_depois={"beneficiario_idade": gravado})
+    turno._idade_com_nao_na_frente(entrada([fala]), s)
+    assert s.fatos_depois["beneficiario_idade"] == fica
+
+
+def test_ultimo_mes_de_trabalho_responde_a_saida():
+    from app.cerebro import extrator, resposta_curta
+    h = [_ia("Qual foi a última vez que você trabalhou de carteira assinada antes do acidente?")]
+    assert not resposta_curta.fora_do_assunto("demissao_ano", "01/2020 meu último mês de trabalho", h, ["01/2020 meu último mês de trabalho"], extrator.normalizar)
+
+
+def test_supervisor_ve_a_conta_do_sistema():
+    from app import supervisor
+    fora = supervisor.conta_do_sistema({"acidente_ano": 2026, "acidente_mes": 7, "vinculo_na_data": "mei_autonomo_ci", "demissao_ano": 2017, "demissao_mes": 9})
+    dentro = supervisor.conta_do_sistema({"acidente_ano": 2024, "acidente_mes": 6, "vinculo_na_data": "desempregado", "demissao_ano": 2023, "demissao_mes": 11})
+    assert "não coberta pelas datas" in fora and "coberta na data do acidente" in dentro and "não coberta" not in dentro
+    assert supervisor.conta_do_sistema({}) == "" and fora in supervisor.conteudo(caso="x", de="sdr", para="closer", roteiro="", mensagens=[], regras=fora)
+    d = supervisor.detalhe({"veredito": "certa"}, de="sdr", para="closer", modo_atual="silencioso", chamadas=[])
+    assert d["versao"] == supervisor.VERSAO == 2

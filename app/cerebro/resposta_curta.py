@@ -491,10 +491,10 @@ ASSUNTO: dict[str, re.Pattern[str]] = {
                             r"ultrass\w*|receita\w*|prontuario\w*|relatorio\w*|ficha\w*|hospital\w*|posto|upa|medic\w*|"
                             r"papel|papeis|cat|registro\w*|comprovante\w*)\b"),
     "demissao_ano": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
-                        r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|"
+                        r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|ultimo (?:mes|dia) de (?:trabalho|servico|carteira)|"
                         r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),
     "demissao_mes": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
-                        r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|"
+                        r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|ultimo (?:mes|dia) de (?:trabalho|servico|carteira)|"
                         r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),
     "demissao_ha_muitos_anos": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|embora|"
                                    r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|"
