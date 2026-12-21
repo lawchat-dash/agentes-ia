@@ -289,3 +289,84 @@ def test_remedio_caro_nao_e_objecao_de_preco():
     """Fernando e4a56f53: falou do preço dos remédios e recebeu o áudio dos honorários."""
     assert not turno._trouxe_a_objecao("caro", ["Fui no advogado e não deu", "Tô tomando, mas esses remédios também é caro, eles não dão"])
     assert turno._trouxe_a_objecao("caro", ["achei caro o que vocês cobram"])
+
+
+# ------------------------------------------------------------------ os 7 da leitura de 21/12 (dono: "corrija esse")
+def test_pode_prosseguir_confirma_o_resumo():
+    for fala in ("pode prosseguir", "pode continuar", "Pode mandar o contrato", "sim pode seguir", "bom dia pode gerar"):
+        assert turno._confirma_no_lote([fala]), fala
+    for fala in ("pode corrigir o nome", "não pode", "pode ser amanhã", "pode gerar mas o cep tá errado"):
+        assert not turno._confirma_no_lote([fala]), fala
+
+
+ASSINOU = "Só pra eu não errar: você chegou a assinar contrato ou procuração com algum advogado para esse pedido?"
+DE_NOVO = "Paulo, você assinou contrato ou procuração com algum advogado para esse pedido de Auxílio-Acidente?"
+
+
+async def test_pergunta_respondida_com_nao_seco_nao_volta():
+    fatos = {**BASE, "vinculo_na_data": "clt", "tem_advogado_no_caso": "nao", "documento_medico": "sim"}
+    _, saida = await _roda(["Não"], [resposta(DE_NOVO)] * 3, fatos, [_ia(ASSINOU)])
+    assert "assinou contrato" not in " ".join(textos(saida)) and "?" in " ".join(textos(saida))
+    assert "pergunta_respondida_tirada" in tipos(saida)
+
+
+@pytest.mark.parametrize("ultima, fala", [
+    ("Conseguiu entender como funciona o benefício?", "Não"), (ASSINOU, "Não entendi"), (ASSINOU, "não, só conversei com um"),
+    ("Posso começar a sua ficha?", "Não")])
+def test_perguntar_de_novo_quando_cabe(ultima, fala):
+    e = entrada([fala], historico=[_ia(ultima)])
+    assert turno._repetiu_a_respondida(e, [ultima]) is None
+
+
+def _bpc_nega(fala, valor="bpc"):
+    prod = produto("bpc-loas-autismo")
+    s = turno.Saida(fatos_depois={"recebe_beneficio": valor})
+    turno._negou_o_beneficio(entrada([fala], prod=prod, historico=[_ia("Só pra eu não errar: hoje já é pago algum benefício do INSS para você?")]), prod, s)
+    return s.fatos_depois["recebe_beneficio"]
+
+
+def test_negar_o_beneficio_corrige_a_ficha():
+    assert _bpc_nega("Não tem nenhum benefício, eu estou só pagando o INSS e tá atrasado.") == "nenhum"
+    assert _bpc_nega("Sim, recebo o BPC") == "bpc" and _bpc_nega("não recebo nada, só a pensão") == "bpc"
+
+
+@pytest.mark.parametrize("fala, vale", [
+    ("Nunca sofri acidente  , obrigada...", True), ("Não sofri acidente não", True), ("Eu nunca tive acidente", True),
+    ("Não sofri acidente de moto, foi queda no serviço", False), ("nunca sofri acidente antes desse", False)])
+def test_quem_nunca_teve_acidente(fala, vale):
+    e = entrada([fala])
+    e.historico = [_lead("Olá! Quero mais informações"), _ia("Em que ano aconteceu o acidente?")]
+    assert turno._nunca_teve_acidente(e) is vale
+
+
+def test_depois_do_nao_por_agora_a_ia_para_de_perguntar():
+    h = [_ia("Posso começar a sua ficha?"), _lead("não por agora"), _lead("estou avaliando outros profissionais"),
+         _ia("Sem problema! Quando puder, é só me chamar aqui.")]
+    assert turno._recusou_ha_pouco(entrada(["ok", "obrigado pela atenção"], historico=h))
+    assert turno._recusou_ha_pouco(entrada(["chamo vcs"], historico=h))
+    assert not turno._recusou_ha_pouco(entrada(["pensei melhor, vamos fazer"], historico=h))
+    assert not turno._recusou_ha_pouco(entrada(["ok"], historico=[_ia("Posso começar?"), _lead("sim")]))
+    assert not turno._recusou_ha_pouco(entrada(["ok"], historico=h + [_lead("quanto vocês cobram?"), _ia("São 5 parcelas.")]))
+
+
+@pytest.mark.parametrize("fala, vale", [
+    ("Sobre alienação parental", True), ("quero ver um divórcio", True), ("Meu filho tem autismo e o pai não paga pensão alimentícia", False),
+    ("Sofri um acidente e tenho processo trabalhista", False), ("Bom dia", False)])
+def test_so_veio_por_outro_assunto(fala, vale):
+    e = entrada([fala])
+    e.historico = [_lead("Boa tarde")]
+    assert turno._so_veio_por_outro_assunto(e) is vale
+
+
+async def test_medo_no_contrato_e_respondido_antes_do_dado():
+    modelo, _ = await _roda(["Ela tá com medo de complicar a empresa"], [resposta("Quem paga é o INSS, não a empresa. Isso te deixa mais tranquila?")],
+                            {"nome": "Samara"}, [_ia("Preciso só do nome completo dele.")], etapa="contratos")
+    assert "quem paga o benefício é o INSS" in conteudos(modelo)[0]
+
+
+@pytest.mark.parametrize("ultima, fala, nova", [
+    ("Você já possui advogado atuando hoje no pedido de Auxílio-Acidente?", "Sim", "Você assinou contrato ou procuração com esse advogado para o pedido de Auxílio-Acidente?"),
+    ("Você tem algum documento médico da época do acidente?", "Sim", "Na época do acidente, você trabalhava de carteira assinada?"),
+    ("Você recebeu auxílio-doença na época do acidente?", "Sim", "Por quanto tempo você recebeu o auxílio-doença?")])
+def test_pergunta_seguinte_nao_e_repetida(ultima, fala, nova):
+    assert turno._repetiu_a_respondida(entrada([fala], historico=[_ia(ultima)]), [nova]) is None

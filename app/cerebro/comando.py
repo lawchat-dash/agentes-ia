@@ -65,6 +65,7 @@ DURO: dict[str, str] = {
     "desqualificacao_sem_motivo": "desqualificar sem motivo",
     "dispensa_com_idade_a_confirmar": "dispensar por idade sem o ano de nascimento (21/12)",
     "explicou_na_abertura": "abertura fixa ao texto pronto do anúncio, sem explicar o benefício (dono, 21/12)",
+    "repetiu_a_respondida": "mesma pergunta logo depois de um sim ou não seco (dono, 21/12)",
     "desqualificou_sem_esperar": "desqualificar sem esperar a confirmação que a própria IA pediu",
     "motivo_trocado": "desqualificar por um motivo que muda a cada tentativa",
     "ja_recebe_aa_negado": "desqualificar por um benefício que o lead negou receber",

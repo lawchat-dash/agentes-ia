@@ -800,6 +800,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _beneficiario_proprio_pela_fala(entrada, produto, saida)
         _mora_sozinho_pela_fala(entrada, produto, saida)
         _sem_beneficio_pela_fala(entrada, produto, saida)
+        _negou_o_beneficio(entrada, produto, saida)
         _numero_junto_da_rua(entrada, saida)
         _renda_listada_pela_fala(entrada, produto, saida)
         _conta_propria_do_pedido(entrada, saida)
@@ -906,7 +907,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.intencoes = extracao.intencoes
         saida.eventos.append(_evento("engano_recusado", "info", "lawchat", "O extrator marcou engano sem frase explícita "
                                      "de engano do lead: a conversa segue.", texto=" ".join(entrada.novas)[:200]))
-    if not extracao.intencoes.get("engano") and _engano_no_comeco(entrada):
+    if not extracao.intencoes.get("engano") and (_engano_no_comeco(entrada) or (
+            catalogo and _familia(entrada.produto) == "auxilio_acidente" and _nunca_teve_acidente(entrada))):
         # 20/12 (Renata 8804ae6d, 597c953a, 4f4c7368, 073a3659): "foi eradu", "enviei sem qrer", "acionei aqui sem querer"
         # logo na abertura e o extrator não marcou engano; a IA seguiu perguntando do acidente. No começo da triagem a
         # frase explícita do lead basta.
@@ -1494,6 +1496,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_DA_AREA)
     if _so_pediu_informacao(entrada):
         linhas.append("\n" + LINHA_ABERTURA_SEM_EXPLICAR)
+    if etapa in ("sdr", "periododegraca", "closer", "contratos") and _recusou_ha_pouco(entrada):
+        linhas.append("\n" + LINHA_RECUSOU_HA_POUCO)
+    if etapa == "contratos" and _MEDO_DO_LEAD.search(" ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])):
+        linhas.append("\n" + LINHA_MEDO_NO_CONTRATO)
     if linha_tela := _linha_nao_da_tela(entrada):
         linhas.append("\n" + linha_tela)
     for linha_imagem in _linhas_so_da_imagem(saida):
@@ -1700,7 +1706,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # 19/12: quem pediu um tempo recebe a despedida curta; cobrar a pergunta aqui desfazia a resposta certa da IA.
         if not do_lead.get("outro_produto") and not entrada.novas_antes_da_pergunta \
                 and not saida.intencoes.get("pausa_temporaria") and not _linha_ok_ao_combinado(entrada) \
-                and not saida.contexto.get("voltou_do_engano") \
+                and not saida.contexto.get("voltou_do_engano") and not _recusou_ha_pouco(entrada) \
                 and not linha_outro and resposta.get("notificacao") not in notificacoes \
                 and _sem_pergunta_no_fim(
                 mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois, entrada.novas):
@@ -1993,6 +1999,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 f"Você já fez esta pergunta duas vezes e o lead não respondeu direto: \"{terceira[:120]}\". "
                 "Não pergunte de novo: aceite o que ele já disse (\"não sei\" também vale), responda ao "
                 "que ele escreveu agora e siga para o próximo passo do roteiro.")))
+        elif (_repetiu_a_respondida(entrada, textos_da_resposta)
+                and saida.contexto.get("desqualificacao_no_closer") != "confirmar"):
+            guardas.append(_Guarda("repetiu_a_respondida", ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))
         elif ((seguida := _pergunta_igual_seguida(entrada, textos_da_resposta))
                 and not _fatos_respondem(entrada, saida.fatos_novos, seguida)
                 # 17/12 (Meire 1ae8603d): "Advogada sumiu" e a IA perguntou "assinou contrato ou procuração com essa
@@ -2441,6 +2450,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "A IA insistiu em negar a cobertura com a carteira confirmada na data do acidente ou sem "
                                      "data confirmada; a equipe vai olhar o caso.", etapa=etapa,
                                      travas=["periodo_desqualifica_sem_conta"]))
+    if not destino and "repetiu_a_respondida" in persistentes and (repetida_agora := _repetiu_a_respondida(
+            entrada, [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"])):
+        mensagens = _sem_frases(mensagens, lambda f: "?" in f and _mesmo_assunto_da_pergunta(f, repetida_agora))
+        if not any("?" in str(m.get("texto") or "") for m in mensagens):
+            seguinte = _proximo_passo_do_roteiro(entrada, saida, produto, etapa, []) or _pergunta_de_reserva(
+                entrada, saida, "zapsign" in acoes, True, produto, etapa, []) or TEXTO_SEM_O_BARRADO
+            mensagens = mensagens + [{"tipo": "texto", "texto": seguinte}]
+        saida.eventos.append(_evento("pergunta_respondida_tirada", "info", "lawchat",
+                                     "A IA ia repetir a pergunta que o lead acabou de responder: foi a próxima do roteiro.",
+                                     etapa=etapa, pergunta=repetida_agora[:200]))
     if destino == "desqualificado" and "dispensa_com_idade_a_confirmar" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -5078,7 +5097,7 @@ LINHA_OUTRO_BENEFICIO_PEDIDO = (
 def _avisar_outro_beneficio_pelo_texto(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> str | None:
     if (_ja_avisou_outro_beneficio(entrada) or "outro_beneficio" in saida.sinais
             or "outro_beneficio" not in produto.sinais_do_papel(etapa)
-            or not _pede_outro_beneficio(entrada.novas, _familia(produto))):
+            or not (_pede_outro_beneficio(entrada.novas, _familia(produto)) or _so_veio_por_outro_assunto(entrada))):
         return None
     fala = _do_proprio_lead(entrada.novas)
     if "?" in fala and _OS_DOIS_JUNTOS.search(normalizar_texto(fala)) \
@@ -8254,6 +8273,105 @@ def _abertura_fixa(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any
 def _explica_na_abertura(entrada: Entrada, textos: list[str]) -> bool:
     return _so_pediu_informacao(entrada) and any(
         _EXPLICA_O_BENEFICIO.search(re.sub(r"\W+", " ", normalizar_texto(t or ""))) for t in textos)
+
+
+# ---- 21/12 (dono: "corrija esse"), leitura do dia
+def _repetiu_a_respondida(entrada: Entrada, textos: list[str]) -> str | None:
+    """A última mensagem da IA fez uma pergunta só, o lead respondeu "sim" ou "não" seco e a resposta repete a mesma pergunta
+    (Cláudio d86aa95f: "assinou contrato com algum advogado?" / "Não" / a mesma pergunta). "Entendeu?" e licença ficam fora."""
+    from app.cerebro import resposta_curta
+
+    novas = [str(t) for t in entrada.novas or [] if str(t).strip()]
+    fala = normalizar_texto(" ".join(novas)).strip(" .!")
+    if entrada.etapa not in ("sdr", "periododegraca", "closer") or not novas or len(fala.split()) > 3 or any("?" in t for t in novas) \
+            or resposta_curta.sim_nao(fala, " ".join(novas)) is None or entrada.novas_antes_da_pergunta:
+        return None
+    anteriores = [q for t in _ultimo_bloco_sem_o_lead(entrada.historico) for q in _PERGUNTA.findall(str(t))]
+    if len(anteriores) != 1 or _LICENCA_AMPLA.search(normalizar_texto(anteriores[0])) \
+            or re.search(r"\bentend|\bficou clar|\bposso\b|\bpodemos\b|\bfaz sentido\b", normalizar_texto(anteriores[0])):
+        return None
+    # "Recebeu auxílio-doença?" / "Sim" / "Por quanto tempo?" é a pergunta seguinte, não a mesma.
+    aberta = re.compile(r"\b(?:quant\w+|quando|qual|quais|que (?:mes|ano|dia)|como|onde|quem)\b")
+    antes = normalizar_texto(anteriores[0])
+    contrato = re.compile(r"\b(?:contrato|procuracao)\b")
+
+    def a_mesma(q: str) -> bool:
+        nova = normalizar_texto(q)
+        # "Já tem advogado?" / "Sim" / "Assinou contrato com ele?" e "documento da época?" / "Sim" / "carteira na época?" seguem.
+        return _mesmo_assunto_da_pergunta(q, anteriores[0]) and bool(aberta.search(nova)) == bool(aberta.search(antes)) \
+            and bool(contrato.search(nova)) == bool(contrato.search(antes)) \
+            and len((_raizes_do_assunto(nova) - _RAIZES_GENERICAS) & (_raizes_do_assunto(antes) - _RAIZES_GENERICAS)) >= 2
+
+    return next((q for t in textos for q in _PERGUNTA.findall(t or "") if a_mesma(q)), None)
+
+
+_NAO_RECEBE_BENEFICIO = re.compile(r"\bnao (?:tenho|tem|recebo|recebe|recebemos) (?:mais )?(?:nenhum|nem um|algum)? ?(?:tipo de )?beneficio\b|"
+                                   r"\bnenhum beneficio\b|\bnao recebo (?:nada|nenhum)\b")
+
+
+def _negou_o_beneficio(entrada: Entrada, produto: Any, saida: Saida) -> None:
+    """Elson 5d5a96fe: "Só pra eu não errar: hoje já é pago algum benefício do INSS?" / "Não tem nenhum benefício" e a trava
+    perguntou de novo, porque a ficha guardava o benefício da mãe. A negativa à confirmação corrige a ficha."""
+    if not _e_bpc(_familia(produto)) or str(saida.fatos_depois.get("recebe_beneficio") or "") in ("", "nenhum", "bolsa_familia") \
+            or not re.search(r"\bbeneficio do inss\b", normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return
+    for texto in entrada.novas or []:
+        fala = _so_a_fala_do_lead(texto)
+        if _NAO_RECEBE_BENEFICIO.search(fala) and not re.search(r"\b(?:so|apenas|somente|menos)\b.{0,20}\b(?:pensao|aposentad|auxilio|bpc|loas)", fala):
+            saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "recebe_beneficio"]
+            saida.fatos_novos.append({"chave": "recebe_beneficio", "valor": "nenhum", "trecho": str(texto).strip()[:200],
+                                      "fonte": "extrator"})
+            saida.fatos_depois["recebe_beneficio"] = "nenhum"
+            return
+
+
+_RECUSOU_AGORA = re.compile(r"\bnao por (?:agora|enquanto)\b|\bagora nao\b|\bavaliando outros\b|\b(?:eu )?(?:te )?(?:chamo|procuro) (?:vcs|voces|vc|"
+                            r"voce|depois)\b|\bqualquer coisa (?:eu )?(?:te )?(?:chamo|aviso)\b|\bvou (?:avaliar|pesquisar) (?:outr|com calma)")
+_SO_CORTESIA = re.compile(r"^(?:ok|okay|ta|ta bom|ta ok|certo|sim|fica sim|beleza|blz|obrigad[oa]|muito|muito obrigad[oa]|pela atencao|valeu|"
+                          r"combinado|perfeito|bom dia|boa tarde|boa noite|chamo|vcs|voces|eu|isso| )+$")
+LINHA_RECUSOU_HA_POUCO = (
+    "(sistema) O lead disse que não quer seguir agora e você já se despediu. Ele só está sendo educado. Responda no máximo uma "
+    "frase curta, SEM pergunta, sem falar de ficha e sem combinar retorno de novo.")
+
+
+def _recusou_ha_pouco(entrada: Entrada) -> bool:
+    """Sousa & Costa 70eaa7ac: "não por agora, estou avaliando outros profissionais" e a cada "ok" a IA perguntava de novo."""
+    falas = [_so_a_fala_do_lead(m.get("texto")) for m in entrada.historico or [] if m.get("autor") == "lead"][-6:]
+    novas = [_so_a_fala_do_lead(t).strip(" .!") for t in entrada.novas or [] if str(t or "").strip()]
+    if not novas or not all(_SO_CORTESIA.match(n) or _RECUSOU_AGORA.search(n) for n in novas):
+        return False
+    recusa = next((i for i in range(len(falas) - 1, -1, -1) if _RECUSOU_AGORA.search(falas[i])), None)
+    return recusa is not None and all(_SO_CORTESIA.match(f.strip(" .!")) or _RECUSOU_AGORA.search(f) for f in falas[recusa + 1:])
+
+
+_SO_OUTRO_ASSUNTO = re.compile(r"\b(?:alienacao parental|pensao alimenticia|divorcio|guarda (?:compartilhada|d[oa]s? (?:me[ui]s? |minha )?filh\w+)|"
+                               r"inventario|usucapiao|causa trabalhista|processo trabalhista|acao trabalhista)\b")
+
+
+def _so_veio_por_outro_assunto(entrada: Entrada) -> bool:
+    """Elson 4404728a: "Sobre alienação parental" na abertura, e a IA começou a triagem do BPC."""
+    antes = [m for m in entrada.historico or [] if m.get("autor") == "lead" and str(m.get("texto") or "").strip()]
+    falas = [_so_a_fala_do_lead(m.get("texto")) for m in antes] + [_so_a_fala_do_lead(t) for t in entrada.novas or []]
+    junto = " ".join(falas)
+    return entrada.etapa in ("sdr", None, "") and len(antes) <= 2 and bool(_SO_OUTRO_ASSUNTO.search(" ".join(
+        _so_a_fala_do_lead(t) for t in entrada.novas or []))) and not re.search(
+        r"\b(?:bpc|loas|auxilio|inss|beneficio|acident\w*|aposent\w*|laudo|autis\w*|tdah|deficien\w*|sequela\w*)\b", junto)
+
+
+_MEDO_DO_LEAD = re.compile(r"\b(?:medo|receio|preocupad[oa]|preocupacao)\b")
+LINHA_MEDO_NO_CONTRATO = (
+    "(sistema) O lead (ou quem vai receber) está com medo de alguma consequência. Nesta resposta trate SÓ disso: diga em 1 ou 2 "
+    "frases o que tira o medo e pergunte se ficou mais tranquilo. NÃO peça nome, CPF nem outro dado agora. Se o medo é com a "
+    "empresa: quem paga o benefício é o INSS, não a empresa, e o pedido é feito só no INSS.")
+
+
+def _nunca_teve_acidente(entrada: Entrada) -> bool:
+    """Renata f032babb: só mandou o texto do anúncio e respondeu "Nunca sofri acidente, obrigada". Não é caso: vale como engano."""
+    novas = [_so_a_fala_do_lead(t).strip(" .!") for t in entrada.novas or [] if str(t or "").strip()]
+    antes = [m for m in entrada.historico or [] if m.get("autor") == "lead" and str(m.get("texto") or "").strip()]
+    return (entrada.etapa or "sdr") == "sdr" and len(antes) <= 2 and len(novas) <= 2 and bool(re.match(
+        r"^(?:(?:nao|oi|ola|moca|moco|eu|bom dia|boa tarde|boa noite) )*(?:nunca|nao) (?:sofri|tive) (?:nenhum |um )?acidentes?(?: nao| nenhum)?"
+        r"(?: (?:muito )?obrigad[oa]| desculpa?| graças a deus| gracas a deus)*$", " ".join(" ".join(novas).replace(",", " ").split())))
 
 
 def _nome_completo_pelo_nome(saida: Saida) -> None:
@@ -15509,6 +15627,8 @@ _NAO_CONFIRMA = re.compile(r"\b(?:nao|errad\w*|corrig\w*|mud\w*|troc\w*|falta\w*
 _SIM_DO_COMECO = {"sim", "isso", "exato", "exatamente", "correto", "corretos", "certo", "certos", "certinho", "confirmo",
                   "confirmado", "confirmados", "perfeito", "positivo", "certissimo", "corretissimo", "simm", "ss"}
 _TUDO_CERTO = re.compile(r"\b(?:(?:esta|ta|tao|estao) (?:tudo |td )?|tudo |td )(?:certo|certinho|certos|correto|corretos|ok)\b")
+_PODE_SEGUIR = re.compile(r"^(?:sim |ok |claro |entao |bom dia |boa tarde |boa noite )*pode(?:m)? (?:ja |sim )?(?:prosseguir|seguir|continuar|gerar|"
+                          r"fazer|mandar|enviar|preparar)(?: (?:sim|o contrato|com o contrato|por favor|bom dia|boa tarde|boa noite|obrigad[oa]))*$")
 _RESSALVA = re.compile(r"\b(?:mas|porem|so que|exceto|menos|alias|confer\w*|verific\w*|olhar|revis\w*|depois)\b")
 
 
@@ -15521,6 +15641,8 @@ def _confirma_o_resumo(normal: str) -> bool:
     palavras = normal.split()
     if re.search(r"\d", normal) or _RESSALVA.search(normal):
         return False
+    if _PODE_SEGUIR.match(normal):
+        return True             # 21/12 (Gasparotto be4cda00): "pode prosseguir" ao resumo e a IA pediu a confirmação de novo
     if len(palavras) <= 8 and _TUDO_CERTO.search(normal):
         return True             # 13/12 (Alves): "Sempre está tudo certo" (ditado: "Sim, está tudo certo") reenviou o resumo
     for k in range(min(len(palavras), 7), 0, -1):
