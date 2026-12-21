@@ -564,6 +564,27 @@ def _contexto_do_trecho(trecho_normal: str, historico: list[dict[str, Any]], nov
     return "", ""
 
 
+# 20/12 (Meire b5e8b628): "trabalhei na fazenda três meses com carteira assinada" virou "saiu 3 meses antes do acidente",
+# e "pagava o MEI em 2019 pra 2020" virou saída do emprego em 2020. A conta deu "protegido pelo INSS" e ele foi ao Closer.
+_TEMPO_DE_TRABALHO = _re(r"\b(?:trabalhei|trabalhava|trabalhou|fiquei|fichad\w*|registrad\w*|contribui|paguei|pagava)\b")
+_FALA_DA_SAIDA = _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|saida|desligad\w*|dispensad\w*|embora|desempreg\w*|"
+                     r"sem (?:emprego|trabalho|carteira|servico|trabalhar|registro)|parei|parou|parad\w*|antes|depois que|"
+                     r"fazia|faz|tinha|ate|ultimo|ultima|rescis\w*|baixa)\b")
+_SO_MEI_OU_CARNE = _re(r"\b(?:mei|carne|autonom\w*|conta propria)\b")
+
+
+def tempo_de_trabalho_como_saida(chave: str, trecho: str, normalizar: Callable[[str], str]) -> bool:
+    """Quanto tempo ele TRABALHOU (ou pagou MEI) não diz quando ele SAIU do emprego."""
+    normal = normalizar(trecho)
+    if chave == "demissao_meses_antes_do_acidente":
+        return bool(_TEMPO_DE_TRABALHO.search(normal)) and not _FALA_DA_SAIDA.search(
+            normal.replace("depois do acidente", " "))
+    if chave in ("demissao_ano", "demissao_mes"):
+        return bool(_SO_MEI_OU_CARNE.search(normal)) and not _FALA_DA_SAIDA.search(normal) \
+            and not re.search(r"\b(?:carteira|clt|empresa|firma|emprego)\b", normal)
+    return False
+
+
 def fora_do_assunto(chave: str, trecho: str, historico: list[dict[str, Any]], novas: list[str],
                     normalizar: Callable[[str], str]) -> bool:
     """True quando o fato travado não tem o assunto nem na mensagem do lead nem na pergunta da IA antes dela."""

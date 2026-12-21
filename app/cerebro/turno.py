@@ -2060,6 +2060,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 verificacao = None     # o resumo "Deixa eu confirmar... É isso?" é a confirmação do roteiro, não repetição
             if verificacao is not None and _prova_e_o_anuncio(entrada, verificacao.pergunta, verificacao.prova):
                 verificacao = None     # o anúncio "BPC/LOAS negado" não responde se já pediram (Karina, 16/12)
+            if (verificacao is not None and _CONFIRMA_O_QUE_DECIDE.search(normalizar_texto(verificacao.pergunta))
+                    and _confirmacoes_seguidas(entrada.historico) == 0):
+                # 20/12 (Sousa & Costa 0754f92b): "aumentar a minha aposentadoria" e a IA ia confirmar "você já recebe
+                # aposentadoria hoje?". Barrada, seguiu a triagem com um aposentado. A 1ª confirmação do que decide vale.
+                verificacao = None
             motivo_do_lead = (catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
                               if verificacao is not None and destino == "desqualificado" else None)
             if motivo_do_lead and any(
@@ -3242,6 +3247,13 @@ def _sem_baloes_ja_enviados(entrada: Entrada, saida: Saida, mensagens: list[dict
     ja = {normalizar(str(m.get("texto") or "")) for m in entrada.historico if m.get("autor") in _FALAS_DA_CASA}
     repetidos = {t for t in _baloes_ja_enviados(entrada, textos, papeis) if normalizar(t) in ja}
     repetidos |= {t for t in textos if normalizar(t) in ja and _pergunta_ja_respondida_na_resposta(entrada, [t])}
+    # 20/12 (Paloma b32be75f): o lead mandava fotos em sequência e o bloco de vantagens da última resposta saiu inteiro de
+    # novo, um minuto depois. Dois balões ou mais iguais aos da última resposta: as afirmações saem, a pergunta fica.
+    ultimas = {normalizar(t) for t in _ultima_resposta_da_ia(entrada.historico)}
+    iguais = [t for t in textos if "?" not in t and len(normalizar(t)) >= 15 and normalizar(t) in ultimas]
+    if len(iguais) >= 2 and not _PEDE_ESCLARECIMENTO.search(normalizar(" ".join(entrada.novas))) \
+            and not _PEDE_REENVIO.search(normalizar(" ".join(entrada.novas))):
+        repetidos |= set(iguais)
     if not repetidos:
         return mensagens
     restantes = [m for m in mensagens if not (m["tipo"] == "texto" and m["texto"] in repetidos)]
@@ -5983,6 +5995,8 @@ def reabre_depois_do_engano(historico: list[tuple[str, str]], novas: list[str]) 
 # falso", "cadeia de roda", "o dono está querendo me enrolar" (5cdee1b6). Esses trechos saem antes da leitura.
 _NAO_E_DESCONFIANCA = re.compile(
     r"\b(?:nao|se nao|nunca) (?:me |e |era |to |estou |esteja |estiver )*engan(?:o|ad[oa])\b|\b(?:em|passo|piso) falso\b|"
+    # 20/12 (Elson f2be48cb): "acredito que ele foi enganado" (o amigo, pela empresa) levou o áudio de golpe e o CNPJ.
+    r"\b(?:ele|ela|amig[oa]|irma[o]?|marido|esposa|mae|pai) (?:ja |tambem )?(?:foi|e|era|esta sendo) (?:muito )?enganad[oa]\b|"
     r"\b(?:doenca|falso|falsa) (?:falsa|tempero|positivo|negativo|alarme)\b|\bcadeia de roda\w*|"
     r"\bgolpe (?:militar|de (?:ar|sorte|faca|facao|machado|(?:19|20)\d\d|estado)|n[oa]s? (?:cabeca|mao|dedo|perna|joelho|"
     r"braco|pe|costas|coluna|olho|rosto|ombro))\b|"
@@ -9977,6 +9991,11 @@ def _confirmacoes_seguidas(historico: list[dict[str, Any]]) -> int:
     return seguidas
 
 
+_CONFIRMA_O_QUE_DECIDE = re.compile(
+    r"\b(?:so pra|so para|pra eu|para eu) (?:eu )?(?:confirmar|entender|nao errar|ter certeza)\b.*"
+    r"\b(?:aposentad\w*|aposentadoria|bpc|loas|beneficio|advogad\w*|auxilio)\b")
+
+
 def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, destino: str) -> str | None:
     """Passar para o Desqualificado sem nenhum fato que comprove um motivo e sem ter confirmado antes com o lead (lote 1
     do teste real, 28/11: 3 de 15 conversas do Auxílio desqualificadas por um "Sim" que respondia outra pergunta).
@@ -9992,6 +10011,11 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
     confirmou = any(_CONFIRMACAO_FEITA.search(normalizar(t)) for t in ultima)
     # Já pediu a confirmação duas vezes seguidas: a 3ª seria laço (teste real, 29/11: "você não tinha outra renda?" ->
     # "não, só o mercado", 4 vezes). A pergunta pode ter qualquer sentido; o lead já respondeu.
+    # 20/12 (Sousa & Costa e9f7074b): "Sim" / "Auxílio acidente" / "Ok obrigado" em três mensagens. Juntas não eram um sim
+    # limpo, e a IA perguntou do BPC quatro vezes. Uma mensagem inteira que é o sim já confirma, sem "não" nas outras.
+    partes = [normalizar(t) for t in entrada.novas]
+    if confirmou and any(_sim_inequivoco(p) for p in partes) and not any(set(p.split()) & _NEGACAO for p in partes):
+        return None
     if (confirmou and _confirmacoes_seguidas(entrada.historico) < 2
             and not _confirmou_a_trava(normalizar(" ".join(entrada.novas)), normalizar(" ".join(ultima)))):
         # Lote 2 do teste real (28/11): "Pode", "🤣🤣" e "Sim, moramos em casa própria" foram tomados como confirmação.

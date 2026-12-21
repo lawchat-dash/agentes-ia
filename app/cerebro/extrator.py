@@ -494,10 +494,19 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
     travadas = _chaves_travadas(produto)
     _so_da_imagem(extracao, historico, novas, travadas)
     _so_da_fala_encaminhada(extracao, historico, novas, travadas)
+    # 20/12 (Elson 40afbba6): "Não" e logo depois "Sim" à mesma pergunta (recebe benefício?) virou "não recebe". Resposta
+    # contraditória não vira fato: a IA pergunta uma vez qual das duas vale.
+    curtas = {normalizar(t) for t in novas}
+    contraditoria = "sim" in curtas and "nao" in curtas
+    if contraditoria:
+        for f in [f for f in extracao.fatos if f.chave in travadas and normalizar(f.trecho) in ("sim", "nao")]:
+            extracao.fatos.remove(f)
+            extracao.rejeitados.append({"chave": f.chave, "valor": f.valor, "trecho": f.trecho, "motivo": "contraditoria"})
     ficam: list[FatoExtraido] = []
     for fato in extracao.fatos:
-        if (fato.chave in travadas or fato.chave in _SEMPRE_NO_ASSUNTO) and resposta_curta.fora_do_assunto(
-                fato.chave, fato.trecho, historico, novas, normalizar):
+        if ((fato.chave in travadas or fato.chave in _SEMPRE_NO_ASSUNTO) and resposta_curta.fora_do_assunto(
+                fato.chave, fato.trecho, historico, novas, normalizar)) \
+                or resposta_curta.tempo_de_trabalho_como_saida(fato.chave, fato.trecho, normalizar):
             extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
                                         "motivo": "fora_do_assunto",
                                         "pergunta": resposta_curta.ultima_pergunta(historico)[-200:]})
@@ -508,7 +517,7 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
     # Respostas do roteiro fora do esquema do catálogo (auxilio_doenca sempre; aposentado, advogado e sequela com o portão
     # desligado): o código anota o "Não" para a IA ver em DADOS JÁ INFORMADOS e não perguntar de novo.
     extras = {c for c in resposta_curta.SO_DO_RESOLVEDOR if c not in aceitas and c in aa.FATOS}
-    for achado in resposta_curta.resolver(historico, novas, aceitas | extras, normalizar):
+    for achado in ([] if contraditoria else resposta_curta.resolver(historico, novas, aceitas | extras, normalizar)):
         if not achado.sozinha and achado.chave in travadas and not (
                 achado.chave in _NAO_QUE_NAO_DESQUALIFICA and achado.valor == "nao") and not re.search(
                 r"\b(?:falei|disse|respondi|informei|acabei|mandei)\b", normalizar(" ".join(novas))):
