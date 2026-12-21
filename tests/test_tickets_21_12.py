@@ -120,3 +120,37 @@ def test_acabado_de_sair_da_empresa_responde_a_data():
 def test_nao_a_pergunta_negativa_nao_e_sucesso(fala, pergunta, etapa, avisa):
     """Cláudio 36a529c0: "Não" e a IA respondeu "Que bom", com o lead travado na foto do rosto."""
     assert bool(turno._linha_nao_da_tela(entrada([fala], etapa=etapa, historico=[_ia(pergunta)]))) is avisa
+
+
+# ------------------------------------------------------------------ menor de idade pedindo para si mesmo
+def _menor(fala, historico=(), **fatos):
+    return turno._lead_menor_de_idade(entrada([fala], fatos=fatos, historico=list(historico)), turno.Saida(fatos_depois=dict(fatos)))
+
+
+def test_quem_e_menor_pedindo_para_si():
+    """Frederico 9d982ef9: "Seria para mim, tenho 17 anos"."""
+    assert _menor("Seria para mim, tenho 17 anos", beneficiario_relacao="proprio", beneficiario_idade=17)
+    assert _menor("eu tenho 16 anos")
+    assert _menor("sim", historico=[_lead("tenho 15 anos")])
+    assert not _menor("ele tem 12 anos", beneficiario_relacao="filho", beneficiario_idade=12)
+    assert not _menor("tenho 17 anos de carteira assinada") and not _menor("tenho 15 anos que sofri o acidente")
+    assert not _menor("tenho 47 anos", beneficiario_relacao="proprio", beneficiario_idade=47)
+    assert not _menor("eu tinha 17 anos quando me acidentei")
+
+
+async def test_a_ia_e_orientada_a_chamar_o_responsavel():
+    chama = resposta("Que bom que você procurou ajuda! Como você tem 17 anos, sua mãe, seu pai ou um responsável precisa "
+                     "acompanhar o pedido. Essa pessoa pode falar com a gente por aqui?")
+    modelo, saida = await _roda(["Seria para mim, tenho 17 anos"], [resposta("Antes de continuar, qual é o seu nome?"), chama],
+                                {"beneficiario_relacao": "proprio", "beneficiario_idade": 17})
+    assert "MENOR DE IDADE" in conteudos(modelo)[0]
+    assert "lead_menor_sem_responsavel" in {g["codigo"] for r in saida.reprovacoes for g in r}
+    assert "responsável" in " ".join(textos(saida)) and saida.etapa_depois in (None, "", "sdr")
+    assert not comando.duro("lead_menor_sem_responsavel")
+
+
+async def test_depois_de_pedir_nao_repete_o_pedido():
+    modelo, saida = await _roda(["Oi, sou a mãe dele"], [resposta("Oi! Que bom que veio. Qual é o nome dele?")],
+                                {"beneficiario_relacao": "proprio", "beneficiario_idade": 17},
+                                [_ia("Sua mãe, seu pai ou outro responsável pode falar com a gente por aqui?")])
+    assert "já pediu a presença" in conteudos(modelo)[0] and "lead_menor_sem_responsavel" not in str(saida.reprovacoes)

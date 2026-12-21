@@ -1477,6 +1477,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_origem)
     if etapa in ("sdr", "periododegraca", "closer") and (linha_doc := _linha_sem_documento(entrada, produto, saida)):
         linhas.append("\n" + linha_doc)
+    if etapa in ("sdr", "periododegraca", "closer", "contratos", "assinatura") and _lead_menor_de_idade(entrada, saida):
+        linhas.append("\n" + (LINHA_LEAD_MENOR_JA_PEDIU if _ja_chamou_o_responsavel(entrada) else LINHA_LEAD_MENOR))
     if linha_tela := _linha_nao_da_tela(entrada):
         linhas.append("\n" + linha_tela)
     for linha_imagem in _linhas_so_da_imagem(saida):
@@ -1938,6 +1940,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if etapa == "periododegraca" and destino == "desqualificado" and _familia(produto) == "auxilio_acidente" \
                 and ferramentas["calculadora"] and (sem_conta := _periodo_sem_conta(entrada, produto, saida, regras)):
             guardas.append(_Guarda("periodo_desqualifica_sem_conta", sem_conta))
+        if etapa in ("sdr", "periododegraca", "closer", "contratos") and destino != "desqualificado" \
+                and _lead_menor_de_idade(entrada, saida) and not _ja_chamou_o_responsavel(entrada) \
+                and not any(_FALA_DO_RESPONSAVEL.search(normalizar_texto(t)) for t in textos_ditos):
+            guardas.append(_Guarda("lead_menor_sem_responsavel", ORIENTACAO_LEAD_MENOR))                # conselho
         if etapa in ("sdr", "periododegraca", "closer") and _desqualifica_por_documento(
                 entrada, produto, saida, destino, textos_ditos, regras):
             guardas = [g for g in guardas if g.codigo != "periodo_desqualifica_sem_conta"]
@@ -8008,6 +8014,44 @@ def _linha_nao_da_tela(entrada: Entrada) -> str | None:
     ultima = _ultimo_bloco_sem_o_lead(entrada.historico)
     perguntas = _PERGUNTA.findall(str(ultima[-1] or "")) if ultima else []
     return LINHA_NAO_DA_TELA if perguntas and _PERGUNTA_NEGATIVA_DA_TELA.search(normalizar_texto(perguntas[-1])) else None
+
+
+# Dono, 21/12 (Frederico 9d982ef9: "Seria para mim, tenho 17 anos" e a IA seguiu com o nome dele): menor que pede para si
+# mesmo precisa da mãe, do pai ou do responsável, na conversa e para assinar.
+# Só a frase curta: em 14 dias de conversas, "tenho 14 anos" no meio de um relato era tempo de empresa ou de contribuição.
+_TENHO_MENOS_DE_18 = re.compile(r"^(?:\w+ ){0,5}(?:tenho|estou com|to com) (?:so |apenas )?1[0-7] an(?:os|inhos)$")
+_FALA_DO_RESPONSAVEL = re.compile(r"\b(?:mae|pai|pais|responsavel|tutor[a]?|avo)\b")
+LINHA_LEAD_MENOR = (
+    "(sistema) Quem está escrevendo é MENOR DE IDADE e pede o benefício para si mesmo. Não desqualifique e não siga a "
+    "qualificação só com ele. Acolha, explique em frase simples que, por ele ter menos de 18 anos, a mãe, o pai ou o "
+    "responsável precisa acompanhar o pedido e assinar, e peça para chamar essa pessoa: \"Sua mãe, seu pai ou outro "
+    "responsável pode falar com a gente por aqui?\". Se a pessoa não estiver perto, combine que ele chame quando estiver.")
+LINHA_LEAD_MENOR_JA_PEDIU = (
+    "(sistema) O benefício é para uma pessoa menor de idade que escreveu ela mesma, e você já pediu a presença da mãe, do pai "
+    "ou do responsável. Se essa pessoa já está falando, siga a qualificação com ela. Se não, não peça dados nem fale de "
+    "contrato: tire as dúvidas e combine de continuar quando o responsável estiver junto.")
+ORIENTACAO_LEAD_MENOR = (
+    "O lead é menor de idade e pede para si mesmo, e sua resposta não chama o responsável. Não passe de etapa nem peça outros "
+    "dados agora: diga, com acolhimento, que a mãe, o pai ou o responsável precisa acompanhar e assinar, e pergunte se essa "
+    "pessoa pode falar por aqui.")
+
+
+def _lead_menor_de_idade(entrada: Entrada, saida: Saida) -> bool:
+    """Quem escreve tem menos de 18 anos e o benefício é para ele mesmo."""
+    fatos = saida.fatos_depois
+    relacao = str(fatos.get("beneficiario_relacao") or "")
+    if relacao and relacao != "proprio":
+        return False
+    idade = _inteiro(fatos.get("beneficiario_idade"))
+    if relacao == "proprio" and 0 < idade < 18:
+        return True
+    falas = [m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
+    return idade < 18 and any(_TENHO_MENOS_DE_18.search(" ".join(re.findall(r"\w+", _so_a_fala_do_lead(t)))) for t in falas)
+
+
+def _ja_chamou_o_responsavel(entrada: Entrada) -> bool:
+    return any(m.get("autor") != "lead" and re.search(r"\bresponsavel\b", normalizar_texto(str(m.get("texto") or "")))
+               and _FALA_DO_RESPONSAVEL.search(normalizar_texto(str(m.get("texto") or ""))) for m in entrada.historico or [])
 
 
 def _nome_completo_pelo_nome(saida: Saida) -> None:
