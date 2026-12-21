@@ -154,3 +154,60 @@ async def test_depois_de_pedir_nao_repete_o_pedido():
                                 {"beneficiario_relacao": "proprio", "beneficiario_idade": 17},
                                 [_ia("Sua mãe, seu pai ou outro responsável pode falar com a gente por aqui?")])
     assert "já pediu a presença" in conteudos(modelo)[0] and "lead_menor_sem_responsavel" not in str(saida.reprovacoes)
+
+
+# ------------------------------------------------------------------ idade no acidente pelo ano de nascimento
+RELATO = ("eu tinha 13 anos de idade, eu acredito que era mais ou menos essa idade, eu sou de 73, cortei a ponta do dedo, "
+          "nessa época podia registrar menino, CLT")
+DISPENSA = resposta("Neste momento, não vamos conseguir seguir com esse pedido.", "Você ainda não trabalhava quando se feriu.",
+                    transferir="desqualificado")
+
+
+async def test_ano_de_nascimento_manda_na_idade_falada():
+    """Sousa & Costa 5d475594: nascido em 73, acidente em 1989: tinha 16, não 13."""
+    modelo, saida = await _roda([RELATO], [resposta("Entendi. O acidente deixou alguma limitação no dedo?")],
+                                {"acidente_ano": 1989, "vinculo_na_data": "clt", "nome": "Paulo"})
+    assert "cerca de 16 anos" in conteudos(modelo)[0] and turno.ORIENTACAO_CRIANCA not in conteudos(modelo)[0]
+    assert not saida.fatos_depois.get(turno.MARCA_ACIDENTE_CRIANCA) and saida.etapa_depois in (None, "", "sdr")
+    assert saida.fatos_depois[turno.MARCA_IDADE_NO_ACIDENTE] == 16
+
+
+async def test_idade_aproximada_pergunta_o_ano_e_nao_dispensa():
+    fatos = {"acidente_ano": 1989, "nome": "Paulo"}
+    _, saida = await _roda(["acho que eu tinha 13 anos, mais ou menos"], [DISPENSA, DISPENSA, DISPENSA], fatos)
+    assert saida.etapa_depois in (None, "", "sdr") and textos(saida) == [turno.PERGUNTA_ANO_DE_NASCIMENTO]
+    fatos = {**fatos, **{f["chave"]: f["valor"] for f in saida.fatos_novos}}
+    modelo, depois = await _roda(["1973"], [resposta("Obrigado! Você era registrado em carteira?")], fatos,
+                                 [_ia(turno.PERGUNTA_ANO_DE_NASCIMENTO)])
+    assert "cerca de 16 anos" in conteudos(modelo)[0] and not depois.fatos_depois.get(turno.MARCA_ACIDENTE_CRIANCA)
+    modelo, crianca = await _roda(["1980"], [DISPENSA], fatos, [_ia(turno.PERGUNTA_ANO_DE_NASCIMENTO)])
+    assert crianca.fatos_depois.get(turno.MARCA_ACIDENTE_CRIANCA) and crianca.etapa_depois == "desqualificado"
+
+
+async def test_dispensado_como_crianca_que_era_clt_volta_a_qualificacao():
+    fatos = {"acidente_ano": 1989, "vinculo_na_data": "clt", "nome": "Paulo", turno.MARCA_ACIDENTE_CRIANCA: True,
+             turno.MARCA_IDADE_NO_ACIDENTE: 13}
+    volta = resposta("Você tem razão, me desculpe pelo engano. O acidente deixou alguma limitação no dedo?", transferir="sdr")
+    for relato in (RELATO, "eu tinha 13 anos"):
+        modelo, saida = await _roda(["Não, você compreendeu errado, eu era CLT, funcionário, ajudante"], [volta], fatos,
+                                    [_lead(relato), _ia("Você ainda não trabalhava quando se feriu.")], etapa="desqualificado")
+        assert saida.etapa_depois == "sdr" and not saida.fatos_depois.get(turno.MARCA_ACIDENTE_CRIANCA), relato
+        assert ("cerca de 16 anos" if "73" in relato else turno.PERGUNTA_ANO_DE_NASCIMENTO) in conteudos(modelo)[0]
+
+
+async def test_crianca_de_verdade_continua_dispensada():
+    for fala in ("quando eu tinha 8 anos caí da bicicleta", "eu tinha 12 anos, não trabalhava"):
+        _, saida = await _roda([fala], [DISPENSA], {"acidente_ano": 1995, "nome": "Paulo"})
+        assert saida.fatos_depois.get(turno.MARCA_ACIDENTE_CRIANCA) and saida.etapa_depois == "desqualificado", fala
+
+
+def test_ano_de_nascimento_dito_pelo_lead():
+    def ano(fala, historico=()):
+        return turno._ano_de_nascimento(entrada([fala], historico=list(historico)))
+    assert ano("eu sou de 73") == 1973 and ano("nasci em 15 de março de 1980") == 1980 and ano("nasci em 85") == 1985 and ano("nasci dia 31 de maio de 1980") == 1980
+    assert ano("sou de Contagem") is None and ano("trabalhei em 1990") is None and ano("sou de 45 anos") is None
+
+
+async def test_idade_bem_baixa_mesmo_aproximada_nao_pergunta():
+    _, saida = await _roda(["acho que eu tinha 7 anos quando caí"], [DISPENSA], {"acidente_ano": 1995, "nome": "Paulo"})
+    assert saida.fatos_depois.get(turno.MARCA_ACIDENTE_CRIANCA) and saida.etapa_depois == "desqualificado"

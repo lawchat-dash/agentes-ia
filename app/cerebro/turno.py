@@ -1367,14 +1367,25 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             rotulos = ", ".join(_CAMPOS_OPCIONAIS[c][1] for c in sem_resposta if c in _CAMPOS_OPCIONAIS)
             linhas.append(f"\n(sistema) O lead já disse que não tem ou não sabe: {rotulos}. Não pergunte de novo nem "
                           "peça para confirmar; no resumo, \"não informado\".")
-    if _familia(produto) == "auxilio_acidente" and (idade := _idade_do_lead_no_acidente(entrada.novas)) is not None \
-            and idade != saida.fatos_depois.get(MARCA_IDADE_NO_ACIDENTE):
+    linha_da_idade = _idade_revista(entrada, saida) if _familia(produto) == "auxilio_acidente" else None
+    if linha_da_idade:
+        # A idade certa já está gravada, ou falta confirmar: a infância não vale neste turno.
+        if saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
+            _gravar_controle(saida, MARCA_ACIDENTE_CRIANCA, False)
+            saida.eventos.append(_evento("acidente_de_crianca_desfeito", "info", "lawchat",
+                                         "O lead não era criança no acidente, ou a idade falta confirmar: a marca deixou de "
+                                         "valer."))
+        linhas.append("\n(sistema) " + linha_da_idade)
+    elif _familia(produto) == "auxilio_acidente" and (idade := _idade_do_lead_no_acidente(entrada.novas)) is not None \
+            and entrada.fatos.get(MARCA_IDADE_A_CONFIRMAR) != "respondida" and idade != saida.fatos_depois.get(MARCA_IDADE_NO_ACIDENTE):
         _gravar_controle(saida, MARCA_IDADE_NO_ACIDENTE, idade)
     idade = saida.fatos_depois.get(MARCA_IDADE_NO_ACIDENTE)
     if _familia(produto) == "auxilio_acidente" and isinstance(idade, int) and 14 <= idade < 18 \
             and str(saida.fatos_depois.get("vinculo_na_data") or "") != "clt":
         linhas.append("\n(sistema) " + LINHA_MENOR_DE_IDADE.format(idade=idade))
-    if _familia(produto) == "auxilio_acidente" and (
+    if linha_da_idade:
+        pass
+    elif _familia(produto) == "auxilio_acidente" and (
             saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) or _acidente_de_crianca(entrada.novas)) \
             and _crianca_nao_vale(entrada, saida):
         # AA P15: o acidente do pedido é o de quem trabalhava. A marca cai (e com ela a isenção da pergunta no fim e a
@@ -1944,6 +1955,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 and _lead_menor_de_idade(entrada, saida) and not _ja_chamou_o_responsavel(entrada) \
                 and not any(_FALA_DO_RESPONSAVEL.search(normalizar_texto(t)) for t in textos_ditos):
             guardas.append(_Guarda("lead_menor_sem_responsavel", ORIENTACAO_LEAD_MENOR))                # conselho
+        if etapa in ("sdr", "periododegraca", "closer") and _dispensa_com_idade_aberta(saida, destino):
+            guardas.append(_Guarda("dispensa_com_idade_a_confirmar", LINHA_IDADE_A_CONFIRMAR))
         if etapa in ("sdr", "periododegraca", "closer") and _desqualifica_por_documento(
                 entrada, produto, saida, destino, textos_ditos, regras):
             guardas = [g for g in guardas if g.codigo != "periodo_desqualifica_sem_conta"]
@@ -2422,6 +2435,13 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "A IA insistiu em negar a cobertura com a carteira confirmada na data do acidente ou sem "
                                      "data confirmada; a equipe vai olhar o caso.", etapa=etapa,
                                      travas=["periodo_desqualifica_sem_conta"]))
+    if destino == "desqualificado" and "dispensa_com_idade_a_confirmar" in persistentes:
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = [{"tipo": "texto", "texto": PERGUNTA_ANO_DE_NASCIMENTO}]
+        saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
+                                     "A IA ia dispensar o lead por idade sem confirmar o ano de nascimento: perguntou antes.",
+                                     etapa=etapa, travas=["dispensa_com_idade_a_confirmar"]))
     if destino == "desqualificado" and "desqualificar_sem_documento" in persistentes:
         # 21/12 (dono, Cláudio 977d3b94): falta de documento nunca dispensa o lead. A recusa não sai: vai o "tudo bem" e a
         # próxima pergunta do roteiro.
@@ -5517,6 +5537,84 @@ def _idade_do_lead_no_acidente(novas: list[str]) -> int | None:
     return None
 
 
+# 21/12 (Sousa & Costa 5d475594): "eu tinha 13 anos, acredito que era mais ou menos essa idade, eu sou de 73... CLT" num
+# acidente de 1989: tinha 16. Virou criança, foi dispensado e, ao dizer duas vezes que era CLT, a IA manteve a recusa. O ano
+# de nascimento manda na idade falada; idade incerta ou contestada não dispensa: pergunta o ano de nascimento uma vez.
+MARCA_IDADE_A_CONFIRMAR = "_idade_a_confirmar"
+PERGUNTA_ANO_DE_NASCIMENTO = "Só pra eu não errar a sua idade na época: em que ano você nasceu?"
+LINHA_IDADE_A_CONFIRMAR = (
+    "O lead disse uma idade aproximada no acidente, ou contestou que era criança e disse que trabalhava. NÃO desqualifique por "
+    "idade: reconheça o que ele disse sobre o trabalho e pergunte só isto: \"" + PERGUNTA_ANO_DE_NASCIMENTO + "\"")
+LINHA_IDADE_CORRIGIDA = (
+    "Pelo ano de nascimento, o lead tinha cerca de {idade} anos no acidente de {ano}: não era criança. Não desqualifique por "
+    "idade. Se ele já tinha sido dispensado por isso, reconheça o engano em uma frase, passe para o SDR (transferir_para "
+    "\"sdr\") e siga da próxima pergunta que falta.")
+_NASCIDO_EM = re.compile(r"\bsou (?:de|do ano de|do ano) (19[3-9]\d|20[01]\d|[4-9]\d)\b(?! anos?\b)|"
+                         r"\bnasci(?:d[oa])?\b(?: \w+){0,6}? (19[3-9]\d|20[01]\d|[4-9]\d)\b(?! anos?\b)")
+_IDADE_INCERTA = re.compile(r"\b(?:mais ou menos|acredito|acho|creio|uns|por volta|por ai|nao (?:me )?lembro|talvez|cerca de)\b")
+_DIZ_QUE_TRABALHAVA = re.compile(r"\b(?:clt|carteira (?:assinada|de trabalho)|registrad[oa]|fichad[oa]|funcionari[oa]|"
+                                 r"(?:trabalhava|trabalhei) (?:na|numa|em uma|pra|para) (?:a )?(?:empresa|firma|fabrica))\b")
+_NEGA_TRABALHO = re.compile(r"\bnao (?:era|tinha|estava|tava|trabalhava|trabalhei|fui)\b|\bsem (?:carteira|registro)\b")
+
+
+def _ano_de_nascimento(entrada: "Entrada") -> int | None:
+    """Ano em que o próprio lead diz que nasceu ("sou de 73", "nasci em 1973"), ou a resposta à pergunta do ano."""
+    historico = list(entrada.historico or [])
+    falas = [m.get("texto") for m in historico if m.get("autor") == "lead"] + list(entrada.novas or [])
+    for texto in reversed(falas):
+        if achado := _NASCIDO_EM.search(_so_a_fala_do_lead(texto)):
+            ano = int(next(g for g in achado.groups() if g))
+            return ano if ano > 1900 else 1900 + ano
+    if any(PERGUNTA_ANO_DE_NASCIMENTO in str(t) for t in _ultimo_bloco_sem_o_lead(historico)):
+        resposta = re.search(r"\b(19[3-9]\d|20[01]\d|[4-9]\d)\b(?! anos?\b)", " ".join(
+            _so_a_fala_do_lead(t) for t in entrada.novas or []))
+        if resposta:
+            ano = int(resposta.group(1))
+            return ano if ano > 1900 else 1900 + ano
+    return None
+
+
+def _contesta_a_infancia(entrada: "Entrada") -> bool:
+    """O lead, tomado por criança, diz que era funcionário na época."""
+    fala = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])
+    return bool(entrada.fatos.get(MARCA_ACIDENTE_CRIANCA)) and bool(_DIZ_QUE_TRABALHAVA.search(fala)) \
+        and not _NEGA_TRABALHO.search(fala)
+
+
+def _idade_revista(entrada: "Entrada", saida: "Saida") -> str | None:
+    """Confere a idade no acidente pelo ano de nascimento. Devolve a linha para a IA quando a infância não vale (corrigida ou
+    a confirmar), ou None quando segue a regra normal."""
+    fatos = saida.fatos_depois
+    falada = _idade_do_lead_no_acidente(entrada.novas)
+    guardada = fatos.get(MARCA_IDADE_NO_ACIDENTE)
+    em_jogo = falada if falada is not None else guardada if isinstance(guardada, int) else None
+    contesta, pendente = _contesta_a_infancia(entrada), entrada.fatos.get(MARCA_IDADE_A_CONFIRMAR) == "perguntada"
+    if not pendente and (em_jogo is None or em_jogo >= 14):
+        return None
+    nasceu, acidente = _ano_de_nascimento(entrada), _ano(fatos.get("acidente_ano"))
+    if nasceu and acidente and 0 <= acidente - nasceu < 90:
+        idade = acidente - nasceu
+        if pendente:
+            _gravar_controle(saida, MARCA_IDADE_A_CONFIRMAR, "respondida")
+        if idade < 14:
+            _gravar_controle(saida, MARCA_IDADE_NO_ACIDENTE, idade)
+            return None
+        _gravar_controle(saida, MARCA_IDADE_NO_ACIDENTE, idade if idade < 18 else 18)
+        return LINHA_IDADE_CORRIGIDA.format(idade=idade, ano=acidente)
+    if pendente:
+        _gravar_controle(saida, MARCA_IDADE_A_CONFIRMAR, "respondida")
+        return None if entrada.fatos.get(MARCA_ACIDENTE_CRIANCA) else (
+            "O lead não soube dizer o ano em que nasceu. Não desqualifique por idade: marque \"Análise da equipe\".")
+    if fatos.get(MARCA_IDADE_A_CONFIRMAR):
+        return None
+    fala = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])
+    if contesta or (falada is not None and (falada >= 11 and _IDADE_INCERTA.search(fala) or (
+            _DIZ_QUE_TRABALHAVA.search(fala) and not _NEGA_TRABALHO.search(fala)))):
+        _gravar_controle(saida, MARCA_IDADE_A_CONFIRMAR, "perguntada")
+        return LINHA_IDADE_A_CONFIRMAR
+    return None
+
+
 def _crianca_nao_vale(entrada: "Entrada", saida: "Saida") -> bool:
     """A marca da criança deixa de valer: vínculo de trabalho na data do acidente, trabalho dito na descrição do acidente
     ou o ano do acidente corrigido pelo extrator. Com a idade do próprio lead abaixo de 14 só a troca de acidente vale."""
@@ -8052,6 +8150,10 @@ def _lead_menor_de_idade(entrada: Entrada, saida: Saida) -> bool:
 def _ja_chamou_o_responsavel(entrada: Entrada) -> bool:
     return any(m.get("autor") != "lead" and re.search(r"\bresponsavel\b", normalizar_texto(str(m.get("texto") or "")))
                and _FALA_DO_RESPONSAVEL.search(normalizar_texto(str(m.get("texto") or ""))) for m in entrada.historico or [])
+
+
+def _dispensa_com_idade_aberta(saida: Saida, destino: str) -> bool:
+    return destino == "desqualificado" and saida.fatos_depois.get(MARCA_IDADE_A_CONFIRMAR) == "perguntada"
 
 
 def _nome_completo_pelo_nome(saida: Saida) -> None:
@@ -11289,6 +11391,8 @@ def _corrigiu_o_motivo(entrada: Entrada, produto: Any, saida: Saida) -> bool:
     """O lead desqualificado trouxe neste turno um fato do motivo com valor diferente do que estava gravado."""
     from app.cerebro import catalogo
 
+    if entrada.fatos.get(MARCA_ACIDENTE_CRIANCA) and not saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
+        return True                         # 21/12: foi dispensado como criança e não era
     chaves = set(catalogo.motivos_de_desqualificar(getattr(produto, "config", {}) or {})) | set(_FATOS_DO_MOTIVO)
     for f in saida.fatos_novos:
         chave = str(f.get("chave") or "")

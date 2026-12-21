@@ -56,7 +56,7 @@ mesmo que ele ache que ainda falta tempo ou pedágio: quem decide é o INSS);
 - na data do acidente era MEI, autônomo ou sem trabalho e fora do prazo de proteção do INSS (saiu do emprego de carteira \
 há mais de 12 meses, ou mais de 24 se recebeu seguro-desemprego), ou nunca teve carteira antes do acidente. "Saí faz anos", \
 "há muito tempo" basta, sem data exata;
-- servidor público de regime próprio; criança na época do acidente; não quer seguir.
+- servidor público de regime próprio; criança (menos de 14 anos) na época do acidente, conferindo a idade pelo ano de nascimento quando o lead disse; não quer seguir.
 NÃO desqualifica:
 - ter recebido auxílio-doença, auxílio por incapacidade, ou ter ficado afastado e voltado a trabalhar (isso ajuda o caso);
 - pedido negado ou benefício cortado pelo INSS antes, mesmo várias vezes;

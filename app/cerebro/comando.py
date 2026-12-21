@@ -63,6 +63,7 @@ DURO: dict[str, str] = {
     "causa_nao_confirmada": "doença sem acidente desqualifica (16/12)",
     # só desqualifica com motivo PROVADO: errar aqui perde o lead
     "desqualificacao_sem_motivo": "desqualificar sem motivo",
+    "dispensa_com_idade_a_confirmar": "dispensar por idade sem o ano de nascimento (21/12)",
     "desqualificou_sem_esperar": "desqualificar sem esperar a confirmação que a própria IA pediu",
     "motivo_trocado": "desqualificar por um motivo que muda a cada tentativa",
     "ja_recebe_aa_negado": "desqualificar por um benefício que o lead negou receber",
