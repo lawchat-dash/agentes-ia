@@ -6076,8 +6076,14 @@ _ENGANO_EXPLICITO = re.compile(
     r"\bsem (?:querer|qrer|quere|qerer|kerer)\b.{0,25}\b(?:cliquei|apertei|mandei|enviei|acionei)\b|"
     # 20/12 (Renata 8804ae6d "Desculpa foi eradu"): desculpa seguida de "foi errado" escrito do jeito que der.
     r"\b(?:desculp\w*|foi mal)\b.{0,12}\bfoi\s+err?ad[oau]\b|"
+    # 21/12 (Elson d2bfb96f, Renata e704ff35, 3b07d581, 53c0d732, 2ce9e7d3): "Engano perdao", "eu bati errado", "eu apertou e
+    # me você sem querer", "digitei aqui, sem querer", "Foi errado." passavam e a IA perguntava do acidente.
+    r"^\W*(?:ops |opa |oi |desculp\w* )*engano\b(?:\W+\w+){0,3}\W*$|^\W*(?:ops |oi |desculp\w* )*foi (?:sem querer|err?ad[oau])\W*$|"
+    r"\b(?:bati|esbarrei)\s+err?ad[oau]\b(?!\s+(?:o|a|no|na|com|de)\b)|"
+    r"\b(?:apert(?:ei|ou|ar)|digit(?:ei|ou)|clic(?:ou|ar)|esbarrei|tecla|botao)\b.{0,60}\bsem querer\b|"
     r"\bnao (?:procurei|chamei|pedi nada|solicitei|entrei em contato|mandei mensagem)\b")
 _ENGANO_FORTE = re.compile(_ENGANO_EXPLICITO.pattern.split(r"|\bnao (?:procurei")[0])
+_MACHUCOU_SEM_QUERER = re.compile(r"\b(?:apert\w+|bati|esbarrei)\b.{0,20}\b(?:dedos?|mao|braco|pe|joelho|perna|prensa|maquina|cabeca)\b")
 _ENGANO_NEGADO = re.compile(r"\bnao (?:foi|e|era)\s+(?:um\s+)?(?:por\s+)?engano\b")
 
 
@@ -6085,7 +6091,7 @@ def engano_explicito(novas: list[str]) -> bool:
     """O lead disse com todas as letras que foi engano (texto do próprio lead, sem acento e em minúsculas)."""
     for fala in novas or []:
         texto = normalizar_texto(_do_proprio_lead([fala]))
-        if texto and _ENGANO_EXPLICITO.search(texto) and not _ENGANO_NEGADO.search(texto):
+        if texto and _ENGANO_EXPLICITO.search(texto) and not _ENGANO_NEGADO.search(texto) and not _MACHUCOU_SEM_QUERER.search(texto):
             return True
     return False
 
@@ -6126,6 +6132,8 @@ def _traz_assunto(novas: list[str]) -> bool:
                                              or agente_fu.nao_quer_contato([{"autor": "lead", "texto": fala}])):
             return False
         clausulas += [c for c in _CLAUSULA.split(_do_proprio_lead([fala])) if c and c.strip()]
+    # 21/12 (Renata 972d8d47): "cliquei errado, não estou correndo atrás de acidente, não": o acidente negado não é assunto.
+    clausulas = [re.sub(r"\b(?:n[ãa]o|nunca|nem)\b[^.!?]{0,45}\b(?:acidente|seguro|benef[ií]cio|aux[ií]lio)\w*", " ", c, flags=re.I) for c in clausulas]
     ultimo = max((i for i, c in enumerate(clausulas) if engano_explicito([c])), default=-1)
     return any(_clausula_com_assunto(c) for c in clausulas[ultimo + 1:])
 
@@ -6632,6 +6640,8 @@ def _trouxe_a_objecao(chave: str, novas: list[str]) -> bool:
         return False
     if chave == "desistir" and achado.group(0) == "desisti":
         return any(_DESISTI_AGORA.match(_so_o_que_o_lead_escreveu([t])) for t in novas or [])
+    if chave == "caro" and _CARO_DE_OUTRA_COISA.search(fala):
+        return False                              # e4a56f53 (21/12): "esses remédios também é caro" chamou o áudio dos honorários
     if chave == "demora" and "perder" in achado.group(0) and _PEDE_O_PRECO.search(fala):
         return False                              # 4e6bbf18: "senão a gente vai perder tempo", perguntando o preço
     if chave == "negaram" and _GANHOU_O_PROCESSO.search(fala):
@@ -6642,6 +6652,8 @@ def _trouxe_a_objecao(chave: str, novas: list[str]) -> bool:
     return True
 
 
+_CARO_DE_OUTRA_COISA = re.compile(r"\b(?:remedios?|medicament\w*|exames?|consultas?|tratamento|aluguel|passagem|fralda\w*|terapia\w*)\b"
+                                  r"(?: (?!voces\b|vcs\b|advogad|honorari|cobra)\w+){0,6} caro\b")
 _GANHOU_O_PROCESSO = re.compile(r"\bganh(?:ei|ou|amos) (?:o processo|a causa|na justica)\b|\bdepois (?:eu )?(?:ganhei|consegui (?:o beneficio|receber))\b")
 
 
@@ -15261,7 +15273,7 @@ def _presume_o_que_o_lead_nao_disse(entrada: Entrada, textos: list[str]) -> str 
 # Dono, 16/12 (noite): doença sem acidente desqualifica no Auxílio-Acidente. O roteiro do catálogo já separa: doença
 # causada ou piorada pelo trabalho (hérnia por peso, LER/DORT) segue; coração, AVC, câncer e doença sem ligação com o
 # trabalho não. Juiz 08-16/12 (Coelho cf9b9ec8): problema na válvula do coração tratado como acidente.
-_DOENCA_SEM_LIGACAO = re.compile(r"\b(?:infart\w*|avc|derrame|coracao|cardiac\w*|valvula|marca ?passo|cancer|tumor\w*|"
+_DOENCA_SEM_LIGACAO = re.compile(r"\b(?:infart\w*|avc|derrame|coracao|cardiac\w*|cirurgia de sopro|sopro no coracao|valvula|marca ?passo|cancer|tumor\w*|"
                                  r"leucemia|cisto\w*|rim|rins|renal|hemodialise|dialise)\b")
 _HOUVE_ACIDENTE = re.compile(r"\b(?:cai|caiu|queda|bati|bateu|batida|acident\w*|atropel\w*|cortei|corte|fratur\w*|quebr\w*|"
                              r"torci|torceu|machuquei|esmag\w*|moto|carro|bicicleta|agress\w*|estalo|levantando peso|"

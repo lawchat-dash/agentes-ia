@@ -260,3 +260,32 @@ async def test_a_ia_insiste_e_a_abertura_sai_fixa():
     # Quem contou o caso com as próprias palavras recebe a resposta da IA inteira.
     _, livre = await _roda(["Quebrei o pé em 2019 no serviço, isso dá direito a quê?"], [explica])
     assert "todo mês" in " ".join(textos(livre))
+
+
+# ------------------------------------------------------------------ leitura do dia 21/12: engano dito de outro jeito
+@pytest.mark.parametrize("fala, engano", [
+    ("Engano perdao", True), ("Me desculpa eu bati errado", True), ("Foi errado.", True), ("foi sem querer", True),
+    ("É que quando eu fui apertar um botão aqui, eu apertou e me você sem querer", True),
+    ("nada não, foi bater aqui. Eu bati aqui, moça, na tecla do celular e ficou, digitei aqui, sem querer.", True),
+    ("Cliquei errado. Eu não assumi acidente, não. Eu cliquei errado. Não estou correndo atrás de acidente, não, seguro, não.", True),
+    ("bati errado o joelho na queda", False), ("Apertei o dedo na prensa sem querer, perdi a ponta", False),
+    ("fui enganado pelo advogado", False), ("o INSS foi errado comigo", False), ("cortei sem querer com a serra", False),
+    ("O médico errado me atendeu", False), ("foi errado o que a empresa fez comigo", False)])
+def test_engano_dito_de_outro_jeito(fala, engano):
+    e = entrada([fala])
+    e.historico = [_lead("Olá! Quero mais informações"), _ia("Em que ano aconteceu o acidente?")]
+    assert turno._engano_no_comeco(e) is engano
+
+
+def test_lembrete_nao_sai_depois_da_despedida():
+    from app.followup import agente
+    despedida = _ia("Tudo bem, Heitor. Vou encerrar por aqui; se quiser continuar em outro momento, é só me chamar.")
+    assert agente.casa_encerrou([_lead("para"), despedida])
+    assert agente.casa_encerrou([_lead("para"), despedida, _ia("Só falta você me contar se ficou alguma limitação. Pode me dizer?")])
+    assert not agente.casa_encerrou([_lead("para"), despedida, _lead("Mudei de ideia, quero continuar")])
+
+
+def test_remedio_caro_nao_e_objecao_de_preco():
+    """Fernando e4a56f53: falou do preço dos remédios e recebeu o áudio dos honorários."""
+    assert not turno._trouxe_a_objecao("caro", ["Fui no advogado e não deu", "Tô tomando, mas esses remédios também é caro, eles não dão"])
+    assert turno._trouxe_a_objecao("caro", ["achei caro o que vocês cobram"])

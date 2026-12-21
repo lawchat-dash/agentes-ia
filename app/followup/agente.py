@@ -467,9 +467,15 @@ def nao_sabe_ler(historico: list[dict[str, Any]]) -> bool:
 
 
 def casa_encerrou(historico: list[dict[str, Any]]) -> bool:
-    """A última fala da casa foi a despedida de encerramento, sem pergunta (Renata ebe0a802)."""
-    fim = next((str(m.get("texto") or "") for m in reversed(historico or []) if m.get("autor") != "lead"), "")
-    return "?" not in fim and bool(re.search(r"\b(?:vou encerrar|encerro|encerramos)\b.{0,30}\bpor aqui\b", _normal(fim)))
+    """A casa se despediu encerrando, e o lead não escreveu depois (Renata ebe0a802). 21/12: o lembrete que saiu por cima da
+    despedida não a desfaz (a IA encerrou às 18:14, lembrou às 19:15 e de novo às 08:45, e o lead xingou)."""
+    for m in reversed(historico or []):
+        if m.get("autor") == "lead":
+            return False
+        fala = str(m.get("texto") or "")
+        if "?" not in fala and re.search(r"\b(?:vou encerrar|encerro|encerramos)\b.{0,30}\bpor aqui\b", _normal(fala)):
+            return True
+    return False
 
 
 def falas_finais_do_lead(historico: list[dict[str, Any]]) -> str:
