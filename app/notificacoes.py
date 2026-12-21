@@ -31,6 +31,7 @@ NOMES_DE_EVENTO: dict[str, str] = {
     "sinal:foto_contrato": "Lead mandou foto do contrato",
     "sinal:muitas_objecoes": "Lead com muitas objeções",
     "sinal:ofensa_na_assinatura": "Ofensa ou ameaça na assinatura",
+    "sinal:lead_hostil": "Lead xingou ou ameaçou",
     "sinal:endereco_sem_falar": "Lead não quer passar o endereço",
     "sinal:contrato_manual": "Precisa de contrato manual",
     "sinal:analise_humana": "Pediu análise humana",

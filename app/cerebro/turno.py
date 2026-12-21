@@ -938,6 +938,15 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                      "respondeu, pausou e os lembretes do contrato pararam. A equipe assume.",
                                      motivo=ofensa, trecho=" ".join(entrada.novas)[:200]))
         return saida
+    if entrada.etapa != "assinatura" and (hostil := lead_hostil(entrada.novas)):
+        saida.estado_lead, saida.motivo_estado = "pausado", "sinal:" + SINAL_LEAD_HOSTIL
+        saida.motivo = saida.motivo_estado
+        saida.sinais = [SINAL_LEAD_HOSTIL]
+        saida.mensagens = []
+        saida.eventos.append(_evento("sinal_" + SINAL_LEAD_HOSTIL, "aviso", "lead",
+                                     "O lead xingou ou ameaçou: a IA não respondeu e pausou. A equipe decide se responde.",
+                                     motivo=hostil, trecho=" ".join(entrada.novas)[:200]))
+        return saida
     if barreira := _barreiras(entrada, saida, extracao.intencoes):
         return barreira
     if catalogo and (recusa := _recusa_dados_pelo_chat(entrada, saida)):
@@ -4118,6 +4127,33 @@ _AMEACA = re.compile(r"\b(?:policia|delegacia|delegado|denunci\w*|boletim de oco
 _ACUSA_GOLPE = re.compile(r"\b(?:isso|isto|aqui|voces?|vcs?|ce|tu|essa empresa|esse escritorio)\s+(?:e|eh|sao|so pode ser)\s+"
                           r"(?:um |uma )?(?:golpe|fraude|golpistas?)\b|\be golpe\b|\bquerem me (?:roubar|enganar|aplicar)\b")
 _DUVIDA_DE_GOLPE = re.compile(r"\b(?:medo|sera|nao e|nao seja|nao for|tenho receio|desconfi\w*)\b")
+
+
+# Dono, 20/12: "lead hostil: pausar a IA". Renata 5a737799 ("Vai toma no cu"), 3e8ec42b (só 🖕) e 22d963b1 ("Que merda...
+# vou fazer denuncia") receberam o vídeo de boas-vindas e a pergunta do acidente. Fora da assinatura a lista é mais
+# estreita que _OFENSA: só palavrão dirigido, o gesto e a ameaça de denunciar ou processar o escritório. "Ladrão", "lixo"
+# e "golpe" aparecem no relato do caso (coletor de lixo, foi roubado) e a dúvida de golpe é objeção: não pausam.
+SINAL_LEAD_HOSTIL = "lead_hostil"
+_XINGOU = re.compile(r"\b(?:fdp|filh[oa]s? da puta|vtnc|vsf|vai (?:toma\w* n[oa]s?|se f[ou]d\w+|a merda|pra? (?:puta|merda))\b|"
+                     r"toma\w* n[oa] (?:cu|rabo)|arrombad\w*|seus? (?:merdas?|lixos?|idiotas?|otari\w+|vagabund\w+|safad\w+|"
+                     r"desgracad\w+|ladr\w+|golpistas?)|voces? (?:sao|e) (?:uns |um |uma )?(?:merdas?|lixos?|idiotas?|otari\w+|"
+                     r"vagabund\w+|safad\w+|ladr\w+|golpistas?|bandid\w+))")
+_AMEACOU_O_ESCRITORIO = re.compile(r"\bvou (?:te |os |lhes? |voces? )?(?:denunci\w+|processar|fazer (?:uma )?denuncia|"
+                                   r"chamar a policia|na policia|no procon|registrar (?:um )?b\.?o)\b"
+                                   # contra terceiros é o caso dele, não ameaça ao escritório
+                                   r"(?! (?:contra )?(?:a|o|as|os|meu|minha|essa?|aquel[ae]|d[ao]) (?:empresa|firma|patr\w+|chefe|"
+                                   r"inss|medic\w+|hospital|banco|vizinh\w+|ex|marido|mulher|motorista|seguradora))")
+
+
+def lead_hostil(novas: list[str]) -> str | None:
+    """Xingamento dirigido, gesto obsceno ou ameaça de denunciar/processar o escritório. Devolve o tipo ou None."""
+    bruto = _do_proprio_lead([str(t or "") for t in novas])
+    if "\U0001F595" in bruto:
+        return "gesto"
+    fala = normalizar_texto(bruto)
+    if _XINGOU.search(fala):
+        return "ofensa"
+    return "ameaca" if _AMEACOU_O_ESCRITORIO.search(fala) else None
 
 
 def ofensa_na_assinatura(novas: list[str]) -> str | None:

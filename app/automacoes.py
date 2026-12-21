@@ -57,6 +57,7 @@ NOMES_SINAIS = {
     "atendimento_presencial": "quer atendimento presencial", "ligacao_telefonica": "pede uma ligação",
     "deficiencia_auditiva": "tem deficiência auditiva",
     "ofensa_na_assinatura": "ofendeu, ameaçou ou acusou de golpe na assinatura",
+    "lead_hostil": "xingou ou ameaçou a equipe",
 }
 INTENCOES_FIXAS = {"pediu_humano", "pediu_para_parar", "engano"}
 

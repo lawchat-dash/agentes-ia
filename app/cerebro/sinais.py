@@ -90,7 +90,8 @@ DO_AGENTE = ("analise_humana",)
 # Assunto trabalhista (rescisão, FGTS, demissão): a base da Maternidade manda responder "Deixei registrado esse assunto
 # para o escritório ver"; o motor avisa a equipe sem pausar (uma vez por conversa), e a frase passa a ser verdade.
 # Ofensa, ameaça ou acusação de golpe na assinatura (14/12, turno.ofensa_na_assinatura): pausa a IA e avisa a equipe.
-DO_MOTOR: tuple[str, ...] = ("ofensa_na_assinatura",)
+# Lead hostil (dono, 20/12, turno.lead_hostil): xingamento ou ameaça em qualquer etapa pausa a IA e avisa a equipe.
+DO_MOTOR: tuple[str, ...] = ("ofensa_na_assinatura", "lead_hostil")
 SINAIS = DO_EXTRATOR + DO_AGENTE + DO_MOTOR
 # Havendo mais de um, a videochamada vem primeiro (prioridade máxima no n8n); o resto segue a ordem em que veio.
 PRIORIDADE = ("quer_videochamada",)

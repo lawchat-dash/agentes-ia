@@ -160,3 +160,23 @@ def test_leitura_da_foto_traz_o_cep_e_nao_o_cpf():
     from app.midia.openai_visao import PROMPT_IMAGEM
     assert "CEP" in PROMPT_IMAGEM and "Admissão não é saída" in PROMPT_IMAGEM
     assert "Não copie CPF, RG, número de CNH nem dados bancários" in PROMPT_IMAGEM
+
+
+# ---- lead hostil pausa a IA (dono, 20/12) ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("fala,tipo", [("Vai toma no cu", "ofensa"), ("\U0001F595\U0001F3FE\U0001F595\U0001F3FE", "gesto"),
+                                       ("Que merda a gente tenta deletar e não dá,vou fazer denuncia", "ameaca"),
+                                       ("vocês são uns golpistas", "ofensa"), ("vou processar vocês", "ameaca")])
+def test_lead_hostil(fala, tipo):
+    assert turno.lead_hostil([fala]) == tipo
+
+
+@pytest.mark.parametrize("fala", ["trabalhava como coletor em caminhão de lixo", "fui roubado por um ladrão e caí",
+                                  "tenho medo de ser golpe", "meu patrão era um safado, não assinou a carteira",
+                                  "vou denunciar a empresa que me demitiu?", "isso é golpe?", "que merda de acidente"])
+def test_relato_do_caso_e_duvida_nao_sao_hostilidade(fala):
+    assert turno.lead_hostil([fala]) is None
+
+
+def test_regua_do_bpc_no_auxilio():
+    assert "dono, 20/12: desqualifica" in conferencia_desq.SISTEMA

@@ -48,7 +48,7 @@ RÉGUA: AUXÍLIO-ACIDENTE
 Desqualifica:
 - já é aposentado, ou já deu entrada na própria aposentadoria e espera sair ("já dei entrada na aposentadoria" basta, \
 mesmo que ele ache que ainda falta tempo ou pedágio: quem decide é o INSS);
-- recebe hoje o BPC/LOAS no próprio nome (os benefícios não se acumulam; regra atual do escritório);
+- recebe hoje o BPC/LOAS no próprio nome (os benefícios não se acumulam; dono, 20/12: desqualifica);
 - já tem advogado no caso, ou já entrou com outro advogado;
 - diz que recebe ou recebeu o auxílio-acidente (B36, B94, pecúlio, meio salário): desqualifica direto;
 - não ficou nenhuma sequela, limitação ou dor;
