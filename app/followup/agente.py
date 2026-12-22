@@ -933,7 +933,7 @@ _PROVA_DO_MOTIVO = {
     "familia": re.compile(r"\b(?:marido|esposa|espos[oa]|filh[oa]|mae|pai|irma|irmao|familia|mulher|net[oa]|sobrinh[oa]|amig[oa])\b"),
     "sem_tempo": re.compile(r"\bocupad\w+|\btrabalh(?:o|ando|ar)\b|\bservico\b|\btempo\b|\bdepois\b|\bamanha\b|\btarde\b|\bcorreria\b|\bagora nao\b"),
     "dificuldade_tecnica": re.compile(r"\bnao (?:consig\w+|consegui|abr\w+|carreg\w+|foi)\b|\btrav\w+|\berro\b|\bcelular\b|\blink\b|\bcodigo\b|\bnao sei (?:mexer|assinar|escrever|ler)"),
-    "duvida_sem_resposta": re.compile(r"\?|\b(?:quanto|onde|como|quando|qual|quais|tenho direito|gostaria de saber|queria saber)\b"),
+    "duvida_sem_resposta": re.compile(r"\?|\b(?:quanto|a?onde|como|quando|qual|quais|tenho direito|gostaria de saber|queria saber)\b"),
 }
 
 

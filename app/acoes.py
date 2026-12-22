@@ -21,6 +21,19 @@ from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ErroZapSign, ZapSign
 
 log = logging.getLogger("agentesia.acoes")
 ESPERAS_MIN = [1, 5, 30, 120]
+# Z-API fora do ar para a conta inteira (número bloqueado ou desconectado): tentar 5 vezes em 2h30 e desistir perdia o aviso.
+ZAPI_FORA = re.compile(r"z-api.*(?:you are blocked|not connected|disconnected|must be connected)", re.I | re.S)
+ZAPI_FORA_HORAS = 48                    # o aviso espera a volta do número até isto; depois desiste
+ZAPI_FORA_MIN = (20, 40)                # sorteado: na volta os avisos presos saem espalhados, sem rajada
+
+
+def zapi_fora(tipo: str, erro: str, criado_em: Any, agora: Any = None) -> bool:
+    """O aviso à equipe falhou porque o número da LawChat na Z-API está bloqueado ou desconectado, e ainda vale esperar."""
+    from datetime import datetime, timedelta, timezone
+
+    if tipo not in AVISOS_DA_EQUIPE or not ZAPI_FORA.search(erro or ""):
+        return False
+    return (agora or datetime.now(timezone.utc)) - criado_em < timedelta(hours=ZAPI_FORA_HORAS)
 
 
 def _gatilhos_do_agente(produto: str | None, config: Any) -> dict[str, str]:
@@ -203,6 +216,9 @@ class Executor:
 
     async def _falhou(self, acao: dict[str, Any], erro: str, definitiva: bool, responsavel: str) -> None:
         tentativa = acao["tentativas"]
+        if zapi_fora(acao["tipo"], erro, acao["criado_em"]):
+            await self._esperar_a_zapi(acao, erro)
+            return
         if definitiva or tentativa > len(ESPERAS_MIN):
             await self._pool.execute(
                 "update agentesia_acoes set situacao = 'falhou', erro = $2 where id = $1", acao["id"], erro[:500])
@@ -220,6 +236,23 @@ class Executor:
         await self._pool.execute(
             """update agentesia_acoes set situacao = 'pendente', erro = $2, dados = dados - 'envio_iniciado',
                       proxima_em = now() + make_interval(mins => $3) where id = $1""", acao["id"], erro[:500], espera)
+
+    async def _esperar_a_zapi(self, acao: dict[str, Any], erro: str) -> None:
+        """22/12: a Z-API bloqueou o número às 9h04 e 26 avisos (3 contratos assinados) foram descartados em 2h30, sem
+        ninguém saber. Agora o aviso fica na fila até o número voltar, e um evento crítico (1 a cada 6 h) conta o bloqueio."""
+        import random
+
+        await self._pool.execute(
+            """update agentesia_acoes set situacao = 'pendente', erro = $2, dados = dados - 'envio_iniciado',
+                      tentativas = least(tentativas, 1), proxima_em = now() + make_interval(mins => $3) where id = $1""",
+            acao["id"], erro[:500], random.randint(*ZAPI_FORA_MIN))
+        await self._pool.execute(
+            """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao)
+               select $1, $2, 'zapi_fora', 'critico', 'lawchat', $3
+               where not exists (select 1 from agentesia_eventos where tipo = 'zapi_fora' and criado_em > now() - interval '6 hours')""",
+            acao["id_escritorio"], acao["id_lead"],
+            "O número da LawChat na Z-API está bloqueado ou desconectado: nenhum aviso chega aos grupos das equipes. "
+            f"Os avisos esperam na fila até {ZAPI_FORA_HORAS} h. Fale com o suporte da Z-API. ({erro[:120]})")
 
     async def _conferir_chegada(self, acao: dict[str, Any]) -> None:
         """Mensagem ao lead que talvez tenha saído: nota no chat para a equipe conferir (sem nova tentativa)."""

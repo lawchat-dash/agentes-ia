@@ -264,7 +264,7 @@ def chamados_pelo_nome(textos: list[str]) -> list[str]:
 _NAO_E_NOME = frozenset("""quero queria gostaria preciso tenho sou vou estou esta tava bom boa bem sim nao esse essa isso
     entao combinado desde muito por meu minha seria fiquei doutor doutora dra tudo gente pessoal moca amiga amigo querida
     querido senhora senhor tarde dia noite obrigado obrigada como sobre quanto qual quem onde aqui voce voces vcs ainda
-    acho pode posso""".split())
+    acho pode posso cara mano mana amor flor linda lindo parceiro chefe brother patrao meninas menina""".split())
 
 
 def _e_da_equipe(chamado: str, nome: str) -> bool:
@@ -289,6 +289,13 @@ def _contato_interno(entrada: Entrada) -> str:
     # "Oi Elson" num escritório "ELSON ALMEIDA" é o lead chamando o advogado dono, não alguém de dentro (Elson 9d24156c,
     # 16/12: a lead perguntou se o escritório era de BH e a IA saiu da conversa).
     do_escritorio = set(normalizar_texto(entrada.escritorio or "").split())
+    # 22/12 (Viana fcd6a89c): a atendente falou com o lead, ele respondeu "Bom dia Fernando. Estarei disponível as 16:30" e a
+    # IA saiu como se fosse gente do escritório. Quem já conversa com a equipe ou já respondeu à IA é lead.
+    casa_falou = False
+    for m in entrada.historico or []:
+        if m.get("autor") == "atendente" or (casa_falou and m.get("autor") == "lead"):
+            return ""
+        casa_falou = casa_falou or m.get("autor") in _FALAS_DA_CASA
     for chamado in chamados_pelo_nome(novas):
         if chamado in (da_ia, lead) or chamado in do_escritorio:
             continue
@@ -3486,6 +3493,28 @@ def _nome_de_quem_recebe(entrada: Entrada, produto: Any, extracao: Any, saida: S
     if not _PERGUNTA_DO_NOME_DE_OUTRO.search(pergunta):
         return
     chaves = ("nome",) if getattr(produto, "coleta_contrato", False) else ("nome", "nome_completo")
+    # 22/12 (Frederico 6c84b7ad): "Qual é o nome dela?" / "meu nome é Tailana, o nome dela é Yara": o nome que o lead diz ser
+    # o dele não vai para quem recebe, e corrige o nome gravado antes.
+    falas = [normalizar_texto(p) for t in entrada.novas or [] for p in re.split(r"[.,;!?\n]+", str(t or ""))]
+    do_lead = next((a for f in falas if (a := re.search(r"\b(?:meu nome e|me chamo) ([a-z]{3,})", f))), None)
+    de_quem_recebe = next((a for f in falas if (a := re.search(r"\bnome del[ae] e ([a-z]{3,}(?: [a-z]{2,}){0,5})", f))), None)
+    if do_lead:
+        proprio = next((f for f in extracao.fatos if f.chave in chaves
+                        and normalizar_texto(str(f.valor)).split()[:1] == [do_lead.group(1)]), None)
+        if proprio is not None:
+            if de_quem_recebe and not any(f.chave == "beneficiario_nome" for f in extracao.fatos):
+                outro = next((f for f in extracao.fatos if f is not proprio and f.chave in chaves
+                              and normalizar_texto(str(f.valor)).split()[:1] == de_quem_recebe.group(1).split()[:1]), None)
+                if outro is not None:
+                    outro.chave = "beneficiario_nome"
+                else:
+                    extracao.fatos.append(extrator.FatoExtraido("beneficiario_nome", de_quem_recebe.group(1).title(),
+                                                                de_quem_recebe.group(0)))
+            proprio.chave = "nome"
+            completo = normalizar_texto(str(entrada.fatos.get("nome_completo") or "")).split()
+            if completo and completo[0] != do_lead.group(1) and not any(f.chave == "nome_completo" for f in extracao.fatos):
+                extracao.fatos.append(extrator.FatoExtraido("nome_completo", proprio.valor, proprio.trecho))
+            return
     for fato in extracao.fatos:
         if fato.chave in chaves and not any(f.chave == "beneficiario_nome" for f in extracao.fatos):
             saida.eventos.append(_evento("nome_de_quem_recebe", "info", "lawchat",
@@ -16634,6 +16663,8 @@ def _recusou_ou_vai_pensar(entrada: Entrada) -> bool:
         return True
     # Só o fim do lote: num áudio longo, "vou falar com o médico" ou "ano que vem" no meio do relato não é recusa.
     novas = normalizar_texto(" ".join(map(str, entrada.novas or []))).strip(" .!,;:")[-200:]
+    # 21/12 (Elson 52d395ed): "faz 9 anos que não desisti" virou recusa e a pergunta do ano saiu da resposta.
+    novas = re.sub(r"\b(?:nao|nunca|jamais) (?:eu )?(?:desisti|desisto)\b", " ", novas)
     # "Tinha um mais eu desisti" (1ec93c3a) conta o passado com outro advogado; não é desistir daqui.
     return bool(_RECUSA_OU_PENSA.search(novas) or _LEAD_DESISTIU.search(
         re.sub(r"\b(?:mais|mas|ai|entao|eles?|elas?) (?:eu )?desisti\b", " ", novas)))
@@ -16666,6 +16697,9 @@ def _nao_cabe_pergunta(entrada: Entrada, saida: Saida, mensagens: list[dict[str,
     return len(fala.split()) <= 12 and _adia_para_depois(entrada.novas)
 
 
+_COMPLEMENTO_DA_PERGUNTA = re.compile(r"(?:se (?:voce )?nao (?:lembrar|souber|tiver certeza)\b|pode ser (?:aproximad|mais ou menos))")
+
+
 def _sem_pergunta_do_motor_na_despedida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]],
                                         da_ia: list[dict[str, Any]], destino: str) -> list[dict[str, Any]]:
     """Rede final das perguntas do motor (inclusive as obrigatórias antes do Closer): com "vou pensar", "mando amanhã" ou
@@ -16679,6 +16713,8 @@ def _sem_pergunta_do_motor_na_despedida(entrada: Entrada, saida: Saida, mensagen
         return mensagens
     ficam = _sem_frases(mensagens, lambda f: any(normalizar_texto(f).strip() and normalizar_texto(f).strip() in normalizar_texto(q)
                                                  for q in do_motor))
+    # Sem a pergunta, "Se não lembrar, me diz mais ou menos há quantos anos foi" ficava solto e o lead respondeu "Oque".
+    ficam = _sem_frases(ficam, lambda f: bool(_COMPLEMENTO_DA_PERGUNTA.match(normalizar_texto(f).strip())))
     if not any(m.get("tipo") == "texto" and re.search(r"\w", str(m.get("texto") or "")) for m in ficam):
         texto = TEXTO_SEM_PRESSA if _recusou_ou_vai_pensar(entrada) else DESPEDIDA_DA_ESPERA
         ficam = [{"tipo": "texto", "texto": texto}]
@@ -17654,9 +17690,30 @@ ORIENTACAO_ADVOGADO_COM_CONTRATO = (
     "estiver ativo.")
 
 
+_PERGUNTA_DO_CONTRATO_COM_ADVOGADO = re.compile(r"\b(?:assin\w+|tem|fez|fizeram)\b.{0,30}\b(?:contrato|procuracao)\b.{0,60}\badvogad|"
+                                                r"\badvogad.{0,60}\bassin\w+.{0,30}\b(?:contrato|procuracao)\b")
+
+
+def _sim_ao_contrato_com_advogado(entrada: Entrada) -> bool:
+    """21/12 (Frederico 7ff51a1b): "vocês assinaram contrato ou procuração com esse advogado?" / "Sim". Só valia a frase
+    inteira do lead ("assinei com um advogado"); o "Sim" não contava e a IA perguntou de novo."""
+    from app.cerebro import resposta_curta
+
+    novas = [str(t) for t in entrada.novas or [] if str(t).strip()]
+    fala = normalizar_texto(" ".join(novas)).strip(" .!")
+    if not novas or entrada.novas_antes_da_pergunta or len(fala.split()) > 3 \
+            or (resposta_curta.sim_nao(fala, " ".join(novas)) or ("",))[0] != "sim":
+        return False
+    perguntas = [normalizar_texto(q) for t in _ultimo_bloco_sem_o_lead(entrada.historico) for q in _PERGUNTA.findall(str(t))]
+    return len(perguntas) == 1 and bool(_PERGUNTA_DO_CONTRATO_COM_ADVOGADO.search(perguntas[0])) \
+        and not re.search(r"\bnao (?:tem|assin|fez)", perguntas[0])
+
+
 def _assinou_com_outro_advogado(entrada: Entrada) -> bool:
     falas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
     falas += [str(t or "") for t in entrada.novas or []]
+    if _sim_ao_contrato_com_advogado(entrada):
+        return True
     return any(_ASSINOU_COM_ADVOGADO.search(n) and not re.search(
         r"\bnao (?:cheguei a )?(?:assinei|assinou|fiz|fechei|tenho|arrumei|contratei|peguei|estou com|to com)\b", n)
                for n in (normalizar_texto(f) for f in falas))

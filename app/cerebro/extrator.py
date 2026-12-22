@@ -255,7 +255,8 @@ _TEM_DATA = re.compile(
     r"|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\b"                        # mês por nome
     r"|\b(?:\d+|" + _NUMERO_POR_EXTENSO + r")\s+(?:e\s+(?:meio|meia)\s+)?(?:dias?|semanas?|mes|meses|anos?)\b"  # "uns 2 anos"
     r"|\b(?:ano|mes|semana)\s+(?:passad[oa]|retrasad[oa])\b|\b(?:esse|este|neste|nesse)\s+(?:ano|mes)\b"
-    r"|\b(?:ontem|anteontem)\b"
+    r"|\b(?:ontem|anteontem)\b|\bdess[ea] ano\b|\bdeste ano\b"
+    r"|(?<!\d)(?:19|20)\d{2}(?=[a-z])"                                             # "2019acho" (21/12, Elson 52d395ed)
     r"|\b\d{1,2}\s+\d{1,2}\s+\d{2,4}\b|\b\d{1,2}\s+\d{4}\b|\b\d{1,2}\s+\d{2}\b")   # "10 03 2024", "03 2024", "3 24"
 
 

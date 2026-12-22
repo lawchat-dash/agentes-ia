@@ -314,3 +314,30 @@ async def test_aviso_a_equipe_preso_por_queda_sai_de_novo(fila, monkeypatch):
     await pool.execute("update agentesia_acoes set travada_ate = now() - interval '1 second' where id = $1", acao)
     await executor.rodar_uma_vez()
     assert (await ver(acao))["situacao"] == "feita" and len(pedidos) == 2
+
+
+async def test_zapi_bloqueada_segura_o_aviso_ate_voltar(fila, monkeypatch):
+    """22/12: a Z-API bloqueou o número da LawChat e 26 avisos (3 contratos assinados) foram descartados em 2h30."""
+    from app.canal.helena_conta import ErroHelenaApi
+    pool, _b, por, ver = fila
+    executor, _ = _executor(pool, _ok)
+    fora = {"sim": True}
+
+    async def enviar(self, destino, texto):
+        if fora["sim"]:
+            raise ErroHelenaApi("indisponivel", 'Z-API: HTTP 403: {"error":"You are blocked, contact support."}')
+        return {"messageId": "z1"}
+    monkeypatch.setattr(Executor, "_enviar_pela_zapi", enviar)
+    await pool.execute("delete from agentesia_eventos where tipo = 'zapi_fora'")
+    dados = {"via": "grupo", "grupo": "1-group", "para": "1-group", "texto": "Contrato assinado"}
+    novo, velho = await por("notificar", dados, criado="-5 hours"), await por("notificar", dados, criado="-49 hours")
+    await pool.execute("update agentesia_acoes set tentativas = 5")
+    for _ in range(3):
+        await pool.execute("update agentesia_acoes set proxima_em = now() where situacao = 'pendente'")
+        await executor.rodar_uma_vez()
+    assert (await ver(novo))["situacao"] == "pendente" and (await ver(velho))["situacao"] == "falhou"
+    assert await pool.fetchval("select count(*) from agentesia_eventos where tipo = 'zapi_fora' and gravidade = 'critico'") == 1
+    fora["sim"] = False
+    await pool.execute("update agentesia_acoes set proxima_em = now() where situacao = 'pendente'")
+    await executor.rodar_uma_vez()
+    assert (await ver(novo))["situacao"] == "feita"
