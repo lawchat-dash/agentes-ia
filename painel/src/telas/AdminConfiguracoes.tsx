@@ -16,6 +16,8 @@ type Tela = {
   id_instancia: string | null; final_token: string | null; tem_client_token: boolean; situacao: "pendente" | "ok" | "erro";
   erro: string | null; testado_em: string | null; grupos: Grupo[]; grupos_em: string | null;
   tipos_de_dia: Record<string, TipoDia>; pular_sem_movimento: boolean; escritorios: Escritorio[];
+  provedor?: "zapi" | "evolution"; evolution_url?: string | null; evolution_instancia?: string | null; final_evolution?: string | null;
+  evolution_situacao?: "pendente" | "ok" | "erro"; evolution_erro?: string | null; evolution_testado_em?: string | null;
 };
 type Envio = { id: string; escritorio: string; dia: string; automatico: boolean; situacao: string; erro: string | null; texto: string | null; criado_em: string };
 type Previa = { texto: string; tipo: string; tipo_nome: string; dia: string; periodo: string; sem_movimento: boolean; fim_de_semana_hoje?: boolean };
@@ -379,8 +381,49 @@ function SecaoZapi({ dados, setDados, ocupado, executar }: Ctx) {
     const r = await executar(() => enviar<Tela>("/admin/relatorio-diario/zapi/sincronizar", {}), "Grupos sincronizados.");
     if (r) setDados({ ...dados, ...r });
   };
+  // Evolution API (22/12): o mesmo número da LawChat num servidor nosso. A chave vai para o cofre e não volta.
+  const [evoUrl, setEvoUrl] = useState(dados.evolution_url ?? "https://porteiro-evolution-api.n8x2wc.easypanel.host");
+  const [evoInstancia, setEvoInstancia] = useState(dados.evolution_instancia ?? "Lawchat");
+  const [evoChave, setEvoChave] = useState("");
+  const evoConectada = dados.evolution_situacao === "ok";
+  const provedor = dados.provedor ?? "zapi";
+  const salvarEvolution = async () => {
+    const r = await executar(() => enviar<Tela>("/admin/relatorio-diario/evolution", {
+      url: evoUrl.trim(), instancia: evoInstancia.trim(), chave: evoChave.trim() || null }, "PUT"));
+    if (!r) return;
+    setEvoChave("");
+    setDados({ ...dados, ...r });
+  };
+  const trocar = async (p: "zapi" | "evolution") => {
+    const r = await executar(() => enviar<Tela>("/admin/relatorio-diario/provedor", { provedor: p }, "PUT"),
+      p === "evolution" ? "Agora tudo sai pela Evolution." : "Voltou para a Z-API.");
+    if (r) setDados({ ...dados, ...r });
+  };
   return (
     <>
+      <Bloco titulo="Por onde sai o WhatsApp da LawChat" texto="Relatório diário, grupos de alerta e avisos ao dono saem pelo mesmo número. Os grupos são os mesmos nos dois: dá para trocar e voltar na hora.">
+        <div className="seg" role="group" aria-label="Provedor do WhatsApp da LawChat">
+          <button className={provedor === "zapi" ? "on" : ""} disabled={ocupado || provedor === "zapi" || !conectado} onClick={() => void trocar("zapi")}>Z-API</button>
+          <button className={provedor === "evolution" ? "on" : ""} disabled={ocupado || provedor === "evolution" || !evoConectada} onClick={() => void trocar("evolution")}>Evolution</button>
+        </div>
+        <p className="cfg-bloco-txt">Saindo agora pela <b>{provedor === "evolution" ? "Evolution" : "Z-API"}</b>. Só troca para uma que esteja conectada.</p>
+      </Bloco>
+      <Bloco titulo="Evolution API" texto="O servidor da Evolution e a instância com o número da LawChat. A chave (apikey) fica guardada no cofre do servidor e não volta para a tela.">
+        <div className="cfg-situacao">
+          {evoConectada ? <span className="rd-pill ok"><CheckCircle2 size={12} />Conectada · chave final {dados.final_evolution}</span>
+            : <span className={`rd-pill ${dados.evolution_situacao === "erro" ? "erro" : ""}`}>{dados.evolution_situacao === "erro" ? "Com erro" : "Não conectada"}</span>}
+          {dados.evolution_testado_em && <span className="cfg-bloco-txt">testada em {quando(dados.evolution_testado_em)}</span>}
+        </div>
+        {dados.evolution_erro && <Alerta tipo="bad">{dados.evolution_erro}</Alerta>}
+        <div className="cfg-grade">
+          <label><span>Endereço do servidor *</span><input className="inp" value={evoUrl} onChange={(e) => setEvoUrl(e.target.value)} placeholder="https://..." autoComplete="off" /></label>
+          <label><span>Instância *</span><input className="inp" value={evoInstancia} onChange={(e) => setEvoInstancia(e.target.value)} placeholder="Lawchat" autoComplete="off" /></label>
+          <label><span>Chave (apikey) *</span><input className="inp" type="password" value={evoChave} onChange={(e) => setEvoChave(e.target.value)} autoComplete="new-password"
+            placeholder={dados.final_evolution ? `salva · termina em ${dados.final_evolution}` : "cole a chave"} /></label>
+        </div>
+        <button className="btn pri" disabled={ocupado || !evoUrl.trim().startsWith("https://") || !evoInstancia.trim() || (!evoChave.trim() && !dados.final_evolution)} onClick={() => void salvarEvolution()}>
+          <PlugZap size={15} />{dados.final_evolution ? "Salvar e testar" : "Conectar"}</button>
+      </Bloco>
       <Bloco titulo="Instância Z-API" texto="O WhatsApp da LawChat que manda os relatórios nos grupos. O token fica guardado no cofre do servidor e não volta para a tela.">
         <div className="cfg-situacao">
           {conectado ? <span className="rd-pill ok"><CheckCircle2 size={12} />Conectada · token final {dados.final_token}</span>

@@ -262,8 +262,8 @@ class Executor:
                select $1, $2, 'zapi_fora', 'critico', 'lawchat', $3
                where not exists (select 1 from agentesia_eventos where tipo = 'zapi_fora' and criado_em > now() - interval '6 hours')""",
             acao["id_escritorio"], acao["id_lead"],
-            "O número da LawChat na Z-API está bloqueado ou desconectado: nenhum aviso chega aos grupos das equipes. "
-            f"Os avisos esperam na fila até {ZAPI_FORA_HORAS} h. Fale com o suporte da Z-API. ({erro[:120]})")
+            "O número da LawChat (Z-API/Evolution) está bloqueado ou desconectado: nenhum aviso chega aos grupos das equipes. "
+            f"Os avisos esperam na fila até {ZAPI_FORA_HORAS} h. Confira a conexão em Superadmin > Configurações > WhatsApp da LawChat. ({erro[:120]})")
 
     async def _conferir_chegada(self, acao: dict[str, Any]) -> None:
         """Mensagem ao lead que talvez tenha saído: nota no chat para a equipe conferir (sem nova tentativa)."""

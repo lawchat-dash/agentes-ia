@@ -181,6 +181,9 @@ async def _config(pool: Any) -> dict[str, Any]:
 
 
 async def _cliente_zapi(repo: Any, config: dict[str, Any], http: httpx.AsyncClient | None = None) -> ZApi:
+    """O cliente do número da LawChat: Evolution (22/12) ou Z-API, conforme agentesia_zapi.provedor."""
+    if config.get("provedor") == "evolution":
+        return await _cliente_evolution(repo, config, http)
     if not config.get("id_instancia") or not config.get("id_segredo_token"):
         raise ErroZapi("conecte a instância da Z-API primeiro")
     token = await repo.ler_segredo(str(config["id_segredo_token"]))
@@ -188,6 +191,16 @@ async def _cliente_zapi(repo: Any, config: dict[str, Any], http: httpx.AsyncClie
     if not token:
         raise ErroZapi("o token da Z-API não está no cofre; conecte de novo")
     return ZApi(config["id_instancia"], token, client, http)
+
+
+async def _cliente_evolution(repo: Any, config: dict[str, Any], http: httpx.AsyncClient | None = None) -> ZApi:
+    from app.evolution import Evolution
+    if not config.get("evolution_url") or not config.get("evolution_instancia") or not config.get("id_segredo_evolution"):
+        raise ErroZapi("conecte a Evolution primeiro (endereço, instância e chave)")
+    chave = await repo.ler_segredo(str(config["id_segredo_evolution"]))
+    if not chave:
+        raise ErroZapi("a chave da Evolution não está no cofre; salve de novo")
+    return Evolution(config["evolution_url"], config["evolution_instancia"], chave, http)
 
 
 # ------------------------------------------------------------------------------------------------ números
@@ -556,7 +569,12 @@ def _publico(config: dict[str, Any]) -> dict[str, Any]:
             "tem_client_token": bool(config.get("id_segredo_client")), "situacao": config.get("situacao") or "pendente",
             "erro": config.get("erro"), "testado_em": config.get("testado_em"),
             "grupos": config.get("grupos") or [], "grupos_em": config.get("grupos_em"),
-            "tipos_de_dia": TIPOS_DE_DIA, "pular_sem_movimento": config.get("pular_sem_movimento", True)}
+            "tipos_de_dia": TIPOS_DE_DIA, "pular_sem_movimento": config.get("pular_sem_movimento", True),
+            # 22/12: Evolution API no lugar da Z-API (a chave fica no cofre; só o final volta para a tela)
+            "provedor": config.get("provedor") or "zapi", "evolution_url": config.get("evolution_url"),
+            "evolution_instancia": config.get("evolution_instancia"), "final_evolution": config.get("final_evolution"),
+            "evolution_situacao": config.get("evolution_situacao") or "pendente", "evolution_erro": config.get("evolution_erro"),
+            "evolution_testado_em": config.get("evolution_testado_em")}
 
 
 @api.get("")
@@ -620,6 +638,68 @@ async def conectar(dados: Instancia, pedido: Request, ctx: Contexto = Depends(AD
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=None, tabela="agentesia_zapi", id_registro=None,
                                    acao="conectou", resumo=f"Z-API do relatório diário: instância {instancia[:6]}… ({situacao})")
     return _publico(await _config(pool))
+
+
+class InstanciaEvolution(BaseModel):
+    url: str = Field(min_length=10, max_length=200, pattern=r"^https://")
+    instancia: str = Field(min_length=1, max_length=80)
+    chave: str | None = Field(default=None, max_length=200)
+
+
+@api.put("/evolution")
+async def conectar_evolution(dados: InstanciaEvolution, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Salva a Evolution (a chave vai para o cofre) e testa a conexão. Não troca o provedor: isso é em /provedor."""
+    repo = _repo(pedido)
+    pool = repo.pool
+    config = await _config(pool)
+    chave = (dados.chave or "").strip()
+    if not chave and not config.get("id_segredo_evolution"):
+        raise HTTPException(400, "Cole a chave (apikey) da Evolution.")
+    id_chave = config.get("id_segredo_evolution")
+    if chave:
+        id_chave = await repo.guardar_segredo("agentesia_evolution_apikey", chave, str(id_chave) if id_chave else None)
+    await pool.execute(
+        """insert into agentesia_zapi (id, evolution_url, evolution_instancia, id_segredo_evolution, final_evolution, atualizado_em)
+           values (1, $1, $2, $3::uuid, $4, now())
+           on conflict (id) do update set evolution_url = excluded.evolution_url, evolution_instancia = excluded.evolution_instancia,
+             id_segredo_evolution = excluded.id_segredo_evolution,
+             final_evolution = coalesce(excluded.final_evolution, agentesia_zapi.final_evolution), atualizado_em = now()""",
+        dados.url.strip().rstrip("/"), dados.instancia.strip(), str(id_chave), chave[-4:] if chave else None)
+    config = await _config(pool)
+    try:
+        status = await (await _cliente_evolution(repo, config)).status()
+        situacao, erro = ("ok", None) if status.get("connected") else (
+            "erro", f"a instância existe, mas o WhatsApp dela não está conectado (estado: {status.get('estado') or '?'}); leia o QR Code na Evolution")
+    except ErroZapi as e:
+        situacao, erro = "erro", str(e)
+    await pool.execute("update agentesia_zapi set evolution_situacao = $1, evolution_erro = $2, evolution_testado_em = now() where id = 1",
+                       situacao, erro)
+    await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=None, tabela="agentesia_zapi", id_registro=None,
+                                   acao="conectou_evolution", resumo=f"Evolution: instância {dados.instancia.strip()[:20]} ({situacao})")
+    return _publico(await _config(pool))
+
+
+class Provedor(BaseModel):
+    provedor: str = Field(pattern=r"^(zapi|evolution)$")
+
+
+@api.put("/provedor")
+async def trocar_provedor(dados: Provedor, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Por onde sai tudo do número da LawChat (relatório, grupos de alerta, avisos ao dono). Só troca para um que está
+    conectado; voltar é o mesmo botão."""
+    repo = _repo(pedido)
+    config = await _config(repo.pool)
+    teste = {**config, "provedor": dados.provedor}
+    try:
+        conectado = bool((await (await _cliente_zapi(repo, teste)).status()).get("connected"))
+    except ErroZapi as erro:
+        raise HTTPException(409, f"Não troquei: {erro}") from erro
+    if not conectado:
+        raise HTTPException(409, "Não troquei: o WhatsApp dessa instância não está conectado.")
+    await repo.pool.execute("update agentesia_zapi set provedor = $1, atualizado_em = now() where id = 1", dados.provedor)
+    await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=None, tabela="agentesia_zapi", id_registro=None,
+                                   acao="trocou_provedor", resumo=f"Número da LawChat passou a sair pela {'Evolution' if dados.provedor == 'evolution' else 'Z-API'}")
+    return _publico(await _config(repo.pool))
 
 
 @api.post("/zapi/sincronizar")
