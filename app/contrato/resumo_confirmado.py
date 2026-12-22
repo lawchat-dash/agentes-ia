@@ -47,11 +47,12 @@ _DA_CRIANCA = {"nome_completo": "nome_menor", "cpf": "cpf_menor", "nacionalidade
                "naturalidade": "naturalidade_menor", "filiacao": "filiacao_menor"}
 # Endereço é um só (da casa); nunca vai para campo da criança.
 _DO_ENDERECO = {"endereco", "numero_casa", "complemento", "bairro", "cidade", "uf", "cep"}
-# Campos que o resumo confirmado CORRIGE quando o motor gravou diferente. O resto do endereço (rua, bairro, cidade, UF)
-# veio da busca do CEP: o resumo só preenche se faltar.
+# Campos que o resumo confirmado CORRIGE quando o motor gravou diferente. 22/12 (Elson 13116609, Renata 624976e1): rua,
+# bairro, cidade e UF ficavam de fora ("veio do CEP") e o contrato assinado saiu com outra rua, com o lead tendo dito sim ao
+# resumo com a rua certa. O que ele leu e confirmou é o que vai para o contrato.
 CORRIGE = {"nome_completo", "nome_menor", "cpf", "cpf_menor", "rg", "estado_civil", "profissao", "numero_casa",
            "complemento", "email", "nacionalidade", "naturalidade", "filiacao", "nacionalidade_menor",
-           "naturalidade_menor", "filiacao_menor", "cep", "telefone_contrato"}
+           "naturalidade_menor", "filiacao_menor", "cep", "telefone_contrato", "endereco", "bairro", "cidade", "uf"}
 
 
 # 14/12 (Elson b365da17): "Nacionalidade e naturalidade: São Paulo, Capital/SP" gravou a nacionalidade "São Paulo" e o
@@ -181,7 +182,11 @@ def mudancas(resumo: dict[str, str], fatos: dict[str, Any]) -> dict[str, str]:
     from app.contrato import dados as cdados
 
     saida: dict[str, str] = {}
+    if (resumo.get("uf") and not cdados.normalizar_uf(resumo["uf"])) or re.search(r"\d", str(resumo.get("cidade") or "")):
+        resumo = {k: v for k, v in resumo.items() if k not in ("cidade", "uf")}      # "Bloco 2 - AB" não é cidade/UF
     for chave, valor in resumo.items():
+        if chave == "cidade":
+            valor = re.sub(r"(?i)^(?:em|na|cidade(?: de)?)\s+", "", valor).strip()
         if chave in ("cpf", "cpf_menor"):
             formatado = cdados.formatar_cpf(valor)
             if not formatado:
@@ -197,6 +202,9 @@ def mudancas(resumo: dict[str, str], fatos: dict[str, Any]) -> dict[str, str]:
             # Do resumo vale só um dos estados civis da lista (o mesmo que o contrato usa).
             valor = cdados.normalizar_estado_civil(valor)
             igual = cdados.normalizar_estado_civil(fatos.get(chave)) == valor
+        elif chave == "endereco":
+            # A rua gravada mais completa ("Quadra Norte 10 Alameda 5") não encolhe para o pedaço antes da vírgula.
+            igual = f"{_normal(str(fatos.get(chave) or ''))} ".startswith(f"{_normal(valor)} ")
         else:
             igual = _normal(str(fatos.get(chave) or "")) == _normal(valor)
         if igual:

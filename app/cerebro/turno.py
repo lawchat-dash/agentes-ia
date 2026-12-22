@@ -802,6 +802,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _cidade_corrigida_pelo_lead(entrada, saida)
         _dados_do_contrato_no_lugar(entrada, saida)
         _nome_reescrito_pelo_lead(entrada, saida)
+        _nome_completo_acompanha_o_nome(saida)
         _cpf_valido_mantido(entrada, saida)
         _estado_civil_do_papel(entrada, saida)
     if catalogo:
@@ -4710,8 +4711,30 @@ def _fim_do_sdr_bpc(etapa: str, destino: str, fatos: dict[str, Any]) -> bool:
     return etapa == "sdr" and destino in ("", "sdr") and str(fatos.get("tem_advogado_no_caso") or "") == "nao"
 
 
+# 22/12 (Fernando 5c75df0b, contrato assinado): 61 anos, "pressão alta, colesterol" e a IA fechou o BPC. Antes dos 65 só cabe
+# com deficiência de longo prazo; doença comum e controlada, sozinha, quem decide é a equipe (dono, 22/12). Não desqualifica.
+_DOENCA_LEVE = re.compile(r"\b(?:pressao(?: alta)?|hipertens\w*|colesterol(?: alto)?|triglicer\w*|diabet\w*|pre diabet\w*|glicose|glicemia|"
+                          r"tireoide|hipotireoidismo|gastrite|refluxo|azia|enxaqueca|sinusite|rinite)\b")
+_PALAVRA_SEM_DOENCA = {"e", "de", "da", "do", "com", "tem", "tenho", "alta", "alto", "tipo", "1", "2", "ii", "arterial", "sistemica",
+                       "problema", "problemas", "tratamento", "faco", "faz", "faso", "remedio", "remedios", "toma", "tomo", "para",
+                       "pra", "a", "o", "um", "pouco", "na", "no", "so", "tambem", "mellitus", "controlada", "controlado"}
+
+
+def _so_doenca_leve_antes_dos_65(produto: Any, fatos: dict[str, Any]) -> bool:
+    from app.contrato.dados import idade_do_titular
+
+    idade = idade_do_titular(fatos)
+    if _familia(produto) == "reativacao_bpc" or idade is None or not 18 <= idade < 63:
+        return False
+    condicao = re.sub(r"[^a-z0-9 ]", " ", normalizar_texto(str(fatos.get("condicao_saude") or "")))
+    resto = [p for p in _DOENCA_LEVE.sub(" ", condicao).split() if p not in _PALAVRA_SEM_DOENCA]
+    return bool(_DOENCA_LEVE.search(condicao)) and not resto
+
+
 def _bpc_para_equipe(produto: Any, fatos: dict[str, Any]) -> str | None:
     """Motivo pelo qual o lead do BPC vai para a equipe pela regra do escritório, ou None."""
+    if _e_bpc(_familia(produto)) and _so_doenca_leve_antes_dos_65(produto, fatos):
+        return "menos de 65 anos e só doença comum, sem deficiência"
     opcao = _opcao_bpc_para_equipe(produto)
     if not opcao:
         return None
@@ -7211,8 +7234,8 @@ def _crianca_mora_com_pela_resposta(entrada: Entrada, saida: Saida) -> None:
 
 
 _SO_HIV_OU_DEPENDENCIA = re.compile(r"\b(?:hiv|aids|soropositiv\w*|alcool\w*|dependen\w*|drog\w*|crack|cocaina|"
-                                    r"maconha|vici\w*|bebida|caps ad)\b")
-_OUTRA_CONDICAO = re.compile(r"\b(?:autis\w*|tea|tdah|tod|down|deficien\w*|paralisia|epilep\w*|cegueira|cego|surd\w*|"
+                                    r"maconha|vici\w*|bebida|caps ad|quimic\w*|f ?1\d)\b")      # 22/12 (Elson d5b52f79): "F19 e F10"
+_OUTRA_CONDICAO = re.compile(r"\b(?:autis\w*|tea|tdah|tod|down|deficien\w*|paralisia|epilep\w*|convuls\w*|cegueira|cego|surd\w*|"
                              r"esquizofren\w*|bipolar|depress\w*|intelectual|sindrome|cancer|avc|amput\w*|cadeirante)\b")
 LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA = (
     "(sistema) Decisão do escritório: este produto é para crianças e adolescentes com autismo, TDAH e TOD; adulto cuja "
@@ -8692,12 +8715,29 @@ def _so_a_fala_do_lead(texto: Any) -> str:
     return normalizar_texto(sem_fala_encaminhada(sem_conteudo_de_midia(str(texto or ""))))
 
 
+# 22/12 (Viana 45f5c908, Gasparotto 2d01cb26): "Você já tem advogado cuidando desse pedido?" -> "Tinha um mas ele deu por
+# encerrado" e "Já perdi contato, mudei de cidade" não gravavam nada e os contratos foram assinados. Já teve advogado no
+# caso desqualifica (dono, 19/12): o fato entra e o roteiro confirma uma vez antes de encerrar.
+_JA_TEVE_ADVOGADO = re.compile(
+    r"^(?:sim |ja |eu |entao |bom |olha |na verdade )*(?:tinha|tive)(?: sim)?(?:$| (?:(?:um|uma)(?:$| (?=(?:advogad\w*|mas|que|so que|e|antes|faz|ha|sim)\b))|advogad\w*|mas\b|so que\b|antes\b))|"
+    r"\bperdi (?:o )?contato\b|\b(?:ele|ela)\b(?: \w+){0,2} (?:sumiu|desapareceu|desistiu|largou|abandonou|encerrou|deu por encerrado|"
+    r"parou de responder)\b|\bja assinei (?:com|contrato|procuracao)\b")
+_ADVOGADO_DE_OUTRA_COISA = re.compile(
+    r"\b(?:divorcio|separacao|trabalhist\w*|pensao|inventario|familia|criminal|dpvat|seguradora|outr[oa]s? (?:coisa|caso|causa|"
+    r"processo|assunto|pedido|beneficio)\w*|laudos?|exames?|papel|papeis|documentos?|nao (?:foi|era|e) (?:pra|para|d|n)\w*)\b")
+
+
 def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
     if saida.fatos_depois.get("tem_advogado_no_caso") not in (None, ""):
         return
+    perguntou = any(_PERGUNTA_DO_ADVOGADO.search(normalizar_texto(q)) for t in _ultimo_bloco_sem_o_lead(entrada.historico)
+                    for q in _PERGUNTA.findall(str(t or "")))
+    lote = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])
     for texto in entrada.novas or []:
         fala = _so_a_fala_do_lead(texto)
-        if _ADVOGADO_NA_FALA.search(fala) and not _SEM_ADVOGADO.search(fala):
+        if (_ADVOGADO_NA_FALA.search(fala) and not _SEM_ADVOGADO.search(fala)) or (
+                perguntou and _JA_TEVE_ADVOGADO.search(fala) and not _SEM_ADVOGADO.search(fala)
+                and not _ADVOGADO_DE_OUTRA_COISA.search(lote)):
             saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "sim",
                                       "trecho": str(texto).strip()[:200], "fonte": "extrator"})
             saida.fatos_depois["tem_advogado_no_caso"] = "sim"
@@ -9165,6 +9205,29 @@ def _zeros_corrigidos(falas: list[str]) -> list[str]:
     return saida
 
 
+_CADA_UM_RECEBE = re.compile(r"\bcada um(?: deles| delas)? (?:\w+ )?(?:recebe|ganha|tira)|\b(?:os dois|as duas|ambos|eles) (?:recebem|ganham) "
+                             r"(?:\w+ ){0,2}cada\b|\b(?:recebem|ganham) (?:\w+ ){0,4}cada um\b")
+_DOIS_COM_RENDA = re.compile(r"\b(?:os dois|as duas|ambos|meus pais|(?:meu |minha )?(?:mae|pai) e (?:o |a )?(?:meu |minha )?(?:pai|mae|padrasto|"
+                             r"madrasta|irmao|irma)|(?:meu |minha )?(?:padrasto|madrasta) e (?:a |o )?(?:minha |meu )?(?:mae|pai))\b")
+
+
+def _renda_de_cada_um(entrada: Entrada, fala: str) -> float | None:
+    """22/12 (Elson d5b52f79): "eles são aposentados, né? E cada um recebe um salário mínimo só" (a mãe e o padrasto) não
+    somava: a renda ficou R$ 0 e o contrato foi assinado com R$ 1.080 por pessoa. "Cada um" com o par dito na conversa vale
+    duas rendas."""
+    from app.cerebro.extrator import _PROGRAMA_SOCIAL
+
+    normal = normalizar_texto(fala)
+    if not _CADA_UM_RECEBE.search(normal) or _PROGRAMA_SOCIAL.search(normal):
+        return None
+    partes = [p for p in re.split(r"[\n.;?!](?!\d)", fala) if _CADA_UM_RECEBE.search(normalizar_texto(p))]
+    valor = _valor_da_parte(re.sub(r"(?i)\bcada(?: um)?\b", " ", partes[-1])) if partes else None
+    ditas = [normal] + [_so_a_fala_do_lead(m.get("texto")) for m in entrada.historico or [] if m.get("autor") == "lead"]
+    if valor is None or not any(_DOIS_COM_RENDA.search(t) for t in ditas):
+        return None
+    return round(valor * 2, 2)
+
+
 def _renda_listada_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
     """Grava a soma da renda listada (resposta a uma pergunta de renda). E segura a renda total do sistema contra um
     número solto que o extrator tirou de uma fala que não era sobre renda."""
@@ -9190,7 +9253,7 @@ def _renda_listada_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> No
         return
     if not responde_renda:
         return
-    soma = renda_listada(fala)
+    soma = renda_listada(fala) or _renda_de_cada_um(entrada, fala)
     if soma is None and len(corrigidas) < len(ditas) and len(unico := valores_em_reais(fala)) == 1:
         soma = unico[0]                      # corrigiu os zeros e só disse esse valor
     if soma is None:
@@ -12729,6 +12792,28 @@ def _so_digitos(valor: Any) -> str:
     return re.sub(r"\D", "", str(valor or ""))
 
 
+def _cidade_do_cep_que_o_lead_escreveu(entrada: Entrada, saida: Saida) -> set[str]:
+    """22/12 (Hugo 645e0cb1): "bairro tal, aparecida de Goiânia Goiás" gravou cidade = Goiânia; o CEP é de Aparecida de Goiânia,
+    que o lead escreveu por inteiro. A cidade do CEP que está na fala dele vale."""
+    busca = saida.contexto.get("busca_cep")
+    if not isinstance(busca, dict) or not busca.get("cidade") or not saida.fatos_depois.get("cidade"):
+        return set()
+    do_cep, gravada = normalizar_texto(str(busca["cidade"])), normalizar_texto(str(saida.fatos_depois["cidade"]))
+    falas = [_so_a_fala_do_lead(t) for t in entrada.novas or []]
+    if gravada == do_cep or gravada not in do_cep or not any(re.search(rf"\b{re.escape(do_cep)}\b", f) for f in falas):
+        return set()                                    # só o nome cortado ("Goiânia" de "Aparecida de Goiânia")
+    busca.pop("cidade_do_lead", None)
+    mudou = set()
+    for chave in ("cidade", "uf"):
+        if valor := busca.get(chave):
+            saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != chave]
+            saida.fatos_novos.append({"chave": chave, "valor": valor, "trecho": "(cidade do CEP, escrita pelo lead)",
+                                      "fonte": "sistema"})
+            saida.fatos_depois[chave] = valor
+            mudou.add(chave)
+    return mudou
+
+
 async def _enriquecer(entrada: Entrada, saida: Saida) -> None:
     """Busca de apoio (endereço pelo CEP). Roda quando o CEP é novo neste turno ou ainda não foi buscado: o mesmo CEP não
     encontrado era consultado na rede a cada turno, com a linha "BUSCA DE CEP ... peça ao lead o que faltar" repetida.
@@ -12764,6 +12849,7 @@ async def _enriquecer(entrada: Entrada, saida: Saida) -> None:
     except Exception as erro:                          # ferramenta de apoio nunca derruba o turno
         saida.eventos.append(_evento("ferramenta_falhou", "aviso", "provedor", f"Busca de apoio falhou: {erro}"))
         return
+    trocados |= _cidade_do_cep_que_o_lead_escreveu(entrada, saida)
     for chave in herdados:
         if chave not in trocados:                       # do CEP anterior e sem valor do CEP novo: a IA pede de novo
             saida.fatos_novos.append({"chave": chave, "valor": "", "trecho": "(CEP trocado)", "fonte": "sistema"})
@@ -13176,6 +13262,27 @@ def _nome_reescrito_pelo_lead(entrada: Entrada, saida: Saida) -> None:
                 saida.eventos.append(_evento("nome_reescrito_pelo_lead", "info", "lawchat",
                                              f"{chave}: {antes} → {linha} (o lead escreveu o nome assim)."))
                 return
+
+
+def _nome_completo_acompanha_o_nome(saida: Saida) -> None:
+    """22/12 (Fabrício 50134432): "É Marcelo, com o O" corrigiu o fato nome e o nome_completo, que é o do contrato, ficou
+    "Marcela". O nome novo inteiro, igual ao completo menos UMA palavra parecida, corrige os dois."""
+    novos = _do_lead(saida, "nome")
+    if not novos or _do_lead(saida, "nome_completo"):
+        return
+    novo, salvo = str(novos[-1].get("valor") or "").strip(), str(saida.fatos_depois.get("nome_completo") or "")
+    a, b = normalizar_texto(novo).split(), normalizar_texto(salvo).split()
+    if len(b) < 2 or len(a) != len(b):
+        return
+    diferentes = [(x, y) for x, y in zip(a, b) if x != y]
+    if len(diferentes) != 1 or min(map(len, diferentes[0])) < 3 \
+            or difflib.SequenceMatcher(None, *diferentes[0]).ratio() < 0.75:
+        return
+    saida.fatos_novos.append({"chave": "nome_completo", "valor": novo, "trecho": str(novos[-1].get("trecho") or novo)[:200],
+                              "fonte": "extrator"})
+    saida.fatos_depois["nome_completo"] = novo
+    saida.eventos.append(_evento("nome_reescrito_pelo_lead", "info", "lawchat",
+                                 f"nome_completo: {salvo} → {novo} (o lead corrigiu o nome)."))
 
 
 def _cpf_valido_mantido(entrada: Entrada, saida: Saida) -> None:
@@ -16192,6 +16299,26 @@ def _endereco_do_resumo(bloco: str) -> dict[str, str]:
     return achados
 
 
+_QUADRA_E_LOTE = re.compile(r"(?i)\b(?:quadra|qd\.?)\s*:?\s*(\d+(?:\s?[a-z](?![a-zà-ú]))?)[\s,;-]*(?:e\s+)?"
+                            r"(?:lote|lt\.?)\s*:?\s*(\d+(?:\s?[a-z](?![a-zà-ú]))?)")
+
+
+def _quadra_e_lote_do_resumo(bloco: str, resumo: dict[str, str], fatos: dict[str, Any]) -> dict[str, str]:
+    """22/12 (Hugo 645e0cb1): o resumo confirmado tinha "quadra 10, lote 20", a rua veio do CEP e o contrato saiu sem elas.
+    Vão no complemento, quando não estão em nenhum campo do endereço."""
+    achado = _QUADRA_E_LOTE.search(bloco or "") or _QUADRA_E_LOTE.search(str(fatos.get("endereco") or ""))
+    if not achado:
+        return {}
+    texto = f"Quadra {achado.group(1).strip()}, Lote {achado.group(2).strip()}"
+    campos = " | ".join(str(resumo.get(c) or fatos.get(c) or "") for c in ("endereco", "bairro", "complemento", "numero_casa"))
+    if _QUADRA_E_LOTE.search(campos):
+        return {}
+    complemento = str(resumo.get("complemento") or fatos.get("complemento") or "").strip()
+    if normalizar_texto(complemento) in ("", "sem complemento", "nao informado"):
+        return {"complemento": texto}
+    return {"complemento": f"{texto}, {complemento}"}
+
+
 def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
     """Cat. 23. O lead confirmou o resumo dos dados do contrato: pela intenção do extrator, por um "sim" respondendo à
     última mensagem de resumo da IA, ou já confirmou estes mesmos dados antes (marca com o hash). Depois de uma
@@ -16204,8 +16331,24 @@ def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
     # antes da conferência, em qualquer produto. Ver app/contrato/resumo_confirmado.py.
     bloco = _bloco_do_resumo(entrada)
     confirmou_o_resumo = _confirma_no_lote(entrada.novas) and resumo_confirmado.parece_resumo(bloco)
-    if confirmou_o_resumo:
-        do_resumo = {**_endereco_do_resumo(bloco), **resumo_confirmado.dados_do_resumo(bloco)}
+    # 22/12 (Fabrício 50134432): "Ah tá, agora você colocou certo (...)", um sim comprido, valia para gerar o contrato mas não
+    # para usar o resumo: saiu "Marcela" com "Marcelo" confirmado. Vale o resumo, menos o que o lead trouxe agora.
+    sim_comprido = bool(not confirmou_o_resumo and saida.intencoes.get("confirmou_dados")
+                        and resumo_confirmado.parece_resumo(bloco)
+                        and not _NAO_CONFIRMA.search(normalizar(" ".join(_falas_ao_resumo(entrada.novas)))))
+    if confirmou_o_resumo or sim_comprido:
+        com_rotulo = resumo_confirmado.dados_do_resumo(bloco)
+        do_resumo = {**_endereco_do_resumo(bloco), **com_rotulo}
+        if "bairro" not in com_rotulo and saida.fatos_depois.get("bairro"):
+            do_resumo.pop("bairro", None)          # bairro adivinhado pela posição só preenche, não corrige
+        do_cep = (entrada.fatos.get(MARCA_ENDERECO_DO_CEP) or {}) if isinstance(entrada.fatos.get(MARCA_ENDERECO_DO_CEP), dict) else {}
+        rua, rua_nova = str(saida.fatos_depois.get("endereco") or ""), str(do_resumo.get("endereco") or "")
+        if rua and rua_nova and do_cep.get("endereco") == rua and difflib.SequenceMatcher(
+                None, normalizar_texto(rua), normalizar_texto(rua_nova)).ratio() >= 0.85:
+            do_resumo.pop("endereco")              # a mesma rua do CEP com a grafia trocada ("Pio XI" por "Pio XII"): fica a do CEP
+        do_resumo.update(_quadra_e_lote_do_resumo(bloco, do_resumo, saida.fatos_depois))
+        if sim_comprido:
+            do_resumo = {k: v for k, v in do_resumo.items() if not _do_lead(saida, k)}
         _aplicar_resumo_confirmado(saida, _resumo_no_modelo(do_resumo, entrada.obrigatorios_contrato))
     dados = _dados_validos(entrada, saida)
     assinatura = cdados.hash_dados(dados)
