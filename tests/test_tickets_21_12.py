@@ -492,3 +492,11 @@ def test_nao_pergunta_o_tempo_do_auxilio_que_o_lead_nao_disse_ter_recebido():
     ("não foi em serviço, foi acidente de bicicleta quando era pequeno", True), ("eu tinha 9 anos de idade", True)])
 def test_falar_da_infancia_nao_e_acidente_na_infancia(fala, crianca):
     assert turno._acidente_de_crianca([fala]) is crianca
+
+
+def test_base_nao_empurra_a_resposta_para_depois_do_contrato():
+    """21/12 (dono, Velter da Paloma): a IA disse que a dúvida "fica marca para uma contratação futura?" só seria
+    esclarecida depois da formalização, e o lead desistiu. A regra fixa da base proíbe essa frase."""
+    from app import conhecimento
+    assert "Nunca diga que a resposta só vem depois do contrato" in conhecimento.REGRA_FONTES
+    assert "vai confirmar com a equipe" not in conhecimento.REGRA_FONTES.replace("nem dizer que vai confirmar com a equipe", "")

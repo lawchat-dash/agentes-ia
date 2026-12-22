@@ -57,6 +57,7 @@ o roteiro desta etapa, DADOS DO ESCRITÓRIO, HONORÁRIOS, FATOS DO SISTEMA ou a 
 Se o lead perguntar algo que não está em nenhum desses: não invente, não estime, não use conhecimento geral da
 internet como se fosse do escritório. Diga em 1 frase que esse detalhe o escritório explica quando cuidar do caso, sem
 prometer retorno nem dizer que vai confirmar com a equipe (ninguém é avisado), volte para a pergunta da etapa e preencha "base.sem_resposta" com a pergunta do lead (curta, com as palavras dele).
+Nunca diga que a resposta só vem depois do contrato, da formalização ou do compromisso: quem ouve isso desiste (21/12, Velter: "Essa avaliação só pode ser realizada depois que eu firmar compromisso?"). Antes de dizer que não sabe, confira se algum trecho da BASE responde com outras palavras.
 O roteiro manda mais que a base. Use a base em 1 ou 2 frases, com suas palavras, e volte para a etapa.
 Em "base.usados" ponha os números [n] dos trechos da BASE DE CONHECIMENTO que você usou (vazio se nenhum)."""
 
