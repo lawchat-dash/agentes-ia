@@ -1628,10 +1628,12 @@ class Executor:
                 await self._etapa_trocada(contexto, lead, "contrato_assinado", "contrato assinado")
             midia = await self._midia_pos_assinatura_do_roteiro(
                 contexto["id_escritorio"], lead, (config.get("midia_pos_assinatura") or {}).get("url"))
+            midia = await self._midia_sem_auxilio_doenca(config, lead) or midia
             if midia:
                 await self._enfileirar(contexto, "enviar_mensagem", f"{base}:video", {"url_arquivo": midia})
             await self._enfileirar(contexto, "enviar_mensagem", f"{base}:confirmacao",
-                                   {"texto": self._texto_pos_assinatura(config, lead)}, minutos=0.05 if midia else 0)
+                                   {"texto": self._texto_pos_assinatura(config, lead)},
+                                   minutos=self._espera_da_midia(midia))
             config_contrato = (lead.get("config_agente") or {}).get("contrato")
             id_equipe = (config_contrato if isinstance(config_contrato, dict) else {}).get("id_equipe_assinado") \
                 or config.get("id_equipe_assinado")
@@ -1791,6 +1793,28 @@ class Executor:
         if not midia or not midia.get("url"):
             return None
         return str(midia["url"])
+
+    async def _midia_sem_auxilio_doenca(self, config: dict[str, Any], lead: dict[str, Any]) -> str | None:
+        """Vídeo pós-assinatura de quem NÃO recebeu auxílio-doença (config.midia_pos_assinatura_sem_auxilio_doenca), que não
+        tem laudo nem carta de concessão para mandar (pedido da Kamilla Lacerda, 27/11). Só com o "não" na ficha: sem
+        resposta ou com erro na leitura, vai a mídia de sempre. Escritório sem esse vídeo: nada muda."""
+        url = str(((config or {}).get("midia_pos_assinatura_sem_auxilio_doenca") or {}).get("url") or "").strip()
+        if not url:
+            return None
+        try:
+            fatos = await self._fatos_do_lead(lead["id"])
+        except Exception:                                # noqa: BLE001 - a mídia é extra; a confirmação segue
+            log.warning("falha ao ler a ficha para o vídeo pós-assinatura", exc_info=True)
+            return None
+        return url if str(fatos.get("auxilio_doenca") or "") == "nao" else None
+
+    @staticmethod
+    def _espera_da_midia(url: str | None) -> float:
+        """Minutos entre a mídia pós-assinatura e o texto. Vídeo leva uns 10 s para chegar ao WhatsApp: com 2 ou 3 s de
+        folga o texto chegava antes (13 de 15 contratos da Kamilla no n8n, conferido em 22/12)."""
+        if not url:
+            return 0
+        return 0.5 if str(url).split("?")[0].lower().endswith((".mp4", ".mov", ".webm")) else 0.05
 
     def _texto_pos_assinatura(self, config: dict[str, Any], lead: dict[str, Any]) -> str:
         """Mensagem ao lead quando o contrato é assinado: a do escritório (Integrações > ZapSign > mensagens), senão a

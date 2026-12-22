@@ -1435,6 +1435,7 @@ class ConfigZapSign(BaseModel):
     mensagens: dict[str, str] | None = None
     lembretes: dict[str, Any] | None = None
     midia_pos_assinatura: dict[str, Any] | None = None
+    midia_pos_assinatura_sem_auxilio_doenca: dict[str, Any] | None = None     # outro vídeo para quem não recebeu
 
 
 ZAPSIGN_DE_OUTRO_ESCRITORIO = ("Este token da ZapSign já está ligado a outro escritório. Cada escritório usa o token da "
@@ -1588,12 +1589,15 @@ async def configurar_zapsign(dados: ConfigZapSign, pedido: Request, ctx: Context
     if dados.lembretes is not None:
         horas = sorted({float(h) for h in dados.lembretes.get("horas") or [] if 0.5 <= float(h) <= 240})[:5]
         config["lembretes"] = {"ativo": bool(dados.lembretes.get("ativo", True)), "horas": horas}
-    if dados.midia_pos_assinatura is not None:
-        url = str(dados.midia_pos_assinatura.get("url") or "").strip()
+    for campo in ("midia_pos_assinatura", "midia_pos_assinatura_sem_auxilio_doenca"):
+        midia = getattr(dados, campo)
+        if midia is None:
+            continue
+        url = str(midia.get("url") or "").strip()
         if url and not url.startswith("https://"):
             raise HTTPException(400, "O vídeo pós-assinatura precisa ser um link https.")
-        nome = str(dados.midia_pos_assinatura.get("nome") or "").strip()[:200]      # o nome que a tela mostra do arquivo
-        config["midia_pos_assinatura"] = {"url": url or None, **({"nome": nome} if url and nome else {})}
+        nome = str(midia.get("nome") or "").strip()[:200]      # o nome que a tela mostra do arquivo
+        config[campo] = {"url": url or None, **({"nome": nome} if url and nome else {})}
 
     def mudar(atual: dict[str, Any]) -> dict[str, Any]:
         novo = {**atual, **config}

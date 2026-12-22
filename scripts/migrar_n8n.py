@@ -334,6 +334,30 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/Frederico%20Martins/",
         "partes_em_texto": ["Objeção - Você é robô"],
     },
+    49: {
+        # 22/12: duas tabelas. A "Oficial" (API oficial, maio/2026 em diante) manda; a antiga só entra com quem falta nela.
+        "nome": "Kamilla Ribeiro Lacerda",
+        "id_uuid_n8n": "1121755c-84f2-4154-ab88-fe2e7adff556",
+        "tabela_dashboard": "49 - KAMILLA RIBEIRO LACERDA Dashboard Oficial",
+        "tabela_followup": "49 - KAMILLA RIBEIRO LACERDA Followup Oficial",
+        "tabela_dashboard_antiga": "49 - KAMILLA RIBEIRO LACERDA Dashboard",
+        "tabela_followup_antiga": "49 - KAMILLA RIBEIRO LACERDA Followup",
+        "tabela_memoria": "kamillalacerdaadvocacia",
+        "conversa_sem": [],                      # dono: migração total, inclusive a conversa de quem assinou
+        "numero_ia": "5533999667869",
+        "painel_crm": "d971ce73-e153-43e9-a605-1ae765b6498b",
+        "agente_nome": "Regina",
+        # Os dois áudios de honorários foram juntados num só, na ordem que ela pediu (2:05 e depois 1:06).
+        "midias": [
+            ("video_inicialPTV.mp4", "Video Inicial"),
+            ("audio_como_funciona_aux_acidente.ogg", "Como Funciona o Auxílio-Acidente"),
+            ("honorarios.ogg", "Honorários"),
+            ("audio_como_funciona_assinatura.ogg", "Como Fazer a Assinatura"),
+            ("video_como_fazer_assinatura.mp4", "Vídeo Como Fazer a Assinatura"),
+        ],
+        "midias_base_url": "",
+        "partes_em_texto": [],
+    },
 }
 PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 
@@ -616,6 +640,12 @@ async def ler_origem(cfg: dict[str, Any], origem: Banco, memoria: Banco) -> list
     else:
         dash = await origem.ler(f"select * from {_ident(cfg['tabela_dashboard'])}")
         follow = {r["user_number"]: r for r in await origem.ler(f"select * from {_ident(cfg['tabela_followup'])}")}
+        if cfg.get("tabela_dashboard_antiga"):       # a tabela atual vence: a antiga só traz quem falta nela
+            atuais = {normalizar_telefone(d.get("user_number")) for d in dash}
+            dash += [d for d in await origem.ler(f"select * from {_ident(cfg['tabela_dashboard_antiga'])}")
+                     if normalizar_telefone(d.get("user_number")) not in atuais]
+            for r in await origem.ler(f"select * from {_ident(cfg['tabela_followup_antiga'])}"):
+                follow.setdefault(r["user_number"], r)
         historico = await origem.ler(
             "select numero_lead, message_text_lead, created_at from historico_mensagens where client_id = $1",
             cfg["id_uuid_n8n"])
