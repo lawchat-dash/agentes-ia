@@ -78,6 +78,20 @@ async def test_escolhe_sozinho_o_painel_com_as_etapas_fixas(ambiente):
     assert _situacao(com_equipe)["equipe"]["situacao"] == "feito" and ("POST", "/core/v1/department") in falsa.pedidos
 
 
+async def test_equipe_ja_ligada_ao_agente_conta_como_configurada(ambiente):
+    """22/12 (dono, Sousa & Costa): a IA já usa "Setor: Comercial"; não falta criar a "🤖 Comercial IA"."""
+    cliente, falsa, banco = ambiente
+    conta, id_escritorio, base = await _conta(cliente, falsa)
+    helena = await onboarding._equipe_em_uso(banco._pool, id_escritorio, [{"id": "d-com", "nome": "Setor: Comercial"}])
+    assert helena is None                                          # nenhum agente ligado a equipe
+    await banco._pool.execute(
+        "insert into agentesia_agentes (id_escritorio, nome, situacao, config) values "
+        "($1::uuid, 'Ana', 'ativo', jsonb_build_object('id_equipe_transferencia', 'd-com'))", id_escritorio)
+    equipes = [{"id": "d-out", "nome": "Outra"}, {"id": "d-com", "nome": "Setor: Comercial"}]
+    assert (await onboarding._equipe_em_uso(banco._pool, id_escritorio, equipes))["nome"] == "Setor: Comercial"
+    assert await onboarding._equipe_em_uso(banco._pool, id_escritorio, equipes[:1]) is None   # a equipe sumiu da conta
+
+
 async def test_mais_de_um_candidato_ou_nenhum_pede_para_escolher(ambiente):
     cliente, falsa, banco = ambiente
     conta, id_escritorio, base = await _conta(cliente, falsa)

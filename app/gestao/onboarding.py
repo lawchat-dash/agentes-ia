@@ -99,6 +99,16 @@ NOME_DO_TOKEN = "IA LawChat"
 IP_DO_SERVIDOR_PADRAO = "177.7.60.91"
 
 
+async def _equipe_em_uso(pool: Any, id_escritorio: str, equipes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Equipe da conta já ligada a um agente ativo do escritório (id_equipe_transferencia) e que ainda existe."""
+    linhas = await pool.fetch(
+        "select config ->> 'id_equipe_transferencia' as id from agentesia_agentes "
+        "where id_escritorio = $1::uuid and situacao = 'ativo' and config ->> 'id_equipe_transferencia' is not null",
+        id_escritorio)
+    ligadas = {str(linha["id"]) for linha in linhas}
+    return next((e for e in equipes if str(e.get("id")) in ligadas), None)
+
+
 async def conferir_login_integrado(helena: HelenaConta, id_conta: str) -> tuple[str, str]:
     """(situação, detalhe) do login integrado da conta. Pede um link de entrada com o usuário da LawChat e descarta
     (o link é de uso único e nunca vai para log nem para a tela). Recusa por e-mail que não é usuário da conta também
@@ -120,7 +130,8 @@ async def conferir_login_integrado(helena: HelenaConta, id_conta: str) -> tuple[
         chave = re.search(r'"key"\s*:\s*"([A-Z_]+)"', detalhe)
         if chave and chave.group(1) == "OTP_USER_NOT_FOUND":
             return "ok", "liberado: a Central abre dentro do painel"
-        return "aviso", f"não deu para conferir agora ({erro.motivo}); confira de novo depois"
+        qual = chave.group(1) if chave else (f"HTTP {erro.status}" if erro.status else erro.motivo)
+        return "aviso", f"não deu para conferir agora ({qual}); confira de novo depois"
     except Exception as erro:  # noqa: BLE001 — opcional: vira texto e segue
         return "aviso", f"não deu para conferir agora ({type(erro).__name__}); confira de novo depois"
 
@@ -312,6 +323,9 @@ async def conferir(
                     ids_novos["id_departamento"] = criada["id"]
                     equipes.append({"id": criada["id"], "nome": criada.get("nome"), "padrao": True})
                 p_equipe("feito", f"{sincronizar_conta.EQUIPE_IA} criada (equipe padrão da conta)")
+            elif em_uso := await _equipe_em_uso(pool, id_escritorio, equipes):
+                # 22/12 (dono, Sousa & Costa): o escritório já ligou a IA a uma equipe dele; não falta criar outra.
+                p_equipe("ok", f"a IA já usa a equipe {em_uso['nome']}")
             else:
                 p_equipe("pendente", f"opcional: {sincronizar_conta.EQUIPE_IA} não existe; marque \"criar a equipe da IA\" "
                                      "para criar ao avançar (vira a equipe padrão da conta)")
