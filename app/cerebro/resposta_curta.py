@@ -600,4 +600,8 @@ def fora_do_assunto(chave: str, trecho: str, historico: list[dict[str, Any]], no
     mensagem, pergunta = _contexto_do_trecho(trecho_normal, historico, novas, normalizar)
     if not mensagem and not pergunta:
         return False                 # sem achar onde está o trecho, a conferência do trecho já decidiu
+    # 22/12 (Meire efb139eb): "Você chegou a assinar contrato ou procuração com ele?" / "Ainda não" era descartado por não ter
+    # a palavra "advogado", e a IA repetiu a pergunta.
+    if chave == "tem_advogado_no_caso" and re.search(r"\bassin\w+ (?:\w+ ){0,2}?contrato ou procuracao\b", pergunta):
+        return False
     return not (padrao.search(mensagem) or padrao.search(pergunta))

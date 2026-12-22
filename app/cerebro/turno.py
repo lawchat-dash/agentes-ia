@@ -390,9 +390,36 @@ async def _esperar_base(entrada: Entrada) -> Any:
         return await base_conhecimento.resolver(entrada)
 
 
+# 22/12 (Claudio Murilo 72a0e994, Elson 0177ecae): o ditado do teclado escreveu "trabalhei com carteira assim, nada" (carteira
+# assinada) e o lead foi desqualificado por "nunca ter tido carteira"; "Frenética" (frentista) saiu como profissão num contrato
+# assinado. A IA lê o que ele quis dizer; o texto original continua guardado na conversa.
+_CARTEIRA_ASSIM_NADA = re.compile(r"(?i)\bcarteira\s*[,.]?\s*assim\s*[,.]?\s*nada\b")
+_FRENETICA = re.compile(r"(?i)^\W*(?:era |sou |de )?fren[eé]tic[ao]\W*$")
+
+
+def _conserta_o_ditado(entrada: Entrada) -> Entrada:
+    def lido(texto: Any, pergunta: str) -> str:
+        texto = _CARTEIRA_ASSIM_NADA.sub("carteira assinada", str(texto or ""))
+        return "Frentista" if _FRENETICA.match(texto) and re.search(r"(?i)profiss|trabalh|servi[çc]o", pergunta) else texto
+
+    historico, pergunta = [], ""
+    for m in entrada.historico or []:
+        if m.get("autor") == "lead":
+            if (novo := lido(m.get("texto"), pergunta)) != str(m.get("texto") or ""):
+                m = {**m, "texto": novo}
+        elif "?" in str(m.get("texto") or ""):
+            pergunta = str(m.get("texto"))
+        historico.append(m)
+    novas = [lido(t, pergunta) for t in entrada.novas or []]
+    if novas == list(entrada.novas or []) and all(a is b for a, b in zip(historico, entrada.historico or [])):
+        return entrada
+    return replace(entrada, historico=historico, novas=novas)
+
+
 async def processar(modelo: Modelo, entrada: Entrada) -> Saida:
     """Roda o turno. Erro inesperado (fora de ErroModelo) sobe com as chamadas já pagas em `erro.chamadas`, para o
     pipeline gravar o custo antes de fechar o turno como erro."""
+    entrada = _conserta_o_ditado(entrada)
     saida = Saida(etapa_antes=entrada.etapa, etapa_depois=entrada.etapa, fatos_depois=dict(entrada.fatos))
     try:
         return await _processar(modelo, entrada, saida)
@@ -898,11 +925,15 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.eventos.append(_evento("pausa_temporaria_recusada", "info", "lawchat",
                                      "Pausa temporária sem pedido de tempo na mensagem nova do lead: a conversa segue.",
                                      texto=" ".join(entrada.novas)[:200]))
-    if (_vai_procurar(entrada.novas) or _sai_e_volta_depois(entrada.novas) or _pediu_outro_dia(entrada.novas, entrada.historico)) \
+    manda_agora = _manda_agora_e_responde_depois(entrada.novas)
+    if manda_agora:
+        extracao.intencoes["pausa_temporaria"] = False
+        saida.intencoes = extracao.intencoes
+    elif (_vai_procurar(entrada.novas) or _sai_e_volta_depois(entrada.novas) or _pediu_outro_dia(entrada.novas, entrada.historico)) \
             and not extracao.intencoes.get("pausa_temporaria"):
         extracao.intencoes["pausa_temporaria"] = True
         saida.intencoes = extracao.intencoes
-    if _combinou_outro_dia(entrada) or _pediu_outro_dia(entrada.novas, entrada.historico):
+    if not manda_agora and (_combinou_outro_dia(entrada) or _pediu_outro_dia(entrada.novas, entrada.historico)):
         extracao.intencoes["pausa_temporaria"] = True
         saida.intencoes = extracao.intencoes
         saida.contexto["combinou_outro_dia"] = True
@@ -4369,6 +4400,19 @@ def _oferta_de_retomar(entrada: Entrada) -> str:
     return ""
 
 
+# 22/12 (Viana 2fd7d193): "Sim, pode mandando o áudio aí e depois te respondo amanhã" e a IA só disse "Volto a te chamar
+# amanhã": o áudio que ele pediu não foi. Quem adia a RESPOSTA, mas pede o material agora, recebe agora.
+_MANDA_AGORA = re.compile(r"\bpode (?:ir |me )?(?:mandar|mandando|manda|enviar|enviando|envia)\W+(?:\w+\W+){0,2}?"
+                          r"(?:audio|video|explicacao|informac\w+|contrato|link)\b(?!\W+(?:so |na |no |pra )?(?:amanha|depois|segunda|"
+                          r"terca|quarta|quinta|sexta|sabado|domingo|mais tarde|semana))")
+_RESPONDE_DEPOIS = re.compile(r"\b(?:te |lhe )?(?:respondo|falo|retorno|dou (?:um )?retorno|vejo|escuto|ouco|aviso)\b")
+
+
+def _manda_agora_e_responde_depois(novas: list[str]) -> bool:
+    fala = normalizar_texto(" ".join(str(t or "") for t in novas or []))
+    return bool(_MANDA_AGORA.search(re.sub(r"\bai\b", " ", fala)) and _RESPONDE_DEPOIS.search(fala))
+
+
 def _combinou_outro_dia(entrada: Entrada) -> bool:
     """O lead pediu para falar em outro dia, ou só disse sim à oferta da IA de retomar depois. Pergunta junto ("segunda a
     gente fala, mas quanto custa?") não conta: ela precisa de resposta."""
@@ -6338,7 +6382,10 @@ def _sem_falsa_desconfianca(texto: str) -> str:
 
 def _lead_desconfia(novas: list[str]) -> bool:
     texto = _sem_falsa_desconfianca(_so_o_que_o_lead_escreveu(novas))
-    curta = any(_DESCONFIANCA_CURTA.match(normalizar_texto(_do_proprio_lead([t]))) for t in novas or [])
+    # 22/12 (Elson 0ef478a6): "E verdade", concordando com a explicação, puxou o áudio do medo de golpe. Sem "isso" e sem
+    # interrogação é concordância.
+    curta = any(_DESCONFIANCA_CURTA.match(fala := normalizar_texto(_do_proprio_lead([t])))
+                and ("?" in str(t) or not re.match(r"^(?:mas |e )?e verdade$", fala)) for t in novas or [])
     return bool(texto) and (bool(_DESCONFIANCA.search(texto)) or curta) \
         and not re.search(r"\bfoi engano\b|\bpor engano\b", texto)
 
@@ -8727,6 +8774,12 @@ _ADVOGADO_DE_OUTRA_COISA = re.compile(
     r"processo|assunto|pedido|beneficio)\w*|laudos?|exames?|papel|papeis|documentos?|nao (?:foi|era|e) (?:pra|para|d|n)\w*)\b")
 
 
+# 22/12 (Sousa 505723bb): "Eu tinha uma advogada mas ela pediu um exame novo" é o advogado DESTE caso; o "exame" na frase só
+# afasta quando quem sumiu foi o papel.
+_TINHA_ADVOGADO = re.compile(r"\b(?:tinha|tive) (?:um |uma )?advogad\w*")
+_EXAME_DO_CASO = re.compile(r"\b(?:laudos?|exames?|papel|papeis|documentos?)\b")
+
+
 def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
     if saida.fatos_depois.get("tem_advogado_no_caso") not in (None, ""):
         return
@@ -8737,7 +8790,8 @@ def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
         fala = _so_a_fala_do_lead(texto)
         if (_ADVOGADO_NA_FALA.search(fala) and not _SEM_ADVOGADO.search(fala)) or (
                 perguntou and _JA_TEVE_ADVOGADO.search(fala) and not _SEM_ADVOGADO.search(fala)
-                and not _ADVOGADO_DE_OUTRA_COISA.search(lote)):
+                and not _ADVOGADO_DE_OUTRA_COISA.search(_EXAME_DO_CASO.sub(" ", lote) if _TINHA_ADVOGADO.search(fala)
+                                                        else lote)):
             saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "sim",
                                       "trecho": str(texto).strip()[:200], "fonte": "extrator"})
             saida.fatos_depois["tem_advogado_no_caso"] = "sim"
@@ -13072,8 +13126,22 @@ def _nacionalidade_pelo_lugar(entrada: Entrada, saida: Saida) -> None:
     pedido = _pedido_da_ia(entrada)
     if not re.search(r"\bnacionalidade\b", pedido):
         return
-    chave = "nacionalidade_menor" if _SOBRE_A_CRIANCA.search(pedido) else "nacionalidade"
+    # "Qual é a nacionalidade do Pedro?": o nome no lugar de "seu filho" também é a criança.
+    do_menor = _SOBRE_A_CRIANCA.search(pedido) or (saida.fatos_depois.get("naturalidade_menor") and re.search(
+        r"\bnacionalidade d[oa] (?!senhora?\b|titular\b|responsavel\b)\w+", pedido))
+    chave = "nacionalidade_menor" if do_menor else "nacionalidade"
     if saida.fatos_depois.get(chave) not in (None, ""):
+        return
+    # 22/12 (Frederico Matos b25aa6e2): a mãe não sabia o que é nacionalidade ("Formosa", "Autismo") e a IA perguntou 4 vezes.
+    # Perguntada 2 vezes, sem nenhum sinal de outro país na conversa, entra "brasileira"; ela ainda confere no resumo.
+    perguntou = sum(1 for m in entrada.historico or [] if m.get("autor") != "lead" for q in _PERGUNTA.findall(str(m.get("texto") or ""))
+                    if re.search(r"\bnacionalidade\b", normalizar_texto(q)))
+    if perguntou >= 2 and any(str(t or "").strip() for t in entrada.novas) and not any(
+            _DE_OUTRO_PAIS.search(normalizar_texto(str(t or ""))) for t in [
+                *entrada.novas, *(m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead")]):
+        saida.fatos_novos.append({"chave": chave, "valor": "brasileira", "trecho": " ".join(entrada.novas).strip()[:200],
+                                  "fonte": "extrator"})
+        saida.fatos_depois[chave] = "brasileira"
         return
     for texto in entrada.novas:
         fala = normalizar_texto(str(texto or ""))
