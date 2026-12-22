@@ -345,3 +345,13 @@ async def test_conectar_escolher_e_trocar_pela_tela(ambiente, monkeypatch):  # n
     assert [w["id"] for w in falso.webhooks] == ["do-escritorio"]        # sai só o nosso aviso
     assert (await cliente.get("/api/integracoes", headers=h)).json()["assinador"] == "zapsign"
     assert await pool.fetchval("select count(*) from vault.decrypted_secrets where decrypted_secret = $1", chave) == 0
+
+
+def test_variaveis_reais_do_cadastro_sao_reconhecidas():
+    """Nomes lidos na conta do primeiro cliente (22/12): a tela dizia que o CPF sairia em branco."""
+    from app.canal.tramitasign import campo_do_cliente
+
+    nomes = "nome estado_civil profissao cpf_cnpj rg rua numero bairro cidade estado cep telefone email".split()
+    assert [n for n in nomes if not campo_do_cliente("cliente_" + n)] == []
+    assert campo_do_cliente("cliente_cpf_cnpj", "CPF/CNPJ do cliente") == "cpf"
+    assert campo_do_cliente("cliente_pis") is None

@@ -60,7 +60,7 @@ def campo_do_cliente(nome: Any, rotulo: Any = None) -> str | None:
     """Variável do cadastro (cliente_*) -> campo do contrato que a IA coleta. None = a IA não coleta (ex.: PIS)."""
     from app.contrato import dados as cdados
 
-    curto = re.sub(r"^cliente_", "", str(nome or "").strip().lower())
+    curto = re.sub(r"^cliente_|_cnpj$", "", str(nome or "").strip().lower())      # cliente_cpf_cnpj é o CPF
     return cdados.campo_da_variavel(curto) or cdados.campo_da_variavel(re.sub(r"(?i)\bd[oa] cliente\b", "", str(rotulo or "")))
 
 
