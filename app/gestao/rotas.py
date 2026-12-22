@@ -1276,7 +1276,9 @@ async def ver_integracoes(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> d
                "foto": c.get("foto") or (((escritorio or {}).get("config") or {}).get("dados_escritorio") or {}).get("logo"),
                "cidade": " / ".join(x for x in (end.get("city"), end.get("state")) if x) or None,
                "sincronizado_em": (escritorio or {}).get("sincronizado_em")}
+    from app.contrato import assinador
     return {"integracoes": integracoes, "canais": canais, "empresa": empresa,
+            "assinador": assinador.do_escritorio({t: i.get("config") for t, i in integracoes.items()}),
             # Conta da própria LawChat (testes da equipe): ativa e liga agente sem ZapSign (pedido do dono, 09/12)
             "conta_lawchat": bool(conta_lawchat) and str((escritorio or {}).get("id_conta_helena") or "").lower() == conta_lawchat,
             "url_webhook_configurada": bool(_url_webhook(pedido, ctx.escritorio())),
@@ -1545,16 +1547,16 @@ def _normalizar_modelos(enviados: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 async def _mudar_config_zapsign(repo: RepositorioGestao, id_escritorio: str, mudar,
-                                ao_travar=None) -> tuple[dict[str, Any], dict[str, Any]]:
+                                ao_travar=None, tipo: str = "zapsign") -> tuple[dict[str, Any], dict[str, Any]]:
     """Lê e grava a config da ZapSign com a linha travada: dois salvamentos ao mesmo tempo (produto A e
     produto B) não apagam um ao outro. mudar(config) devolve a config nova. Devolve (config antes, integração).
     ao_travar(conexao), se vier, roda logo depois da trava (para reler o que a ativação pode ter mudado)."""
     from app.gestao.repositorio import _j, _linha
     async with repo.pool.acquire() as conexao, conexao.transaction():
         linha = _linha(await conexao.fetchrow(
-            "select * from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'zapsign' for update", id_escritorio))
+            "select * from agentesia_integracoes where id_escritorio = $1::uuid and tipo = $2 for update", id_escritorio, tipo))
         if not linha:
-            raise HTTPException(409, "Cadastre o token da ZapSign antes.")
+            raise HTTPException(409, f"Conecte a conta {'do TramitaSign' if tipo == 'tramitasign' else 'da ZapSign'} antes.")
         if ao_travar is not None:
             await ao_travar(conexao)
         antes = dict(linha.get("config") or {})

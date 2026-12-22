@@ -939,7 +939,7 @@ class Atendimento:
     # 11/12 (dono): a equipe mandou o link do contrato na conversa = o lead passou por proposta e contrato e está
     # assinando. O card do CRM vai sozinho para a coluna de assinatura (a mesma da etapa "assinatura" das automações) e
     # fica uma nota curta no atendimento. Uma vez por lead; não volta card que já está em assinatura ou assinado.
-    _LINK_DE_CONTRATO = re.compile(r"(?:app\.)?zapsign\.com\.br/(?:verificar|sign|assinar)|zapsign\.com\.br/\S+", re.I)
+    _LINK_DE_CONTRATO = re.compile(r"(?:app\.)?zapsign\.com\.br/(?:verificar|sign|assinar)|zapsign\.com\.br/\S+|tramitacaointeligente\.com\.br/assinar/\S+", re.I)
     NOTA_AGUARDANDO_ASSINATURA = ("🤖✍️ Vi o link do contrato aqui na conversa e movi o card para *Aguardando "
                                   "Assinatura*. Sigo de olho!")
 

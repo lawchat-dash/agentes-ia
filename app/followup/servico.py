@@ -845,7 +845,7 @@ class Disparador:
 
     # ---------------------------------------------------------------- agente de follow-up (decide)
     async def _tem_link_do_contrato(self, id_lead: Any, historico: list[dict[str, Any]]) -> bool:
-        if any("zapsign" in (t := str(m.get("texto") or "").lower()) or ("contrato" in t or "assin" in t) and "http" in t
+        if any("zapsign" in (t := str(m.get("texto") or "").lower()) or "tramitacaointeligente" in t or ("contrato" in t or "assin" in t) and "http" in t
                for m in historico if m.get("autor") != "lead"):
             return True
         return bool(await self._pool.fetchval(

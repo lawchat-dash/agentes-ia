@@ -4,7 +4,7 @@ import { lerDadosDoEscritorio } from "@/components/dashboard/DadosEscritorio";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
 import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, ArrowRight, Check, MessageSquare, Globe, Send, Plus, ChevronDown, Rocket, Bot, Loader2, RefreshCw, Shield, FlaskConical, FileSignature, ExternalLink, Settings2, Braces, AlertTriangle, X, Sparkles, Building2, Headphones, BellRing, History, PencilLine, Scale } from "lucide-react";
+import { Lock, ArrowLeft, ArrowRight, Check, MessageSquare, Globe, Send, Plus, ChevronDown, Rocket, Bot, Loader2, RefreshCw, Shield, FlaskConical, FileSignature, ExternalLink, Settings2, Braces, AlertTriangle, X, Sparkles, Building2, Headphones, BellRing, History, PencilLine, Scale } from "lucide-react";
 import { useTemplate } from "@/hooks/useTemplates";
 import { ActivationSummary } from "@/components/agent/ActivationSummary";
 import { TerminalAtivacao } from "@/components/agent/TerminalAtivacao";
@@ -14,6 +14,8 @@ import { RespostaComMidia } from "@/components/agent/RespostaComMidia";
 import { RevisarAtualizacao, AtualizacaoAplicada } from "@/components/agent/RevisarAtualizacao";
 import { DadosEscritorioPanel } from "@/components/agent/DadosEscritorioPanel";
 import zapsignLogo from "@/assets/zapsign-logo.png";
+import tramitaLogo from "@/assets/tramitasign-logo.png";
+import { GuiaTramitaSignPopup, NOME_ASSINADOR, trocarAssinador, useAssinador } from "./TramitaSign";
 import advboxLogo from "@/assets/advbox-logo.svg";
 import googleCalendarLogo from "@/assets/google-calendar.png";
 import asaasLogo from "@/assets/asaas.png";
@@ -921,6 +923,10 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
 
   // Antes dos retornos de carregamento: hook depois deles derrubava a tela (React 310) quando o produto vinha sem cache.
   const contratoServidor = useProdutoContrato(groupId ?? undefined);
+  // Assinador do escritório (22/12): ZapSign ou TramitaSign, um só.
+  const assin = useAssinador(groupId);
+  const [tramitaAberto, setTramitaAberto] = useState(false);
+  const [zapParaTrocar, setZapParaTrocar] = useState(false);       // conectando a ZapSign para sair do TramitaSign
 
   if (isLoading) return <div className="grid place-items-center py-20"><Loader2 className="size-8 text-primary animate-spin" /></div>;
   if (!template) {
@@ -1378,8 +1384,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   // 17/12 (dono, Sousa & Costa): o contrato configurado em Integrações › ZapSign (modelo do produto ou o padrão do
   // escritório) vale aqui também; antes a tela só olhava o que ficou salvo no produto e mostrava "Não conectado".
   const modeloServidor = contratoServidor.row ?? contratoServidor.padrao;
-  const zapStatus: "ok" | "pending" | "none" = zapCfg?.enabled ? (zapCfg.template_id ? "ok" : "pending") : modeloServidor ? "ok" : "none";
-  const zapModelo = (zapCfg?.templates ?? []).find((m: any) => m.id === zapCfg?.template_id)?.name ?? modeloServidor?.modelo_nome;
+  const emTramita = assin.assinador === "tramitasign";
+  const zapStatus: "ok" | "pending" | "none" = emTramita ? (assin.tramitaModelo ? "ok" : "none") : zapCfg?.enabled ? (zapCfg.template_id ? "ok" : "pending") : modeloServidor ? "ok" : "none";
+  const zapModelo = emTramita ? assin.tramitaModelo : (zapCfg?.templates ?? []).find((m: any) => m.id === zapCfg?.template_id)?.name ?? modeloServidor?.modelo_nome;
   // Áudio de objeção sem gravação: o motor tira o marcador vazio e o agente responde a objeção com o texto curto que já
   // vem logo abaixo dele no roteiro. Marcadores do resto do prompt são os materiais obrigatórios do roteiro.
   const marcadoresDeObjecao = new Set<string>();
@@ -1398,7 +1405,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     { key: "conteudo", obrig: false, opcional: true, vazio: false, ok: productFields.length === 0, label: "Conteúdo · preenchimento rápido", det: productFields.length === 0 ? "Todos os campos preenchidos" : `${productFields.length} campo${productFields.length > 1 ? "s" : ""} para preencher — no Preenchimento rápido: aplique o valor ou exclua os que não usar`, ir: () => { setStep(3); setStep3Tab("campos"); } },
     // ZapSign é opcional na ativação: dá para ativar e treinar sem conta; sem ele a IA não gera o contrato sozinha
     // (na Coleta de Dados a equipe recebe o caso para mandar o contrato).
-    { key: "integracao", obrig: false, opcional: true, vazio: zapStatus !== "ok", ok: zapStatus === "ok", label: "Integração ZapSign", det: zapStatus === "ok" ? `Contrato: ${zapModelo ?? "modelo selecionado"}` : zapStatus === "pending" ? "Conectada, mas falta selecionar o modelo do contrato (pode ser depois)" : "Sem ZapSign por enquanto: a IA não gera o contrato sozinha (pode conectar depois)", ir: () => setStep(4) },
+    { key: "integracao", obrig: false, opcional: true, vazio: zapStatus !== "ok", ok: zapStatus === "ok", label: "Contrato", det: zapStatus === "ok" ? `Contrato: ${zapModelo ?? "modelo selecionado"}` : zapStatus === "pending" ? "Conectada, mas falta selecionar o modelo do contrato (pode ser depois)" : "Sem assinador por enquanto: a IA não gera o contrato sozinha (pode conectar depois)", ir: () => setStep(4) },
     { key: "faq", obrig: false, opcional: true, vazio: faqItems.length === 0, ok: true, label: "FAQ", det: faqItems.length ? `${faqItems.length} pergunta${faqItems.length > 1 ? "s" : ""}` : "Nenhuma (opcional)", ir: () => { setStep(3); setStep3Tab("faq"); } },
     { key: "followup", obrig: false, opcional: true, vazio: isEdit ? !followupEdicao?.ligado : !followupLigado, ok: true, label: "Follow-up", det: (isEdit ? followupEdicao?.ligado : followupLigado) ? `Ligado · ${(isEdit ? followupEdicao?.resumo ?? [] : fuHoras ? fuHoras.map(rotuloHoras) : fuPrevia?.resumo ?? []).join(", ") || "cadência padrão"}` : "Desligado — leads que param de responder não recebem lembrete", ir: () => setStep(5) },
     ...(isAudio ? [{ key: "midias", obrig: false, opcional: true, vazio: principaisSemAudio.length > 0, ok: principaisSemAudio.length === 0,
@@ -1968,6 +1975,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             </div>
           </DialogContent>
         </Dialog>
+        <GuiaTramitaSignPopup aberto={tramitaAberto} aoFechar={() => { setTramitaAberto(false); void assin.recarregar(); }} idAtivado={groupId}
+          nomeProduto={String(template?.name ?? "")} aoSalvo={(m) => { setGuiaContrato(m); setTramitaAberto(false); void assin.recarregar(); }} />
         <ZapsignDialog
           open={zapsignOpen}
           onOpenChange={setZapsignOpen}
@@ -1978,15 +1987,25 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             const merged = { ...integrations, zapsign: next };
             setIntegrations(merged);
             await persistGroupField({ integrations: merged }, "ZapSign");
+            await depoisDaZapsign();
           }}
         />
     </>
   );
 
+  /** A ZapSign foi conectada para sair do TramitaSign: só agora o escritório passa a usá-la. */
+  const depoisDaZapsign = async () => {
+    if (zapParaTrocar) {
+      setZapParaTrocar(false);
+      await enviar("/integracoes/assinador", { assinador: "zapsign" }, "PUT").catch((e: Error) => toast.error(e.message));
+    }
+    await assin.recarregar();
+  };
+
   /** Tela REAL do passo 4 (Integrações): a mesma no fluxo antigo (Conectar abre o ZapsignDialog) e no guia (Conectar
    *  abre o passo a passo do contrato num popup). No guia o cabeçalho é o do guia e o cartão mostra o modelo salvo. */
   const renderIntegracoes = (aoConectarZapsign: () => void, opcoes?: { semCabecalho?: boolean; conectado?: boolean; modelo?: string | null; tokenOk?: boolean }) => {
-    const zapConectada = opcoes?.conectado ?? !!integrations.zapsign?.enabled;
+    const zapConectada = assin.assinador === "zapsign" && (opcoes?.conectado ?? !!integrations.zapsign?.enabled);
     return (
             <motion.div key="s4" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
               {!opcoes?.semCabecalho && <div className="flex items-start gap-3.5">
@@ -1996,37 +2015,53 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                 <div className="min-w-0 max-w-2xl">
                   <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: catC1 }}>Passo 4 · Integrações</div>
                   <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828] leading-tight">Integrações</h1>
-                  <p className="text-[#667085] mt-1 leading-relaxed">Conecte ferramentas externas que o agente vai usar no atendimento. Por enquanto, a integração disponível é o <strong>ZapSign</strong> (gerar contratos e coletar assinaturas).</p>
+                  <p className="text-[#667085] mt-1 leading-relaxed">Conecte ferramentas externas que o agente vai usar no atendimento. Para gerar contratos e coletar assinaturas, use a <strong>ZapSign</strong> ou o <strong>TramitaSign</strong>.</p>
                 </div>
               </div>}
 
               <div className={opcoes?.semCabecalho ? "mx-auto max-w-3xl space-y-2.5" : "mt-8 max-w-3xl space-y-2.5"}>
-                {/* ZapSign */}
-                <Card className="p-4 lc-card">
-                  <div className="flex items-center gap-4">
-                    <img src={zapsignLogo} alt="ZapSign" className="size-11 rounded-xl object-contain shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-[#101828]">ZapSign</span>
-                        {zapConectada ? (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />{opcoes?.modelo ? `Conectado · ${opcoes.modelo}` : "Conectado"}</span>
-                        ) : opcoes?.tokenOk ? (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF6E5] text-[#B25E09] border border-[#F7D9A8] inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />Token conectado · falta escolher o modelo</span>
-                        ) : (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b]">Não conectado</span>
-                        )}
+                {/* ZapSign ou TramitaSign (22/12): um só por escritório; o que não está em uso fica travado até trocar. */}
+                <p className="text-[13px] text-[#667085]">Escolha <strong>um</strong> assinador. Ele vale para todos os agentes do escritório.</p>
+                {(["zapsign", "tramitasign"] as const).map((id) => {
+                  const zap = id === "zapsign";
+                  const conectado = zap ? zapConectada : assin.assinador === "tramitasign" && !!assin.tramitaModelo;
+                  const modelo = zap ? opcoes?.modelo : assin.tramitaModelo;
+                  const outroEmUso = zap ? assin.assinador === "tramitasign" : assin.assinador === "zapsign" && (zapConectada || assin.zapConectada);
+                  const abrir = zap ? aoConectarZapsign : () => setTramitaAberto(true);
+                  const usar = async () => {
+                    const jaPronto = zap ? assin.zapConectada : !!assin.tramitaModelo;
+                    if (!jaPronto && zap) { setZapParaTrocar(true); abrir(); return; }
+                    if (!jaPronto) { abrir(); return; }                 // salvar no passo a passo já troca
+                    if (await trocarAssinador(id)) { setGuiaContrato(null); await assin.recarregar(); }
+                  };
+                  return (
+                    <Card key={id} className={`p-4 lc-card ${outroEmUso ? "bg-[#fcfdfe]" : ""}`}>
+                      <div className="flex items-center gap-4 flex-wrap sm:flex-nowrap">
+                        <img src={zap ? zapsignLogo : tramitaLogo} alt="" className={`size-11 rounded-xl object-contain shrink-0 ${outroEmUso ? "opacity-60" : ""}`} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-[#101828]">{NOME_ASSINADOR[id]}</span>
+                            {outroEmUso ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b] inline-flex items-center gap-1"><Lock className="size-2.5" />Desligado</span>
+                            ) : conectado ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />{modelo ? `Em uso · ${modelo}` : "Em uso"}</span>
+                            ) : (zap ? opcoes?.tokenOk : assin.tramitaConectada) ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF6E5] text-[#B25E09] border border-[#F7D9A8] inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />{zap ? "Token conectado" : "Chave conectada"} · falta escolher o modelo</span>
+                            ) : (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b]">Não conectado</span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-0.5">{outroEmUso ? `O escritório usa o ${NOME_ASSINADOR[zap ? "tramitasign" : "zapsign"]}. Usar este desliga o outro.`
+                            : zap ? "Contratos personalizados e assinaturas com validade jurídica, direto pelo agente." : "O contrato sai da sua conta da Tramitação Inteligente e o lead assina tudo em um link só."}</p>
+                        </div>
+                        <Button variant={conectado || outroEmUso ? "outline" : "default"} className={conectado || outroEmUso ? "shrink-0" : "shrink-0 bg-gradient-primary text-white shadow-glow"}
+                          onClick={() => { if (outroEmUso) void usar(); else abrir(); }}>
+                          {outroEmUso ? "Usar este" : conectado ? (<><Settings2 className="size-4 mr-1.5" />Configurar</>) : (<><Plus className="size-4 mr-1.5" />Conectar</>)}
+                        </Button>
                       </div>
-                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">Contratos personalizados e assinaturas com validade jurídica, direto pelo agente.</p>
-                    </div>
-                    <Button
-                      variant={zapConectada ? "outline" : "default"}
-                      className={zapConectada ? "shrink-0" : "shrink-0 bg-gradient-primary text-white shadow-glow"}
-                      onClick={aoConectarZapsign}
-                    >
-                      {zapConectada ? (<><Settings2 className="size-4 mr-1.5" />Configurar</>) : (<><Plus className="size-4 mr-1.5" />Conectar</>)}
-                    </Button>
-                  </div>
-                </Card>
+                    </Card>
+                  );
+                })}
 
                 {/* Resumo do contrato (11/12): integração à parte, logo abaixo da ZapSign */}
                 {/* 12/12: também na ativação guiada (antes só na edição; na ativação aparecia no Ligar, em outro lugar) */}
@@ -2057,7 +2092,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                   </Card>
                 ))}
 
-                <p className="text-[11px] text-[#98A2B3]">Sem a <strong>ZapSign</strong> o agente atende normalmente, mas não gera o contrato nem acompanha a assinatura. Dá para conectar depois.</p>
+                <p className="text-[11px] text-[#98A2B3]">Sem um assinador o agente atende normalmente, mas não gera o contrato nem acompanha a assinatura. Dá para conectar depois.</p>
               </div>
             </motion.div>
     );
@@ -2967,7 +3002,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         ? <CabecaGuia passo={2} tempo="1 min" titulo={<>Como você quer que o agente <em>fale com os leads</em>?</>} sub="Áudios deixam o atendimento mais humano e convertem mais. Escolha os áudios prontos da IA ou grave com a voz da equipe: dá para trocar depois, a qualquer hora." />
         : <CabecaGuia passo={2} tempo="1 min" titulo={<>O seu agente vai <em>responder por texto</em></>} sub="Este agente conversa só escrevendo. Não há áudios para escolher aqui." />;
       if (step === 4) return <CabecaGuia passo={4} tempo="2 min" titulo={<>Conecte o <em>contrato</em></>}
-        sub="Com a ZapSign conectada, o agente gera o contrato e acompanha a assinatura. Clique em Conectar e siga o passo a passo." />;
+        sub="Escolha a ZapSign ou o TramitaSign: o agente gera o contrato e acompanha a assinatura. Clique em Conectar e siga o passo a passo." />;
       if (step === 6 && guiaNoFu && !guiaLigado) return <CabecaGuia passo={5} tempo="1 min" titulo={<>Confira o <em>follow-up</em></>}
         sub="Quando o lead para de responder, a IA manda lembretes curtos e para sozinha quando ele responde ou a equipe assume. Já vem ligado com a cadência indicada: mude só se quiser." />;
       if (step === 5) return <CabecaGuia passo={6} tempo="5 min" titulo={<>Teste {artigo(nomeAg)} {nomeAg} <em>pelo seu celular</em></>}
@@ -3022,13 +3057,13 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         return <>
           <BotaoVoltar texto="Voltar ao conteúdo" aoClicar={() => setStep(3)} desligado={guiaAtivando} />
           <span className="dica">{guiaAtivando ? (guiaIdAgente ? "Atualizando o agente…" : "Criando o agente em modo teste…")
-            : contratoOk ? "Contrato salvo e conferido." : contaLawchat ? "Conta LawChat: pode seguir sem ZapSign para testar."
-            : "Clique em Conectar na ZapSign e siga o passo a passo."}</span>
+            : contratoOk ? "Contrato salvo e conferido." : contaLawchat ? "Conta LawChat: pode seguir sem contrato para testar."
+            : "Clique em Conectar e siga o passo a passo."}</span>
           {!contratoOk && !contaLawchat && !guiaAtivando && <button type="button" className="ag-link" onClick={() => void seguir()}>Seguir sem contrato por enquanto</button>}
           <span className="sp" />
           <BotaoSeguir texto={guiaIdAgente ? "Salvar e voltar para ligar" : "Continuar"} ocupado={guiaAtivando} aoClicar={() => {
             if (!contratoOk && !contaLawchat) {
-              toast.error("Conecte o contrato antes de continuar", { id: "ativar-validacao", description: "Clique em Conectar na ZapSign e siga o passo a passo. Ou siga sem contrato por enquanto." });
+              toast.error("Conecte o contrato antes de continuar", { id: "ativar-validacao", description: "Clique em Conectar e siga o passo a passo. Ou siga sem contrato por enquanto." });
               return;
             }
             void seguir();
@@ -3070,7 +3105,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       { titulo: "Comportamento", valor: `Espera ${responseDelay}s · pausa ${humanPause === -1 ? "não volta" : humanPause >= 60 ? `${humanPause / 60} h` : `${humanPause} min`}`, passo: 1 },
       { titulo: "Áudios", valor: !comAudio ? "Só texto" : escolhida?.modo === "gravar" ? "Voz da equipe" : vozNome ? `Voz pronta · ${nomeCurtoDaVoz(vozNome)}` : escolhida ? "Voz pronta" : "Não escolhido", pendente: comAudio && !escolhaGuardada, passo: 2 },
       { titulo: "Dados e honorários", valor: productFields.length ? `Faltam ${productFields.length}` : "Conferidos", pendente: productFields.length > 0, passo: 3 },
-      { titulo: "Contrato", valor: contratoOk ? `ZapSign · ${guiaContrato ?? zapModelo ?? "conferido"}` : "Sem contrato por enquanto", pendente: !contratoOk, passo: 4 },
+      { titulo: "Contrato", valor: contratoOk ? `${NOME_ASSINADOR[assin.assinador]} · ${guiaContrato ?? zapModelo ?? "conferido"}` : "Sem contrato por enquanto", pendente: !contratoOk, passo: 4 },
       { titulo: "Follow-up", valor: fuPrevia?.resumo?.length ? `Ligado · ${fuPrevia.resumo.length} lembretes` : "Ligado · cadência padrão", passo: 6 },
       { titulo: "Teste pelo celular", valor: guiaObservados.every(Boolean) ? "Tudo conferido" : guiaObservados.some(Boolean) ? "Feito" : "Opcional", passo: 5 },
     ];
@@ -3146,7 +3181,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           parte={guiaCtParte} aoParte={setGuiaCtParte} idAtivado={groupId} nomeProduto={nomeProdutoGuia}
           menor={/autis|tdah|tod/i.test(`${template.slug} ${template.name}`)} integracao={integrations.zapsign}
           aoSalvarIntegracao={salvarIntegracaoGuia} aoSalvo={setGuiaContrato}
-          aoConcluir={(m) => { setGuiaContrato(m); setGuiaZapAberto(false); }} aoToken={setGuiaTokenOk} />
+          aoConcluir={(m) => { setGuiaContrato(m); setGuiaZapAberto(false); void depoisDaZapsign(); }} aoToken={setGuiaTokenOk} />
       </FrasesProdutoProvider>
     );
   }
@@ -3161,7 +3196,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     const cabEd = (() => {
       if (step === 1) return <CabecaGuia passo={1} passos={PASSOS_EDICAO} titulo={<>A <em>identidade</em> do agente</>} sub="O nome (só para a sua equipe) e o número onde ele atende." />;
       if (step === 2) return <CabecaGuia passo={2} passos={PASSOS_EDICAO} titulo={<>Como o agente <em>atende</em></>} sub="Espera antes de responder, tamanho das mensagens, quando a equipe entra e o quanto segue as regras." />;
-      if (step === 4) return <CabecaGuia passo={4} passos={PASSOS_EDICAO} titulo={<>O <em>contrato</em> do agente</>} sub="A ZapSign e o modelo que o agente manda para o lead assinar." />;
+      if (step === 4) return <CabecaGuia passo={4} passos={PASSOS_EDICAO} titulo={<>O <em>contrato</em> do agente</>} sub="O assinador e o modelo que o agente manda para o lead assinar." />;
       if (step === 5) return <CabecaGuia passo={5} passos={PASSOS_EDICAO} titulo={<>O <em>follow-up</em> do agente</>} sub="Os lembretes para quem para de responder. O que você muda aqui salva na hora." />;
       return null;
     })();

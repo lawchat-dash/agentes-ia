@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app import conclusao
+from app.contrato import assinador
 from app.followup import regras as regras_fu
 from app.gestao import progresso_ia
 from app.gestao.cache_curto import CacheCurto
@@ -98,13 +99,16 @@ async def _contexto_dos_leads(pool: Any, linhas: list[Any]) -> tuple[dict[str, d
             where id_lead = any($1::uuid[]) and substituido_em is null order by criado_em""", ids_lead)
     agentes = await pool.fetch("select id, produto, config from agentesia_agentes where id = any($1::uuid[])", ids_agente)
     zapsign = await pool.fetch(
-        "select id_escritorio, config from agentesia_integracoes where tipo = 'zapsign' and id_escritorio = any($1::uuid[])",
+        "select id_escritorio, tipo, config from agentesia_integracoes where tipo in ('zapsign', 'tramitasign') and id_escritorio = any($1::uuid[])",
         ids_esc)
     fatos: dict[str, dict] = {}
     for f in fatos_linhas:
         fatos.setdefault(str(f["id_lead"]), {})[f["chave"]] = progresso_ia._valor(f["valor"])
     por_agente = {str(a["id"]): {"produto": a["produto"], "config": _json(a["config"])} for a in agentes}
-    por_esc = {str(z["id_escritorio"]): _json(z["config"]) for z in zapsign}
+    configs: dict[str, dict] = {}
+    for z in zapsign:
+        configs.setdefault(str(z["id_escritorio"]), {})[z["tipo"]] = z["config"]
+    por_esc = {ident: assinador.unir(c) for ident, c in configs.items()}
     return fatos, por_agente, por_esc
 
 

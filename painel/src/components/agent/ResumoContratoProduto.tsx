@@ -89,7 +89,7 @@ export function ResumoContratoProduto({ idAgente }: { idAgente: string | null })
                 : ativo ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />Ativo{v.config.no_aviso ? " · vai no aviso" : ""}</span>
                 : <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b]">Desligado</span>}
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">Quando o contrato é assinado, a IA lê a conversa e escreve o resumo do caso na nota do atendimento e no card do CRM. Funciona junto com a ZapSign.</p>
+            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">Quando o contrato é assinado, a IA lê a conversa e escreve o resumo do caso na nota do atendimento e no card do CRM. Funciona com a ZapSign e com o TramitaSign.</p>
           </div>
           {v && liberado && (ativo ? (
             <Button variant="outline" className="shrink-0" onClick={() => setConfig(true)}><Settings2 className="size-4 mr-1.5" />Configurar</Button>

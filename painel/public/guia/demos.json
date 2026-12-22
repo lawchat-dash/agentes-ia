@@ -262,5 +262,85 @@
     ]
    }
   ]
+ },
+ "etapa-08-7-pegar-chave-tramitasign": {
+  "duracao": 15.5,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Clique em",
+     "Gerar nova chave"
+    ]
+   },
+   {
+    "t": 2.6,
+    "linhas": [
+     "Dê o nome",
+     "LawChat"
+    ]
+   },
+   {
+    "t": 4.9,
+    "linhas": [
+     "Marque as",
+     "5 permissões"
+    ]
+   },
+   {
+    "t": 10.4,
+    "linhas": [
+     "Clique em",
+     "Gerar chave"
+    ]
+   },
+   {
+    "t": 11.8,
+    "linhas": [
+     "Copie",
+     "a chave"
+    ]
+   }
+  ]
+ },
+ "etapa-08-0-modelo-tramitasign": {
+  "duracao": 15.5,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Crie o documento e",
+     "cole o seu contrato"
+    ]
+   },
+   {
+    "t": 3.2,
+    "linhas": [
+     "Clique em",
+     "Transformar em modelo"
+    ]
+   },
+   {
+    "t": 6.1,
+    "linhas": [
+     "Confira",
+     "as variáveis"
+    ]
+   },
+   {
+    "t": 10.4,
+    "linhas": [
+     "Ele aparece em",
+     "Modelos"
+    ]
+   },
+   {
+    "t": 12.2,
+    "linhas": [
+     "Repita com",
+     "os outros documentos"
+    ]
+   }
+  ]
  }
 }

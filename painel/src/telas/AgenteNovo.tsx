@@ -68,7 +68,8 @@ export function TelaAgenteNovo() {
   if (!dados) return <Carregando erro={integracoes.erro} />;
   const integ = dados.integracoes;
   const helenaOk = integ.helena?.situacao === "ok";
-  const zapsignPronta = integ.zapsign?.situacao === "ok" && (integ.zapsign?.config?.modelos ?? []).length > 0;
+  const assinador = integ.tramitasign?.config?.ativo === true ? integ.tramitasign : integ.zapsign;
+  const zapsignPronta = assinador?.situacao === "ok" && (assinador?.config?.modelos ?? []).length > 0;
   const crmPronto = Boolean(integ.crm?.config?.id_painel);
   const atual = PASSOS[passo];
   const etapas: { codigo: string; nome: string; instrucao_padrao: string }[] = proprioDoZero || produto === "proprio"
@@ -82,7 +83,7 @@ export function TelaAgenteNovo() {
   const checklist: { item: string; ok: boolean; obrigatorio: boolean; detalhe: string }[] = [
     { item: "Identidade", ok: nome.trim().length >= 2 && Boolean(idCanal), obrigatorio: true, detalhe: nome && idCanal ? `${nome} no ${formatarTelefone(canais.find((c) => c.id === idCanal)?.numero_normalizado)}` : "nome e número" },
     { item: "LawChat conectada", ok: helenaOk, obrigatorio: true, detalhe: helenaOk ? "token aceito" : "conecte em Integrações" },
-    { item: "Contrato na ZapSign", ok: !funcoes.contrato_zapsign || zapsignPronta, obrigatorio: Boolean(funcoes.contrato_zapsign), detalhe: !funcoes.contrato_zapsign ? "função desligada" : zapsignPronta ? "token e modelo prontos" : "falta token ou modelo em Integrações" },
+    { item: "Contrato", ok: !funcoes.contrato_zapsign || zapsignPronta, obrigatorio: Boolean(funcoes.contrato_zapsign), detalhe: !funcoes.contrato_zapsign ? "função desligada" : zapsignPronta ? "token e modelo prontos" : "falta token ou modelo em Integrações" },
     { item: "CRM", ok: !funcoes.crm || crmPronto, obrigatorio: false, detalhe: !funcoes.crm ? "função desligada" : crmPronto ? "painel escolhido" : "escolha o painel em Integrações (dá para fazer depois)" },
     { item: "Números de teste", ok: numerosLista.length > 0, obrigatorio: ativarJa, detalhe: numerosLista.length ? `${numerosLista.length} número(s)` : "para ativar em teste agora" },
     { item: "Perguntas frequentes e objeções", ok: faq.length + objecoes.length > 0, obrigatorio: false, detalhe: "opcional" },
@@ -205,7 +206,7 @@ export function TelaAgenteNovo() {
         {atual === "Integrações" && (
           <Painel titulo="Integrações e funções" sem_corpo>
             <div className="rows">{(catalogo?.funcoes ?? []).map((f) => {
-              const falta = f.id === "contrato_zapsign" && !zapsignPronta ? "Configure a ZapSign em Integrações (token e modelo)."
+              const falta = f.id === "contrato_zapsign" && !zapsignPronta ? "Configure o contrato em Integrações (ZapSign ou TramitaSign)."
                 : f.id === "crm" && !crmPronto ? "Escolha o painel do CRM em Integrações para mover cards." : null;
               return (
                 <div key={f.id} style={{ alignItems: "flex-start" }}>

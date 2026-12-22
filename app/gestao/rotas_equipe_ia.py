@@ -32,7 +32,7 @@ from app.gestao.rotas_relatorios import _fase, conversa_assinou_sql
 api = APIRouter(prefix="/api")
 
 _BOAS_VINDAS = r"^\s*Olá! 😊 É um prazer"
-_LINK_CONTRATO = r"zapsign|app\.zap|assinatura eletr|link (do|para) (o )?contrato|assinar o contrato|contrato (para|pra) (voc|assin)"
+_LINK_CONTRATO = r"zapsign|tramitacaointeligente|app\.zap|assinatura eletr|link (do|para) (o )?contrato|assinar o contrato|contrato (para|pra) (voc|assin)"
 _PEDE_DOCS = (r"(foto|envi|mand|precis)\w* .{0,60}(\mrg\M|\mcpf\M|\mcnh\M|comprovante de resid|documento pessoal|"
               r"documentos pessoais|identidade)")
 ETAPAS_DE_CONTRATO = ("contratos", "assinatura", "assinado")
@@ -92,7 +92,7 @@ with base as materialized (
                    and m.texto ~* '{_PEDE_DOCS}') as pediu_docs,
          -- link da ZapSign mandado ao lead (pela equipe ou pela IA, aqui ou no fluxo antigo)
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor in ('humano', 'ia')
-                   and m.texto ~* 'zapsign[.]com[.]br') as link_zapsign,
+                   and m.texto ~* '(zapsign|tramitacaointeligente)[.]com[.]br') as link_zapsign,
          exists (select 1 from agentesia_contratos k where k.id_lead = b.id and k.situacao = 'assinado') as assinado,
          {conversa_assinou_sql('b.id')} is not null as conversa_disse,
          (select x.fase from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado

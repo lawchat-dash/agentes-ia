@@ -21,7 +21,7 @@ LIMITE_PDF = 10 * 1024 * 1024            # a ZapSign limita os arquivos a 10 MB
 
 
 class ErroZapSign(Exception):
-    """motivo: chave | pagamento | limite | modelo | modelo_excluido | nao_encontrado | fora_do_ar"""
+    """motivo: chave | pagamento | limite | modelo | modelo_excluido | dados_em_branco | nao_encontrado | fora_do_ar"""
 
     def __init__(self, motivo: str, detalhe: str = "", status: int | None = None) -> None:
         super().__init__(f"{motivo}: {detalhe}" if detalhe else motivo)
@@ -30,7 +30,7 @@ class ErroZapSign(Exception):
     @property
     def do_escritorio(self) -> bool:
         """Problema que só o escritório resolve (conta, plano, chave, modelo): repetir não adianta."""
-        return self.motivo in ("chave", "pagamento", "limite", "modelo", "modelo_excluido")
+        return self.motivo in ("chave", "pagamento", "limite", "modelo", "modelo_excluido", "dados_em_branco")
 
 
 @dataclass(frozen=True)

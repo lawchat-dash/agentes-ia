@@ -251,7 +251,7 @@ async def preparar(
     if not funcoes.get("contrato_zapsign"):
         p_contrato("pulado", "função desligada")
     else:
-        zapsign = integracoes.get("zapsign") or {}
+        zapsign = integracoes.get("tramitasign" if ((integracoes.get("tramitasign") or {}).get("config") or {}).get("ativo") is True else "zapsign") or {}
         modelos = [m for m in (zapsign.get("config") or {}).get("modelos") or [] if m.get("id_modelo")]
         if zapsign.get("situacao") != "ok":
             p_contrato("erro", "cadastre e teste o token da ZapSign em Integrações")

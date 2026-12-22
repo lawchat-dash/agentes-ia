@@ -42,8 +42,8 @@ def _json(valor: Any) -> dict[str, Any]:
 
 
 async def _config_zapsign(pool: Any, id_escritorio: str) -> dict[str, Any]:
-    return _json(await pool.fetchval(
-        "select config from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'zapsign'", id_escritorio))
+    from app.contrato import assinador
+    return await assinador.config(pool, id_escritorio)
 
 
 @api.get("/leads/{id_lead}/contratos")

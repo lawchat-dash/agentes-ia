@@ -1203,9 +1203,8 @@ class RepositorioPostgres:
 
     async def config_zapsign(self, id_escritorio):
         """Config da integração ZapSign (modelos de contrato com os campos obrigatórios); sem o token."""
-        valor = await self._pool.fetchval(
-            "select config from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'zapsign'", id_escritorio)
-        return _json(valor) if valor is not None else {}
+        from app.contrato import assinador
+        return await assinador.config(self._pool, id_escritorio)      # ZapSign ou TramitaSign: a do assinador em uso
 
     async def reservar_acao_feita(self, *, id_escritorio, id_lead, tipo, chave_unica, dados) -> bool:
         """Grava a ação já como 'feita' (quem chama faz o envio direto, fora da fila). False se a chave já existe (já foi

@@ -635,18 +635,26 @@ async def modelos_de_contrato(pool: Any, *, horas: float | None = None, zapsign_
         return 0
     _modelos_conferidos_em[0] = time.monotonic()
     from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ErroZapSign, ZapSign
+    from app.contrato import assinador
     linhas = await pool.fetch(
-        """select i.id_escritorio, i.config, s.decrypted_secret as token
+        """select i.id_escritorio, i.tipo, i.config, s.decrypted_secret as token
            from agentesia_integracoes i join agentesia_escritorios e on e.id = i.id_escritorio
            join vault.decrypted_secrets s on s.id = i.id_segredo_vault
-           where i.tipo = 'zapsign' and e.situacao = 'ativo' and not e.ia_desligada
+           where i.tipo in ('zapsign', 'tramitasign') and e.situacao = 'ativo' and not e.ia_desligada
+             -- só o assinador em uso (app/contrato/assinador.py)
+             and (i.tipo = 'tramitasign') = exists (select 1 from agentesia_integracoes t where t.id_escritorio = e.id
+                                                      and t.tipo = 'tramitasign' and t.config->'ativo' = 'true'::jsonb)
              and exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id and a.situacao = 'ativo'
                          and a.modo = 'producao')""")
     excluidos = 0
     for linha in linhas:
         config = linha["config"]
         config = json.loads(config) if isinstance(config, str) else dict(config or {})
-        zapsign = (zapsign_por_token or ZapSign)(linha["token"], URL_SANDBOX if config.get("ambiente") == "sandbox" else URL_PRODUCAO)
+        if linha["tipo"] == "tramitasign":
+            from app.canal.tramitasign import TramitaSign
+            zapsign = TramitaSign(linha["token"])
+        else:
+            zapsign = (zapsign_por_token or ZapSign)(linha["token"], URL_SANDBOX if config.get("ambiente") == "sandbox" else URL_PRODUCAO)
         sumiram = []
         try:
             for modelo in config.get("modelos") or []:
@@ -668,7 +676,7 @@ async def modelos_de_contrato(pool: Any, *, horas: float | None = None, zapsign_
                    where not exists (select 1 from agentesia_eventos where id_escritorio = $1 and tipo = 'modelo_de_contrato_excluido'
                                      and detalhe->>'id_modelo' = $4 and criado_em > now() - interval '24 hours')""",
                 linha["id_escritorio"],
-                f"O modelo de contrato \"{modelo.get('nome') or modelo['id_modelo']}\" foi excluído na ZapSign: a IA não consegue gerar "
-                "contratos. Escolha o modelo novo em Integrações › ZapSign.",
+                assinador.falar(f"O modelo de contrato \"{modelo.get('nome') or modelo['id_modelo']}\" foi excluído na ZapSign: a IA não "
+                                "consegue gerar contratos. Escolha o modelo novo em Integrações › ZapSign.", linha["tipo"]),
                 json.dumps({"id_modelo": modelo["id_modelo"]}), modelo["id_modelo"])
     return excluidos

@@ -475,7 +475,7 @@ async def conferir(
 
     # 7. ZapSign (opcional)
     p_zapsign = passo("zapsign")
-    zapsign = integracoes.get("zapsign") or {}
+    zapsign = integracoes.get("tramitasign" if ((integracoes.get("tramitasign") or {}).get("config") or {}).get("ativo") is True else "zapsign") or {}
     modelos = [m for m in (zapsign.get("config") or {}).get("modelos") or [] if m.get("id_modelo")]
     if zapsign.get("situacao") == "ok" and modelos:
         p_zapsign("ok", f"token testado e {len(modelos)} modelo(s)")

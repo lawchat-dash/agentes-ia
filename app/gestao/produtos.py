@@ -1060,15 +1060,14 @@ async def _tirar_contrato(conexao: Any, id_escritorio: str, id_ativado: str, id_
 
 async def _mudar_modelos_zapsign(conexao: Any, id_escritorio: str, mudar: Any) -> None:
     """mudar(modelos) devolve a lista nova, ou None quando não há nada a mudar."""
-    linha = await conexao.fetchrow(
-        "select id, config from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'zapsign' for update", id_escritorio)
-    if not linha:
-        return
-    config = json.loads(linha["config"]) if isinstance(linha["config"], str) else dict(linha["config"] or {})
-    novos = mudar(config.get("modelos"))
-    if novos is not None:
-        await conexao.execute("update agentesia_integracoes set config = $2::jsonb where id = $1::uuid",
-                              linha["id"], _j({**config, "modelos": novos}))
+    for linha in await conexao.fetch(
+            """select id, config from agentesia_integracoes where id_escritorio = $1::uuid and tipo in ('zapsign', 'tramitasign')
+               order by tipo for update""", id_escritorio):
+        config = json.loads(linha["config"]) if isinstance(linha["config"], str) else dict(linha["config"] or {})
+        novos = mudar(config.get("modelos"))
+        if novos is not None:
+            await conexao.execute("update agentesia_integracoes set config = $2::jsonb where id = $1::uuid",
+                                  linha["id"], _j({**config, "modelos": novos}))
 
 
 async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados: Ativar, sincronizar: bool) -> dict[str, Any]:
@@ -1094,7 +1093,8 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
     id_agente = produto.get("id_agente")
     canal = await _canal(pool, ctx.escritorio(), dados, id_agente)
     tem_zapsign = bool(await pool.fetchval(
-        "select true from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'zapsign' and situacao = 'ok'", ctx.escritorio()))
+        """select true from agentesia_integracoes where id_escritorio = $1::uuid and situacao = 'ok'
+             and (tipo = 'zapsign' or (tipo = 'tramitasign' and config->'ativo' = 'true'::jsonb)) limit 1""", ctx.escritorio()))
     config = _config_do_agente(dados, catalogo, produto, tem_zapsign)
     nome = (dados.nome or produto["nome"]).strip()[:120]
     # Produto que voltou da lixeira (agente sem número): esta é a reativação, com o número escolhido agora.

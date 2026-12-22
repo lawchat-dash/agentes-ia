@@ -270,6 +270,7 @@ app.include_router(api_produtos)
 from app.gestao.rotas_followup import api as api_followup  # noqa: E402
 from app.gestao.rotas_interacao import api as api_interacao; app.include_router(api_interacao)  # noqa: E402,E702  Início: interação do lead com a IA
 from app.gestao.rotas_equipe_ia import api as api_equipe_ia; app.include_router(api_equipe_ia)  # noqa: E402,E702  Equipe × IA (Relatórios e Placar)
+from app.gestao.rotas_tramitasign import api as api_tramitasign; app.include_router(api_tramitasign)  # noqa: E402,E702  Integrações: TramitaSign e a escolha do assinador
 from app.gestao.rotas_ao_vivo import api as api_ao_vivo; app.include_router(api_ao_vivo)  # noqa: E402,E702  Ao vivo com a IA (conta do escritório, Ouro+)
 from app.gestao.rotas_sem_resposta import api as api_sem_resposta; app.include_router(api_sem_resposta)  # noqa: E402,E702  Placar: quem não respondeu
 from app.gestao.rotas_tempo_real import api as api_tempo_real; app.include_router(api_tempo_real)  # noqa: E402,E702  Superadmin > Tempo real
@@ -496,6 +497,28 @@ async def webhook_zapsign(id_escritorio: str, pedido: Request) -> dict[str, Any]
     if app.state.gestao is not None and await desabilitar_conta.conta_encerrada(app.state.gestao.pool, id_escritorio):
         return {"ok": True, "feito": "ignorado", "motivo": "conta_desabilitada"}
     return {"ok": True, "feito": await receber_webhook(app.state.gestao.pool, id_escritorio, corpo)}
+
+
+@app.post("/webhook/tramitasign/{id_escritorio}")
+async def webhook_tramitasign(id_escritorio: str, pedido: Request) -> dict[str, Any]:
+    """Aviso de assinatura do TramitaSign. Só põe a releitura do envelope na fila: quem decide é a releitura."""
+    from app.canal.webhook import segredo_do_escritorio
+    from app.contrato.servico import receber_webhook_tramitasign
+    esperado, recebido = segredo_do_escritorio(id_escritorio, "tramitasign"), pedido.query_params.get("segredo") or ""
+    if not esperado or not hmac.compare_digest(esperado.encode(), recebido.encode()):
+        raise HTTPException(status_code=401, detail="segredo do webhook ausente ou errado")
+    if app.state.gestao is None:
+        raise HTTPException(status_code=503, detail="banco não configurado")
+    try:
+        corpo = await pedido.json()
+    except ValueError:
+        corpo = None
+    if not isinstance(corpo, dict):
+        raise HTTPException(status_code=400, detail="corpo inválido")
+    from app.gestao import desabilitar_conta
+    if await desabilitar_conta.conta_encerrada(app.state.gestao.pool, id_escritorio):
+        return {"ok": True, "feito": "ignorado", "motivo": "conta_desabilitada"}
+    return {"ok": True, "feito": await receber_webhook_tramitasign(app.state.gestao.pool, id_escritorio, corpo)}
 
 
 @app.post("/webhook/inlead/{id_link}")

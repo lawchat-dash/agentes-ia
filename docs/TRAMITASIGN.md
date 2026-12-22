@@ -1,6 +1,6 @@
 # Contrato pela Tramitação Inteligente (TramitaSign): desenho
 
-Situação: **desenho, nada implementado**. Hoje o motor só fala com a ZapSign (`app/canal/zapsign.py`,
+Situação: **implementado em 22/12/2026** (ver `docs/TRAMITASIGN_COMO_FUNCIONA.md`); abaixo, o desenho original de 26/11.  Hoje o motor só fala com a ZapSign (`app/canal/zapsign.py`,
 `app/contrato/*`, `Executor._gerar_contrato` / `_verificar_assinatura` em `app/acoes.py`). Objetivo: cada escritório
 (e, se preciso, cada agente) escolhe o provedor de assinatura: **ZapSign** ou **Tramitação Inteligente**.
 

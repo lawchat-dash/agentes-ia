@@ -253,7 +253,7 @@ export function TelaInicio() {
     });
     // ZapSign conectada sem o aviso de assinatura: o lead não avança sozinho, não sai resumo e os lembretes não param.
     const zapsign = dadosInicio.integracoes.zapsign;
-    if (podeGerir && zapsign && zapsign.situacao === "ok" && !zapsign.config?.webhook_id) alertas.push({
+    if (podeGerir && zapsign && dadosInicio.integracoes.tramitasign?.config?.ativo !== true && zapsign.situacao === "ok" && !zapsign.config?.webhook_id) alertas.push({
       chave: "zapsign-aviso-assinatura", tom: "atencao", icone: FileSignature,
       titulo: "ZapSign sem o aviso de contrato assinado",
       texto: "Sem esse aviso, o lead não avança sozinho quando assina, o resumo do contrato não sai e os lembretes continuam indo. Conecte uma vez e vale para todos os produtos.",

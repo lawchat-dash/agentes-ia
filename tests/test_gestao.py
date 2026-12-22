@@ -110,6 +110,8 @@ async def ambiente(monkeypatch):
     app.include_router(entrada)
     from app.gestao.produtos import api as api_produtos
     app.include_router(api_produtos)
+    from app.gestao.rotas_tramitasign import api as api_tramitasign
+    app.include_router(api_tramitasign)
     from app.gestao.rotas_filtro import api as api_filtro
     app.include_router(api_filtro)
     from app.gestao.rotas_tutoriais import api as api_tutoriais

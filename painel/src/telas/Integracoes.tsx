@@ -13,6 +13,8 @@ import { SeloSaude, TestarConexao, TipoNumero, useSaudeNumeros, type SaudeCanal 
 import logoLawChat from "../assets/lawchat-icone.svg";
 import fotoLawChat from "../assets/lawchat-perfil.jpg";
 import logoZapSign from "../assets/zapsign-logo.png";
+import logoTramita from "../assets/tramitasign-logo.png";
+import { GuiaTramitaSignPopup, trocarAssinador, type Assinador } from "@/components/agent/TramitaSign";
 import logoAsaas from "../assets/asaas.png";
 import "./integracoes.css";
 
@@ -20,9 +22,9 @@ interface Integracao { situacao: string; final_segredo: string | null; config: R
 interface Empresa { nome?: string | null; razao_social?: string | null; documento?: string | null; tipo_pessoa?: string | null; email?: string | null;
   telefone?: string | null; foto?: string | null; cidade?: string | null; sincronizado_em?: string | null }
 interface Dados { integracoes: Record<string, Integracao>; canais: Canal[]; url_webhook_configurada: boolean; url_webhook_zapsign: string | null; url_botao_ia: string | null;
-  segredo_controle_ia?: string | null; conta_lawchat?: boolean; empresa?: Empresa }
+  segredo_controle_ia?: string | null; conta_lawchat?: boolean; empresa?: Empresa; assinador?: Assinador }
 interface PainelCrm { id: string; titulo: string; tipo: string; etapas: { id: string; titulo: string }[] }
-type Aberto = "lawchat" | "crm" | "zapsign" | "inlead" | null;
+type Aberto = "lawchat" | "crm" | "zapsign" | "tramitasign" | "inlead" | null;
 type Estado = "ok" | "atencao" | "erro" | "pendente" | "bloqueado";
 const ROTULO_ESTADO: Record<Estado, string> = { ok: "Conectada", atencao: "Atenção", erro: "Com erro", pendente: "Não configurada", bloqueado: "Depois da LawChat" };
 
@@ -61,7 +63,16 @@ export function TelaIntegracoes() {
   const inl = inlead.dados;
   const linksLigados = (inl?.links ?? []).filter((l) => l.ativo && l.id_agente);
   const estInlead: Estado = !lawchatOk ? "bloqueado" : !inl?.links.length ? "pendente" : linksLigados.length ? "ok" : "atencao";
-  const estZap: Estado = estadoDe(zap) === "ok" && !modelos.length ? "atencao" : estadoDe(zap);
+  // ZapSign ou TramitaSign (22/12): um só em uso; o outro aparece desligado, com "Usar este".
+  const tra = dados.integracoes.tramitasign;
+  const emTramita = dados.assinador === "tramitasign";
+  const modelosTra = (tra?.config?.modelos ?? []) as typeof modelos;
+  const padraoTra = modelosTra.find((m) => m.padrao) ?? modelosTra[0];
+  const estZapSo: Estado = estadoDe(zap) === "ok" && !modelos.length ? "atencao" : estadoDe(zap);
+  const zapPronta = estadoDe(zap) === "ok" && Boolean(zap?.tem_segredo);
+  const estZap: Estado = emTramita ? "pendente" : estZapSo;
+  const estTra: Estado = emTramita ? estadoDe(tra) : "pendente";
+  const usar = async (qual: Assinador) => { if (await trocarAssinador(qual)) recarregar(); };
 
   return (
     <>
@@ -77,13 +88,19 @@ export function TelaIntegracoes() {
         <Caixa logo={logoLawChat} marca="CRM" nome="CRM da LawChat" desc="O painel onde os leads da IA aparecem e andam pelas colunas." estado={estCrm}
           linhas={[[estCrm === "bloqueado" ? "Conecte a LawChat primeiro" : crm?.config?.titulo_painel ? `Painel: ${crm.config.titulo_painel}` : "Nenhum painel escolhido", Boolean(crm?.config?.titulo_painel)]]}
           aoAbrir={estCrm === "bloqueado" ? undefined : () => setAberto("crm")} />
-        <Caixa logo={logoZapSign} nome="ZapSign" desc="Contrato gerado pela IA, link de assinatura, lembretes e o que acontece depois que o lead assina." estado={estZap}
+        <Caixa logo={logoZapSign} nome="ZapSign" desc="Contrato gerado pela IA, link de assinatura, lembretes e o que acontece depois que o lead assina." estado={estZap} rotuloEstado={emTramita ? "Desligada" : undefined}
           linhas={[
             [modeloPadrao ? `Modelo: ${modeloPadrao.nome}` : "Nenhum modelo de contrato", Boolean(modeloPadrao)],
             [deProdutos ? `${deProdutos} ${deProdutos === 1 ? "modelo de produto" : "modelos de produtos"}` : "", true],
             [zc.lembretes?.ativo === false ? "Lembretes de assinatura desligados" : "Lembretes de assinatura ligados", zc.lembretes?.ativo !== false],
             [zc.mensagens?.pos_assinatura ? "Mensagem depois da assinatura: personalizada" : "Mensagem depois da assinatura: padrão", true],
           ]} aoAbrir={() => setAberto("zapsign")} />
+        <Caixa logo={logoTramita} nome="TramitaSign" desc="O contrato sai da sua conta da Tramitação Inteligente. Use no lugar da ZapSign: um ou outro." estado={estTra} rotuloEstado={!emTramita && zapPronta ? "Desligado" : undefined}
+          linhas={[
+            [emTramita ? `Contrato: ${padraoTra?.nome ?? "nenhum"}` : zapPronta ? "O escritório usa a ZapSign" : "Escolha este ou a ZapSign", emTramita],
+            [emTramita ? "Lembretes e mensagens: na caixa da ZapSign" : "", true],
+            [emTramita && !tra?.config?.webhook_id ? "Aviso de assinatura não ligado: a IA confere a cada 30 min" : "", false],
+          ]} aoAbrir={() => setAberto("tramitasign")} />
         <Caixa logo={logoInlead} nome="Inlead" desc="Leads dos quizzes da Inlead entram na memória da IA e ela começa a conversa no WhatsApp." estado={estInlead}
           linhas={estInlead === "bloqueado" ? [["Conecte a LawChat primeiro", false]] : [
             [inl?.links.length ? `${linksLigados.length} de ${inl.links.length} ${inl.links.length === 1 ? "link ligado" : "links ligados"} a agente` : "Nenhum link gerado", linksLigados.length > 0],
@@ -109,8 +126,11 @@ export function TelaIntegracoes() {
           <IntegracaoInlead aoMudar={inlead.recarregar} />
         </Popup>
       )}
+      <GuiaTramitaSignPopup aberto={aberto === "tramitasign"} aoFechar={() => { setAberto(null); recarregar(); }} aoSalvo={() => { setAberto(null); recarregar(); }} />
       {aberto === "zapsign" && (
         <Popup titulo="ZapSign" logo={logoZapSign} largura={1040} aoFechar={() => setAberto(null)}>
+          {emTramita && <Alerta tipo="warn">O escritório usa o <b>TramitaSign</b>. As mensagens, os lembretes e a mídia desta tela valem para ele também; o token e os modelos daqui ficam guardados.
+            {zapPronta && <> <button className="btn sm" onClick={() => void usar("zapsign")}>Usar a ZapSign</button></>}</Alerta>}
           <IntegracaoZapSign semMoldura integracao={zap} urlWebhook={dados.url_webhook_zapsign} aoMudar={recarregar} />
         </Popup>
       )}

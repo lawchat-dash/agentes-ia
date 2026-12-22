@@ -17,10 +17,14 @@ import asyncpg
 
 from app import cobranca
 from app.canal.helena_conta import ErroHelenaApi, HelenaConta
+from app.canal.tramitasign import LinkPendente, TramitaSign
 from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ErroZapSign, ZapSign
+from app.contrato import assinador
 
 log = logging.getLogger("agentesia.acoes")
 ESPERAS_MIN = [1, 5, 30, 120]
+ESPERA_LINK_S = 10                      # TramitaSign prepara o link em segundo plano (~30 s): a fila volta e consulta
+VEZES_LINK = 30                         # 5 min; depois disso segue a espera comum de quem está fora do ar
 # Z-API fora do ar para a conta inteira (número bloqueado ou desconectado): tentar 5 vezes em 2h30 e desistir perdia o aviso.
 ZAPI_FORA = re.compile(r"z-api.*(?:you are blocked|not connected|disconnected|must be connected)", re.I | re.S)
 ZAPI_FORA_HORAS = 48                    # o aviso espera a volta do número até isto; depois desiste
@@ -65,7 +69,7 @@ def _nome_da_etapa(produto: str | None, config: Any, codigo: str | None) -> str 
 
 class Executor:
     def __init__(self, pool: asyncpg.Pool, url_helena: str, helena_por_token=HelenaConta, zapsign_por_token=ZapSign,
-                 modelo: Any = None, http: Any = None) -> None:
+                 modelo: Any = None, http: Any = None, tramitasign_por_token: Any = None) -> None:
         self._modelo = modelo                         # IA para o resumo do contrato (None = sem resumo)
         self._pool = pool
         self._url = url_helena
@@ -77,6 +81,7 @@ class Executor:
             zapsign_por_token = lambda token, url: ZapSign(token, url, http=http)       # noqa: E731
         self._helena_por_token = helena_por_token
         self._zapsign_por_token = zapsign_por_token
+        self._tramitasign_por_token = tramitasign_por_token or (lambda token, usuario: TramitaSign(token, http=http, id_usuario=usuario))
         self._parar = asyncio.Event()
 
     # ------------------------------------------------------------------ laço
@@ -187,8 +192,14 @@ class Executor:
         except ErroDeCadastro as erro:
             await self._falhou(acao, str(erro), definitiva=True, responsavel="cadastro")
             return
+        except EsperarDeNovo as espera:
+            await self._pool.execute(
+                """update agentesia_acoes set situacao = 'pendente', travada_ate = null, tentativas = greatest(0, tentativas - 1),
+                          dados = dados || $2::jsonb, proxima_em = now() + make_interval(secs => $3) where id = $1""",
+                acao["id"], json.dumps(espera.dados, ensure_ascii=False), float(espera.segundos))
+            return
         except ErroZapSign as erro:
-            await self._falhou(acao, f"ZapSign: {erro}", definitiva=erro.do_escritorio,
+            await self._falhou(acao, f"{assinador.nome(contexto.get('assinador'))}: {erro}", definitiva=erro.do_escritorio,
                                responsavel="cliente" if erro.do_escritorio else "provedor")
             return
         except ErroHelenaApi as erro:
@@ -312,25 +323,36 @@ class Executor:
             contexto["lead"] = dict(lead)
         return contexto
 
-    async def _zapsign(self, id_escritorio: str) -> tuple[ZapSign | None, dict[str, Any]]:
-        linha = await self._pool.fetchrow(
-            """select i.config, s.decrypted_secret as token from agentesia_integracoes i
+    async def _zapsign(self, id_escritorio: str, provedor: str | None = None) -> tuple[Any, dict[str, Any]]:
+        """O assinador (ZapSign ou TramitaSign) e a config do contrato. Sem `provedor`: o que o escritório usa hoje. Contrato
+        já gerado é lido e cancelado no provedor DELE, mesmo que o escritório tenha trocado de assinador depois."""
+        linhas = {r["tipo"]: r for r in await self._pool.fetch(
+            """select i.tipo, i.config, s.decrypted_secret as token from agentesia_integracoes i
                left join vault.decrypted_secrets s on s.id = i.id_segredo_vault
-               where i.id_escritorio = $1::uuid and i.tipo = 'zapsign'""", id_escritorio)
-        if not linha:
-            return None, {}
-        config = linha["config"] if isinstance(linha["config"], dict) else json.loads(linha["config"] or "{}")
-        if not linha["token"]:
+               where i.id_escritorio = $1::uuid and i.tipo in ('zapsign', 'tramitasign')""", id_escritorio)}
+        configs = {t: r["config"] for t, r in linhas.items()}
+        provedor = provedor or assinador.do_escritorio(configs)
+        config = assinador.unir(configs, provedor)
+        linha = linhas.get(provedor)
+        if not linha or not linha["token"]:
             return None, config
         # Isolamento: token que também está noutro escritório (colado errado antes da trava do cadastro) não gera,
         # não cancela e não relê nada — o contrato de um escritório nunca sai na conta da ZapSign de outro.
         if await self._pool.fetchval(
                 """select true from agentesia_integracoes i join vault.decrypted_secrets s on s.id = i.id_segredo_vault
-                   where i.tipo = 'zapsign' and i.id_escritorio <> $1::uuid and s.decrypted_secret = $2 limit 1""",
-                id_escritorio, linha["token"]):
-            raise ErroDeCadastro("o token da ZapSign deste escritório também está noutro escritório; corrija em Integrações")
+                   where i.tipo = $3 and i.id_escritorio <> $1::uuid and s.decrypted_secret = $2 limit 1""",
+                id_escritorio, linha["token"], provedor):
+            raise ErroDeCadastro(f"a chave da {assinador.nome(provedor)} deste escritório também está noutro escritório; corrija em Integrações")
+        if provedor == "tramitasign":
+            return self._tramitasign_por_token(linha["token"], config.get("id_usuario")), config
         url = URL_SANDBOX if config.get("ambiente") == "sandbox" else URL_PRODUCAO
         return self._zapsign_por_token(linha["token"], url), config
+
+    async def _assinador(self, contexto: dict[str, Any], provedor: str | None = None) -> tuple[Any, dict[str, Any]]:
+        """_zapsign, guardando no contexto o nome que as notas e os eventos desta ação vão dizer."""
+        cliente, config = await self._zapsign(contexto["id_escritorio"], *([provedor] if provedor else []))
+        contexto["assinador"] = config.get("provedor") or "zapsign"
+        return cliente, config
 
     async def _lead_completo(self, id_lead: str, id_escritorio: str | None = None) -> dict[str, Any]:
         """Lead com contato, canal e agente. Com id_escritorio, só se o lead for dele (senão a ação falha sem enviar).
@@ -430,7 +452,7 @@ class Executor:
 
     async def _nota_unica(self, contexto: dict[str, Any], lead: dict[str, Any], chave: str, texto: str) -> None:
         if lead.get("id_sessao_helena"):
-            await self._enfileirar(contexto, "nota", chave, {"texto": texto})
+            await self._enfileirar(contexto, "nota", chave, {"texto": assinador.falar(texto, contexto.get("assinador"))})
 
     async def _id_contato(self, contexto: dict[str, Any]) -> str:
         id_contato = await self._id_contato_sem_nome(contexto)
@@ -762,7 +784,7 @@ class Executor:
             caso = await self._nome_do_caso(info["produto"], config_agente)
             valores["resumo"] = resumo_no_aviso or ""
             valores["caso"] = caso
-            _, config_zapsign = await self._zapsign(contexto["id_escritorio"])
+            _, config_zapsign = await self._assinador(contexto)
             if not str(modelo_aviso or "").strip() or str(modelo_aviso).strip() == notificacoes.MODELO_PADRAO.strip():
                 modelo_aviso = cresumo.MODELO_AVISO_ASSINADO
             if "resumo" in notificacoes._MARCADOR.findall(modelo_aviso or "") \
@@ -1030,7 +1052,8 @@ class Executor:
         await self._pool.execute(
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao)
                values ($1::uuid, $2::uuid, $3, $4, $5, $6)""",
-            contexto["id_escritorio"], (contexto.get("lead") or {}).get("id"), tipo, gravidade, responsavel, descricao)
+            contexto["id_escritorio"], (contexto.get("lead") or {}).get("id"), tipo, gravidade, responsavel,
+            assinador.falar(descricao, contexto.get("assinador")))
 
 
     # ------------------------------------------------------------------ entrega das respostas da IA
@@ -1235,10 +1258,11 @@ class Executor:
         from app.notificacoes import fuso
 
         lead = await self._lead_completo(contexto["lead"]["id"])
-        zapsign, config = await self._zapsign(contexto["id_escritorio"])
+        zapsign, config = await self._assinador(contexto)
         chave_base = f"{lead['id']}:contrato:{dados.get('hash', '')[:16]}"
         if dados.get("_id_acao") is not None and await servico.geracao_obsoleta(self._pool, dados["_id_acao"]):
             # Voltou tarde (esperava nova tentativa) e o lead já corrigiu um dado: o pedido mais novo vale.
+            await self._largar_envelope(contexto, dados)
             await self._etapa_da_geracao_que_caiu(contexto, lead, dados)
             return {"situacao": "obsoleta", "motivo": "há um pedido de contrato mais novo para este lead"}
         modelo = self._modelo_do_contrato(config, str(lead.get("id_agente") or ""))
@@ -1281,23 +1305,55 @@ class Executor:
             await self._contrato_falhou(contexto, lead, chave_base, problema)
             return {"situacao": f"zapsign_{problema}"}
         agora = datetime.now(fuso(config.get("fuso") or "America/Sao_Paulo"))
-        variaveis = cdados.montar_variaveis(valido, modelo.get("mapeamento") or cdados.MAPEAMENTO_PADRAO, agora)
+        tramita = config.get("provedor") == "tramitasign"
+        extras: dict[str, Any] = {}
+        if tramita:
+            # Só os campos livres do modelo; o resto sai do cadastro do cliente. A data é a do pedido: na nova tentativa o
+            # corpo tem de ser o mesmo, senão a chave de repetição não reconhece e sairiam documentos em dobro.
+            pedido_em = await self._pool.fetchval("select criado_em from agentesia_acoes where id = $1", dados["_id_acao"]) or agora
+            variaveis = cdados.montar_variaveis(valido, modelo["mapeamento"], pedido_em.astimezone(agora.tzinfo)) if modelo.get("mapeamento") else []
+            extras = {"dados": valido, "acao": str(dados["_id_acao"]), "envelope": dados.get("envelope"),
+                      "obrigatorios": modelo.get("obrigatorios") or cdados.OBRIGATORIOS_PADRAO}
+        else:
+            variaveis = cdados.montar_variaveis(valido, modelo.get("mapeamento") or cdados.MAPEAMENTO_PADRAO, agora)
         try:
             documento = await zapsign.criar_de_modelo(
                 id_modelo=modelo["id_modelo"], id_externo=reserva.id_contrato or "", nome=valido["nome"],
-                telefone=valido.get("telefone"), email=valido.get("email"), variaveis=variaveis)
+                telefone=valido.get("telefone"), email=valido.get("email"), variaveis=variaveis, **extras)
+        except LinkPendente as pendente:
+            esperas = int(dados.get("esperas_link") or 0) + 1
+            if esperas > VEZES_LINK:
+                await servico.marcar_falha(self._pool, id_contrato=reserva.id_contrato or "", causa="fora_do_ar", erro=str(pendente))
+                await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:imprevisto", cdados.texto(config, "imprevisto"))
+                raise
+            raise EsperarDeNovo(ESPERA_LINK_S, {"envelope": pendente.envelope, "esperas_link": esperas}) from pendente
         except ErroZapSign as erro:
             await servico.marcar_falha(self._pool, id_contrato=reserva.id_contrato or "", causa=erro.motivo, erro=str(erro))
             if erro.do_escritorio:
-                await self._contrato_falhou(contexto, lead, chave_base, erro.motivo)
+                await self._contrato_falhou(contexto, lead, chave_base, erro.motivo, detalhe=erro.detalhe if tramita else None)
                 return {"situacao": f"zapsign_{erro.motivo}"}
             await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:imprevisto", cdados.texto(config, "imprevisto"))
             raise                                         # fora do ar: o executor tenta de novo (1, 5, 30, 120 min)
         await servico.gravar_gerado(self._pool, id_contrato=reserva.id_contrato or "", documento=documento,
-                                    id_modelo=modelo["id_modelo"])
+                                    id_modelo=modelo["id_modelo"], provedor="tramitasign" if tramita else "zapsign")
         link = await self._pool.fetchval("select link from agentesia_contratos where id = $1::uuid", reserva.id_contrato) \
             or documento.link
         return await self._depois_de_gerar(contexto, lead, config, reserva, link, dados)
+
+    async def _largar_envelope(self, contexto: dict[str, Any], dados: dict[str, Any]) -> None:
+        """Pedido velho que já tinha enviado o envelope e esperava o link: cancela lá (o lead nunca recebeu este link) e solta
+        a reserva para o pedido novo. Se não der para cancelar, só registra."""
+        if not dados.get("envelope"):
+            return
+        await self._pool.execute(
+            """update agentesia_contratos set situacao = 'erro', causa_erro = 'pedido_mais_novo', reservado_ate = null
+               where id_acao = $1::uuid and situacao = 'reservado'""", str(dados["_id_acao"]))
+        try:
+            cliente, _ = await self._assinador(contexto, "tramitasign")
+            if cliente is not None:
+                await cliente.cancelar(str(dados["envelope"]), "Substituído por um pedido mais novo")
+        except ErroZapSign as erro:
+            log.warning("envelope %s ficou sem cancelar no TramitaSign: %s", dados["envelope"], erro)
 
     async def _depois_de_gerar(self, contexto: dict[str, Any], lead: dict[str, Any], config: dict[str, Any], reserva: Any,
                                link: str | None, dados: dict[str, Any], retomando: bool = False) -> dict[str, Any]:
@@ -1384,10 +1440,12 @@ class Executor:
         if config.get("atualizar_contato_sem_nova_versao") is False:
             return None
         vigente = await self._pool.fetchrow(
-            """select id, versao, dados, dados_hash, link, id_assinante_externo from agentesia_contratos
+            """select id, versao, dados, dados_hash, link, id_assinante_externo, provedor from agentesia_contratos
                where id_lead = $1 and situacao = 'gerado'""", lead["id"])
         if not vigente or not vigente["id_assinante_externo"] or vigente["dados_hash"] == hash_dados:
             return None
+        if vigente["provedor"] != (config.get("provedor") or "zapsign"):
+            return None                     # o escritório trocou de assinador: contrato novo, no assinador de agora
         antigos = vigente["dados"] if isinstance(vigente["dados"], dict) else json.loads(vigente["dados"] or "{}")
         contato = ("telefone", "email")
         if {k: v for k, v in antigos.items() if k not in contato} != {k: v for k, v in valido.items() if k not in contato}:
@@ -1439,17 +1497,20 @@ class Executor:
         return next((m for m in modelos if id_agente and m.get("id_agente") == id_agente), None) or \
             next((m for m in modelos if m.get("padrao")), None) or (modelos[0] if len(modelos) == 1 else None)
 
-    async def _contrato_falhou(self, contexto: dict[str, Any], lead: dict[str, Any], chave: str, causa: str) -> None:
+    async def _contrato_falhou(self, contexto: dict[str, Any], lead: dict[str, Any], chave: str, causa: str,
+                               detalhe: str | None = None) -> None:
         from app.contrato import dados as cdados
 
-        _, config = await self._zapsign(contexto["id_escritorio"])
+        _, config = await self._assinador(contexto)
+        motivo = assinador.falar(cdados.NOTAS_CAUSA.get(causa, causa), config)
+        if detalhe:                                      # o TramitaSign diz o que faltou (permissão, campo, plano)
+            motivo = f"{motivo.rstrip('.')} ({detalhe.strip()[:300]})."
         await self._mensagem_ao_lead(contexto, lead, f"{chave}:equipe", cdados.texto(config, "equipe_envia"))
         await self._nota_unica(contexto, lead, f"{chave}:nota_falha",
-                               f"⚠️ A IA tentou gerar o contrato deste lead e NÃO conseguiu: {cdados.NOTAS_CAUSA.get(causa, causa)} "
+                               f"⚠️ A IA tentou gerar o contrato deste lead e NÃO conseguiu: {motivo} "
                                "Enquanto isso, o contrato deste lead precisa ser gerado manualmente.")
         await self._registrar_evento(contexto, f"contrato_{causa}", "erro", "cadastro" if causa == "sem_integracao" else "cliente",
-                                     f"Contrato não gerado: {cdados.NOTAS_CAUSA.get(causa, causa)}")
-        motivo = cdados.NOTAS_CAUSA.get(causa, causa)
+                                     f"Contrato não gerado: {motivo}")
         await self._disparar(contexto, lead, ["contrato_falhou"], f"contrato-falhou-{chave[-16:]}",
                              no_aviso={"motivo": motivo[:1].upper() + motivo[1:]})
 
@@ -1473,7 +1534,7 @@ class Executor:
         from app.notificacoes import fuso
 
         quando = datetime.now(fuso(config.get("fuso") or "America/Sao_Paulo")).strftime("%d/%m %H:%M")
-        return {"leitura": leitura.como_dict(), "linha_ia": assinatura.linha_para_ia(leitura, quando)}
+        return {"leitura": leitura.como_dict(), "linha_ia": assinador.falar(assinatura.linha_para_ia(leitura, quando), config)}
 
     async def _contrato_encerrado(self, contexto: dict[str, Any], lead: dict[str, Any], contrato: dict[str, Any],
                                   leitura: Any, config: dict[str, Any], *, chave_lead: str | None) -> dict[str, Any]:
@@ -1525,9 +1586,9 @@ class Executor:
             contexto["lead"] = {"id": str(contrato["id_lead"])}
         lead = await self._lead_completo(str(contrato["id_lead"]), contexto["id_escritorio"])
         verificacao = dados.get("origem") == "verificacao"
-        zapsign, config = await self._zapsign(contexto["id_escritorio"])
+        zapsign, config = await self._assinador(contexto, contrato["provedor"])
         if zapsign is None:
-            raise ErroDeCadastro("escritório sem chave da ZapSign")
+            raise ErroDeCadastro(f"escritório sem chave da {assinador.nome(contrato['provedor'])}")
         documento, quem, leitura = await self._ler_documento(zapsign, contrato, lead)
         situacao = leitura.situacao
         para_ia = self._leitura_para_ia(leitura, config)
@@ -1548,7 +1609,8 @@ class Executor:
                 situacao_antes = dados.get("situacao_antes") or "assinado"
             primeira = await servico.marcar_assinado(
                 self._pool, id_contrato=str(contrato["id"]), lead_assinou_em=quem.assinou_em if quem else None,
-                concluido=documento.status == "signed", arquivo=documento.arquivo_assinado,
+                concluido=documento.status == "signed",
+                arquivo=documento.arquivo_assinado if str(documento.arquivo_assinado or "").startswith("http") else None,
                 signatarios=[{"nome": a.nome, "status": a.status, "assinou_em": a.assinou_em, "lead": a is quem}
                              for a in documento.assinantes]) or retomando
             if not primeira:
@@ -1636,9 +1698,9 @@ class Executor:
                                              dados["id_contrato"], contexto["id_escritorio"])
         if not contrato or contrato["situacao"] != "substituido":
             return {"cancelado": False, "motivo": f"contrato {contrato['situacao'] if contrato else 'inexistente'}"}
-        zapsign, _ = await self._zapsign(contexto["id_escritorio"])
+        zapsign, _ = await self._assinador(contexto, contrato["provedor"])
         if zapsign is None:
-            raise ErroDeCadastro("escritório sem chave da ZapSign")
+            raise ErroDeCadastro(f"escritório sem chave da {assinador.nome(contrato['provedor'])}")
         lead = await self._lead_completo(str(contrato["id_lead"]), contexto["id_escritorio"])
         _, _, leitura = await self._ler_documento(zapsign, dict(contrato), lead)
         if leitura.situacao == "assinado":
@@ -1672,9 +1734,9 @@ class Executor:
             return {"pdf": "sem_contrato_assinado"}
         if _pdf_guardado(contrato["arquivo_assinado"]):
             return {"pdf": "ja_guardado"}
-        zapsign, _ = await self._zapsign(contexto["id_escritorio"])
+        zapsign, _ = await self._assinador(contexto, contrato["provedor"])
         if zapsign is None:
-            raise ErroDeCadastro("escritório sem chave da ZapSign")
+            raise ErroDeCadastro(f"escritório sem chave da {assinador.nome(contrato['provedor'])}")
         documento = await zapsign.documento(contrato["id_documento_externo"])
         tentativa = int(dados.get("tentativa") or 1)
         if documento.status != "signed" or not documento.arquivo_assinado:
@@ -1760,7 +1822,7 @@ class Executor:
         from app.contrato import dados as cdados
 
         lead = await self._lead_completo(contexto["lead"]["id"])
-        _, config = await self._zapsign(contexto["id_escritorio"])
+        _, config = await self._assinador(contexto)
         await ia_controle.mudar_ia(self._pool, contexto["id_escritorio"], ligar=False,
                                  origem="porque o lead disse que assinou e não há contrato da IA para conferir",
                                  id_lead=str(lead["id"]))
@@ -1878,7 +1940,7 @@ class Executor:
             return {"resumo": "sem_modelo_configurado"}
         if await cobranca.bloqueado(self._pool, contexto["id_escritorio"]):
             return {"resumo": cobranca.MOTIVO}
-        _, config = await self._zapsign(contexto["id_escritorio"])
+        _, config = await self._assinador(contexto)
         ajustes = cresumo.configuracao(lead.get("config_agente"), config, caso)
         if not ajustes["ativo"]:
             return {"resumo": "desligado"}
@@ -2211,7 +2273,7 @@ class Executor:
         from app.contrato import dados as cdados
 
         lead = await self._lead_completo(contexto["lead"]["id"])
-        _, config = await self._zapsign(contexto["id_escritorio"])
+        _, config = await self._assinador(contexto)
         contrato = await self._pool.fetchrow(
             "select * from agentesia_contratos where id_lead = $1 and situacao = 'gerado' order by versao desc limit 1", lead["id"])
         if not contrato or not contrato["link"]:
@@ -2220,7 +2282,7 @@ class Executor:
                 await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, "cancelado"))
                 return {"reenviado": False, "motivo": "contrato_encerrado"}
             return {"reenviado": False, "motivo": "sem_contrato_gerado"}
-        zapsign, _ = await self._zapsign(contexto["id_escritorio"])
+        zapsign, _ = await self._assinador(contexto, contrato["provedor"])
         para_ia: dict[str, Any] = {}
         if zapsign is not None and contrato["id_documento_externo"]:
             try:
@@ -2255,7 +2317,7 @@ class Executor:
             # 14/12 (Alves, 4e003cd7): o lead pediu um tempo e o lembrete da ZapSign saiu mesmo assim. A pausa que segura
             # o follow-up da IA segura este também (os lembretes seguintes, se a pausa acabar, saem normalmente).
             return {"lembrete": "pausa_do_lead", "pausa_ate": pausa_ate.isoformat()}
-        zapsign, config = await self._zapsign(contexto["id_escritorio"])
+        zapsign, config = await self._assinador(contexto, contrato["provedor"])
         if zapsign is None:
             return {"lembrete": "sem_zapsign"}
         _, _, leitura = await self._ler_documento(zapsign, dict(contrato), lead)
@@ -2296,6 +2358,14 @@ def _pdf_guardado(url: str | None) -> bool:
 ENVIAM_MENSAGEM = {"enviar_mensagem", "reenviar_link", "lembrar_assinatura", "notificar", "alertar_lawchat", "alertar_dono"}
 AVISOS_DA_EQUIPE = {"notificar", "alertar_lawchat", "alertar_dono"}
 VEZES_DO_AVISO_INCERTO = 3             # aviso à equipe sem confirmação de entrega: quantas vezes tenta
+
+
+class EsperarDeNovo(Exception):
+    """Ainda não terminou lá fora (o TramitaSign prepara o link): volta para a fila em segundos, sem gastar tentativa."""
+
+    def __init__(self, segundos: float, dados: dict[str, Any]) -> None:
+        super().__init__("esperando")
+        self.segundos, self.dados = segundos, dados
 
 
 class ErroDeCadastro(Exception):

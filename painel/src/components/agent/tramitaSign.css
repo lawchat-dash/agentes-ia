@@ -1,0 +1,26 @@
+/* Passo a passo do TramitaSign (o resto do visual vem de ativacaoGuiada.css). */
+.ag-guia .ts-cartao { margin: 4px 0; }
+.ag-guia .ts-passos { list-style: none; counter-reset: ts; display: grid; gap: 16px; margin: 0 0 16px; padding: 0; }
+.ag-guia .ts-passos > li { counter-increment: ts; position: relative; padding-left: 36px; font-size: 14px; line-height: 1.55; }
+.ag-guia .ts-passos > li::before { content: counter(ts); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--mint); color: var(--brand-800); font-weight: 700; font-size: 12.5px; }
+.ag-guia .ts-passos small { color: var(--ink-3); font-size: 12.5px; }
+.ag-guia .ts-passos > li > div { margin: 8px 0 4px; }
+.ag-guia .ts-vars { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.ag-guia .ts-perm { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px; }
+.ag-guia .ts-perm li { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.ag-guia .ts-perm svg { color: var(--brand-700); }
+.ag-guia .ts-perm span { margin-left: auto; color: var(--ink-3); }
+.ag-guia .ts-ordem { width: 22px; height: 22px; flex: none; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.ag-guia .mod8.on .ts-ordem { background: var(--brand-700); border-color: var(--brand-700); color: #fff; }
+.ag-guia .ts-campo { height: 40px; width: 100%; min-width: 0; border-radius: 10px; border: 1px solid var(--line); padding: 0 10px; font: inherit; font-size: 13.5px; background: #fff; color: var(--ink); }
+.ag-guia .ts-livre { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; align-items: center; font-size: 13.5px; }
+.ag-guia .ts-acoes { display: flex; gap: 14px; flex-wrap: wrap; }
+.ag-guia .ts-depois { margin-top: 18px; }
+.ag-guia .ts-cartao .demo-ani { max-width: 640px; margin: 0 auto; }
+.ag-guia .ts-acoes .tok-remover.ts-neutro { color: var(--brand-800); }
+/* Laranja da Tramitação também no foco dos campos e na trilha da animação (as da ZapSign seguem verdes). */
+.ag-guia.ts-popup :is(input, select, button, a):focus-visible { outline: none; border-color: var(--brand-700); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 28%, transparent); }
+.ts-popup .demo-ani-tela, .ts-popup .demo-ani-tela video { background: #1B0D05; }
+.ts-popup .demo-ani-trilha li.feito .n { border-color: #EFC9A3; color: var(--brand-700); }
+.ts-popup .demo-ani-trilha li.on .n { background: var(--brand-700); border-color: var(--brand-700); color: #fff; box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand-700) 16%, transparent); }
+.ts-popup .demo-ani-trilha li.on .t b { color: var(--brand-700); }

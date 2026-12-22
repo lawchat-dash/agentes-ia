@@ -46,7 +46,9 @@ async def reservar(pool: asyncpg.Pool, *, id_escritorio: str, id_lead: str, dado
         if vigente and vigente["dados_hash"] == hash_dados:
             return Reserva("mesmo", str(vigente["id"]), vigente["versao"], vigente["link"], feitos)
         reservado = next((x for x in linhas if x["situacao"] == "reservado"), None)
-        if reservado and reservado["reservado_ate"] and reservado["reservado_ate"] > await conexao.fetchval("select now()"):
+        # A mesma ação de volta (o TramitaSign ainda preparava o link) segue com a reserva dela.
+        minha = bool(reservado and id_acao and str(reservado["id_acao"] or "") == str(id_acao))
+        if reservado and not minha and reservado["reservado_ate"] and reservado["reservado_ate"] > await conexao.fetchval("select now()"):
             return Reserva("gerando", str(reservado["id"]), reservado["versao"], (vigente or {}).get("link"), feitos)
         if feitos >= limite:
             return Reserva("limite", link_atual=(vigente or {}).get("link"), documentos_feitos=feitos)
@@ -67,7 +69,8 @@ async def reservar(pool: asyncpg.Pool, *, id_escritorio: str, id_lead: str, dado
         return Reserva("reservado", str(novo), versao, (vigente or {}).get("link"), feitos)
 
 
-async def gravar_gerado(pool: asyncpg.Pool, *, id_contrato: str, documento: DocumentoZapSign, id_modelo: str) -> int:
+async def gravar_gerado(pool: asyncpg.Pool, *, id_contrato: str, documento: DocumentoZapSign, id_modelo: str,
+                        provedor: str = "zapsign") -> int:
     """Grava o documento e substitui a versão anterior, na mesma transação. Devolve quantas foram substituídas."""
     async with pool.acquire() as conexao, conexao.transaction():
         linha = await conexao.fetchrow("select id_lead, dados from agentesia_contratos where id = $1::uuid", id_contrato)
@@ -82,9 +85,9 @@ async def gravar_gerado(pool: asyncpg.Pool, *, id_contrato: str, documento: Docu
                                             id_externo=id_contrato)
         await conexao.execute(
             """update agentesia_contratos set situacao = 'gerado', id_documento_externo = $2, link = $3,
-                      id_assinante_externo = $4, id_modelo = $5, gerado_em = now(), reservado_ate = null, erro = null
+                      id_assinante_externo = $4, id_modelo = $5, gerado_em = now(), reservado_ate = null, erro = null, provedor = $6
                where id = $1::uuid""", id_contrato, documento.token, (lead.link if lead else None) or documento.link,
-            lead.token if lead else None, id_modelo)
+            lead.token if lead else None, id_modelo, provedor)
     return int(substituidas.split()[-1])
 
 
@@ -160,7 +163,7 @@ async def agendar_consultas(pool: asyncpg.Pool, agora: datetime | None = None) -
     agora = agora or await pool.fetchval("select now()")
     linhas = await pool.fetch(
         """select id, id_escritorio, id_lead, id_documento_externo, gerado_em from agentesia_contratos
-           where id_escritorio in (select e.id from agentesia_escritorios e where e.situacao = 'ativo') and provedor = 'zapsign' and situacao = 'gerado' and id_documento_externo is not null
+           where id_escritorio in (select e.id from agentesia_escritorios e where e.situacao = 'ativo') and situacao = 'gerado' and id_documento_externo is not null
              and gerado_em between $1::timestamptz - interval '30 days' and $1::timestamptz - interval '30 minutes'""", agora)
     novas = 0
     for k in linhas:
@@ -205,8 +208,7 @@ async def contrato_para_verificar(pool: asyncpg.Pool, *, id_escritorio: str, id_
     """Contrato a reler, sempre DENTRO do escritório da ação (o token da ZapSign não é único entre escritórios)."""
     if token_documento:
         linha = await pool.fetchrow(
-            """select * from agentesia_contratos where id_escritorio = $1::uuid and provedor = 'zapsign'
-                 and id_documento_externo = $2""", id_escritorio, token_documento)
+            """select * from agentesia_contratos where id_escritorio = $1::uuid and id_documento_externo = $2""", id_escritorio, token_documento)
     else:
         linha = await pool.fetchrow(
             """select * from agentesia_contratos where id_escritorio = $1::uuid and id_lead = $2::uuid
@@ -420,3 +422,24 @@ async def receber_webhook(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[st
                     **({"achado_por": achado_por} if achado_por and achado_por != "external_id" else {})}))
     await pool.execute("update agentesia_eventos_recebidos set situacao = 'processado', processado_em = now() where id = $1", linha["id"])
     return "processado"
+
+
+async def receber_webhook_tramitasign(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any]) -> str:
+    """Aviso do TramitaSign ({event_type, payload: {envelope, signer}}). Envelope que não é nosso é ignorado."""
+    dados = corpo.get("payload") if isinstance(corpo.get("payload"), dict) else {}
+    envelope = dados.get("envelope") if isinstance(dados.get("envelope"), dict) else {}
+    assinante = dados.get("signer") if isinstance(dados.get("signer"), dict) else {}
+    ident, evento = str(envelope.get("id") or ""), str(corpo.get("event_type") or "")
+    if not ident or evento not in ("envelope.signed", "envelope.completed", "envelope.canceled", "envelope.failed"):
+        return "ignorado:evento"
+    id_lead = await pool.fetchval(
+        """select id_lead from agentesia_contratos
+           where id_escritorio = $1::uuid and provedor = 'tramitasign' and id_documento_externo = $2""", id_escritorio, ident)
+    if id_lead is None:
+        return "ignorado:documento_desconhecido"
+    novo = await pool.execute(
+        """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
+           values ($1::uuid, $2, 'verificar_assinatura', $3, $4::jsonb) on conflict (chave_unica) do nothing""",
+        id_escritorio, id_lead, f"tramitasign:{ident}:{evento}:{assinante.get('id') or ''}",
+        json.dumps({"token_documento": ident, "origem": "tramitasign", "evento": evento}))
+    return "na_fila" if novo.endswith("1") else "repetido"
