@@ -919,6 +919,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     preencherCamposDaVoz.current();
   }, [bootstrapping, pipelineAgents.length, vozesProntas, escolhidaLocal, roteiro, step, editorVersion, trocandoAudios]);
 
+  // Antes dos retornos de carregamento: hook depois deles derrubava a tela (React 310) quando o produto vinha sem cache.
+  const contratoServidor = useProdutoContrato(groupId ?? undefined);
+
   if (isLoading) return <div className="grid place-items-center py-20"><Loader2 className="size-8 text-primary animate-spin" /></div>;
   if (!template) {
     return (
@@ -1374,7 +1377,6 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const zapCfg: any = (integrations as any)?.zapsign;
   // 17/12 (dono, Sousa & Costa): o contrato configurado em Integrações › ZapSign (modelo do produto ou o padrão do
   // escritório) vale aqui também; antes a tela só olhava o que ficou salvo no produto e mostrava "Não conectado".
-  const contratoServidor = useProdutoContrato(groupId ?? undefined);
   const modeloServidor = contratoServidor.row ?? contratoServidor.padrao;
   const zapStatus: "ok" | "pending" | "none" = zapCfg?.enabled ? (zapCfg.template_id ? "ok" : "pending") : modeloServidor ? "ok" : "none";
   const zapModelo = (zapCfg?.templates ?? []).find((m: any) => m.id === zapCfg?.template_id)?.name ?? modeloServidor?.modelo_nome;
