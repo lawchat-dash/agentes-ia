@@ -793,6 +793,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     if getattr(produto, "contrato", False):
         # Qualquer produto com contrato (pedido do dono, 07/12): não dependem do produto, só da pergunta e da resposta.
         _telefone_sem_pedido(entrada, saida)
+        _numero_da_casa_que_e_cpf(entrada, saida)
         _numero_da_casa_pela_resposta(entrada, saida)
         _complemento_pela_resposta(entrada, saida)
         # 14/12: dados do contrato que saíram errados com o lead escrevendo certo (ver cada função).
@@ -813,10 +814,13 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _numero_junto_da_rua(entrada, saida)
         if getattr(produto, "contrato", False):
             _sem_cep_pela_resposta(entrada, saida)
+        _pessoas_na_casa_pela_fala(entrada, produto, saida)
         _renda_listada_pela_fala(entrada, produto, saida)
         _conta_propria_do_pedido(entrada, saida)
         _data_confirmada_pela_pergunta(entrada, saida)
         _ano_dito_por_extenso(entrada, saida)
+        if _familia(produto) == "auxilio_acidente":
+            _ja_recebe_aa_pela_fala(entrada, saida)
         _ja_recebe_era_auxilio_doenca(entrada, saida)
         _data_na_virada_do_ano(entrada, saida)
         _vinculo_sem_confirmacao(entrada, saida)
@@ -834,6 +838,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             _aposentadoria_pedida_pela_fala(entrada, saida)
             _advogado_pela_fala(entrada, saida)
             _invalidez_pela_fala(entrada, saida)
+            _aposentado_pela_fala(entrada, saida)
             _clt_pelo_sim(entrada, saida)
             _sequela_pela_fala(entrada, saida)
         _nome_que_e_mes(entrada, saida)
@@ -1470,6 +1475,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
     # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
     objecao_confianca = _objecao_do_lead(entrada, produto, etapa, desconfia)
+    if _contrato_enviado_pela_equipe(entrada, etapa):
+        linhas.append("\n(sistema) " + LINHA_CONTRATO_DA_EQUIPE)
+    if (parente := _parente_que_escreve(entrada)) and not _e_bpc(_familia(produto)):
+        linhas.append("\n(sistema) " + LINHA_PARENTE_ESCREVE.format(parente=parente[0], pessoa=parente[1]))
+    if _familia(produto) == "auxilio_acidente" and _dois_acidentes_falta_o_outro(entrada, saida, etapa):
+        linhas.append("\n(sistema) " + ORIENTACAO_DOIS_ACIDENTES)
     if _perguntou_da_cidade(entrada, etapa):
         linhas.append("\n(sistema) " + ORIENTACAO_CIDADE)
     elif _perguntou_onde_fica(entrada, etapa):
@@ -1821,6 +1832,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if destino in ("closer", "desqualificado") and etapa in ("sdr", "periododegraca", "closer") \
                 and _outro_acidente_em_aberto(produto, saida):
             guardas.append(_Guarda("outro_acidente_em_aberto", ORIENTACAO_OUTRO_ACIDENTE))
+        # 22/12 (auditoria de 21 e 22/12): quatro conselhos; a IA decide na 2ª tentativa.
+        if destino in ("closer", "periododegraca", "desqualificado") and _familia(produto) == "auxilio_acidente" \
+                and _dois_acidentes_falta_o_outro(entrada, saida, etapa) \
+                and not any(_OUTRO_ACIDENTE_DITO.search(normalizar_texto(t)) for t in textos_ditos):
+            guardas.append(_Guarda("dois_acidentes_falta_o_outro", ORIENTACAO_DOIS_ACIDENTES))
+        if _contrato_enviado_pela_equipe(entrada, etapa) and any(
+                _TRIAGEM_DEPOIS_DO_CONTRATO.search(normalizar_texto(q)) for t in textos_ditos for q in _PERGUNTA.findall(t)):
+            guardas.append(_Guarda("triagem_depois_do_contrato", LINHA_CONTRATO_DA_EQUIPE))
+        if not _e_bpc(_familia(produto)) and (parente := _parente_que_escreve(entrada)) and any(
+                _PARENTE_COMO_ACIDENTADO.search(normalizar_texto(t)) for t in textos_ditos):
+            guardas.append(_Guarda("parente_como_acidentado",
+                                   LINHA_PARENTE_ESCREVE.format(parente=parente[0], pessoa=parente[1])))
+        if profissao := _profissao_so_do_anuncio(entrada, saida, textos_ditos):
+            guardas.append(_Guarda("profissao_do_anuncio", ORIENTACAO_PROFISSAO_DO_ANUNCIO.format(profissao=profissao)))
         if any(_SE_DIZ_ADVOGADO.search(normalizar_texto(t)) for t in textos_ditos):
             guardas.append(_Guarda("diz_que_e_advogado", ORIENTACAO_NAO_E_ADVOGADO))     # leve: a frase sai
         if _pede_prova_rural_sem_rural(entrada, textos_ditos):
@@ -2281,6 +2306,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("proximo_passo_completado", "info", "lawchat",
                                      "A resposta da IA terminou sem pergunta mesmo depois da correção; foi o próximo passo "
                                      "do roteiro.", etapa=etapa, pergunta=passo[:200]))
+    if comando.duro("endereco_pedido_incluido") and not resposta.get("notificacao") and (endereco_pedido := _endereco_que_faltou(
+            entrada, saida, [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"], etapa)):
+        # 22/12 (Sousa 9b5b4e87): "aonde é o escritório seu?" na 1ª mensagem; a IA insistiu na abertura sem o endereço e três
+        # lembretes também não disseram. Vai o do cadastro, antes da pergunta.
+        ultima = max((i for i, m in enumerate(mensagens) if m.get("tipo") == "texto" and "?" in str(m.get("texto") or "")),
+                     default=len(mensagens))
+        mensagens = [*mensagens[:ultima], {"tipo": "texto", "texto": f"Nosso endereço: {endereco_pedido}"}, *mensagens[ultima:]]
+        saida.eventos.append(_evento("endereco_pedido_incluido", "info", "lawchat",
+                                     "O lead pediu o endereço do escritório e a resposta da IA não trazia: foi o do cadastro.",
+                                     etapa=etapa))
     if comando.duro("preco_sem_pergunta_tirado") and etapa in ("sdr", "periododegraca"):
         mensagens = _sem_preco_sem_pergunta(entrada, saida, mensagens)
     if comando.duro("retroativo_sem_auxilio_doenca_tirado") and etapa == "closer" and _familia(produto) == "auxilio_acidente":
@@ -8072,6 +8107,93 @@ def _outro_acidente(entrada: Entrada, saida: Saida) -> str | None:
     return None if so_nao else LINHA_SEGUE_OUTRO_ACIDENTE
 
 
+# ---- auditoria de 21 e 22/12
+# Sousa 00d544e0: dois acidentes; o escolhido era sem registro e o outro (com auxílio-doença) nem teve a carteira perguntada.
+PERGUNTA_CARTEIRA_DO_OUTRO = "E no outro acidente que você contou, você estava de carteira assinada na época?"
+ORIENTACAO_DOIS_ACIDENTES = (
+    "O lead contou dois acidentes e, no que vocês estão seguindo, ele não tinha carteira assinada. Antes de passar de etapa, "
+    f"desqualificar ou pedir as datas de emprego, pergunte uma vez do outro: \"{PERGUNTA_CARTEIRA_DO_OUTRO}\" Se tinha, siga por "
+    "esse outro acidente e confirme o ano dele.")
+_OUTRO_ACIDENTE_DITO = re.compile(r"\boutro acidente\b")
+
+
+def _dois_acidentes_falta_o_outro(entrada: Entrada, saida: Saida, etapa: str) -> bool:
+    if etapa not in ("sdr", "periododegraca") or str(saida.fatos_depois.get("vinculo_na_data") or "") in ("", "clt"):
+        return False
+    da_ia = [normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico or [] if m.get("autor") == "você"]
+    i = next((i for i, t in enumerate(da_ia) if _QUAL_DOS_DOIS.search(t)), None)
+    return i is not None and not any(_OUTRO_ACIDENTE_DITO.search(t) for t in da_ia[i + 1:])
+
+
+# Sousa 6565a75b: a equipe mandou o contrato, o lead disse que assinou e a IA recomeçou a triagem ("em que mês e ano...").
+_EQUIPE_MANDOU_O_CONTRATO = re.compile(
+    r"\bdocumentacao (?:esta|ja esta|foi|ja foi) (?:pronta|confeccionada)|\b(?:link|contrato|documentacao|procuracao)\b.{0,80}"
+    r"\b(?:assinar|assine|realizar a assinatura|fazer a assinatura|sua assinatura)\b|\bassinou (?:a documentacao|o contrato)\b")
+_TRIAGEM_DEPOIS_DO_CONTRATO = re.compile(
+    r"\bmes e ano\b|\bacidente\b|\bauxilio doenca\b|\bsequela\b|\blimitacao\b|\bcarteira assinada\b|\bprofissao\b|"
+    r"\badvogad\w+ (?:cuidando|atuando|nesse|no caso)\b|\btem advogad|\brenda\b|\bquantas pessoas\b|\bidade\b")
+LINHA_CONTRATO_DA_EQUIPE = (
+    "A equipe do escritório já mandou o contrato deste lead para assinar. O caso já foi avaliado: não faça triagem nem explique o "
+    "benefício. Se ele disser que assinou ou mandar um documento, agradeça e diga que a equipe confere e segue com ele; se tiver "
+    "dificuldade ou dúvida, ajude com isso.")
+
+
+def _contrato_enviado_pela_equipe(entrada: Entrada, etapa: str) -> bool:
+    return etapa in ("sdr", "periododegraca", "closer") and any(
+        m.get("autor") == "atendente" and _EQUIPE_MANDOU_O_CONTRATO.search(normalizar_texto(str(m.get("texto") or "")))
+        for m in entrada.historico or [])
+
+
+# Fabrício e9963091: "ele sente dor ainda" / "A esposa dele, do Caio." e a IA perguntou do acidente "da esposa do Caio".
+_PARENTE_ESCREVE = re.compile(
+    r"(?:oi )?(?:aqui e |eu sou |sou |e )?(?:a |o )?(esposa|mulher|mae|irma|filha|namorada|cunhada|marido|esposo|pai|irmao|filho) "
+    r"(?:(?:dele|dela)(?: d[oa] (\w+))?|d[oa] (\w+))")
+_NAO_E_NOME_DO_ACIDENTADO = re.compile(r"(?:meu|minha|seu|sua|casa|acidente|lead|senhor|senhora)")
+_PARENTE_COMO_ACIDENTADO = re.compile(
+    r"\b(?:esposa|mulher|mae|irma|filha|namorada|cunhada|marido|esposo|pai|irmao|filho)\b(?: d[oa] \w+)?(?: que)? "
+    r"(?:sofreu|se acidentou|se machucou|teve o acidente)\b|"
+    r"\bacidente (?:da|do) (?:sua |seu )?(?:esposa|mulher|mae|irma|filha|namorada|cunhada|marido|esposo|pai|irmao|filho)\b")
+LINHA_PARENTE_ESCREVE = (
+    "Quem escreve é um parente: {parente} de {pessoa}. Quem se acidentou é {pessoa}, não quem escreve. Fale do acidente de "
+    "{pessoa} e nunca pergunte do acidente ou da lesão de quem escreve.")
+
+
+def _parente_que_escreve(entrada: Entrada) -> tuple[str, str] | None:
+    """O lead se apresentou como parente do acidentado ("A esposa dele, do Caio."). A mesma frase em resposta a "quem se
+    acidentou?" é o contrário e não conta."""
+    da_casa = ""
+    for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
+        texto = str(m.get("texto") or "")
+        if m.get("autor") != "lead":
+            da_casa = normalizar_texto(texto)
+            continue
+        achado = _PARENTE_ESCREVE.fullmatch(_so_a_fala_do_lead(texto).strip(" .!"))
+        if not achado or re.search(r"\bquem\b|\bpara (?:voce|quem)\b|\bqual (?:e )?o nome\b|\bcom quem\b", da_casa):
+            continue
+        nome = achado.group(2) or achado.group(3) or ""
+        if nome and _NAO_E_NOME_DO_ACIDENTADO.fullmatch(nome):
+            continue
+        return achado.group(1), nome.capitalize() if nome else ("ele" if "dele" in achado.group(0) else "ela")
+    return None
+
+
+# Elson 2103f123: o anúncio falava de costureira e a IA disse "atrapalhar na costura" a uma auxiliar de limpeza.
+_PROFISSAO_CITADA = re.compile(r"\b(costur|pedreir|motoboy|motorist|faxineir|cozinheir|garcom|garcon|eletricist|mecanic|pintor|marceneir|"
+                               r"enfermeir|entregador|caminhoneir|soldador|serralheir|acougueir|carpinteir|vigilant|padeir)\w*")
+ORIENTACAO_PROFISSAO_DO_ANUNCIO = (
+    "\"{profissao}\" veio do texto do anúncio, não do lead: ele não disse que trabalha nisso. Tire e use só a profissão que ele contou.")
+
+
+def _profissao_so_do_anuncio(entrada: Entrada, saida: Saida, textos: list[str]) -> str:
+    anuncio = normalizar_texto(str((entrada.fatos_sistema or {}).get("veio de anúncio") or ""))
+    if not (no_anuncio := {m.group(1) for m in _PROFISSAO_CITADA.finditer(anuncio)}):
+        return ""
+    do_lead = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+                                        + [str(t) for t in entrada.novas or []] + [str(saida.fatos_depois.get("profissao") or "")]))
+    return next((m.group(0) for t in textos for m in _PROFISSAO_CITADA.finditer(normalizar_texto(t))
+                 if m.group(1) in no_anuncio and m.group(1) not in do_lead), "")
+
+
 PERGUNTA_REGISTRO_NO_DIA = "Só pra eu não errar: no dia do acidente você estava registrado com carteira assinada?"
 
 
@@ -8594,6 +8716,30 @@ def _invalidez_pela_fala(entrada: Entrada, saida: Saida) -> None:
             return
 
 
+# 22/12 (Cleyton 78ff5174): "Só que eu já tava aposentado, né, pela empresa", no meio de um áudio longo, passou batido.
+_JA_APOSENTADO = re.compile(r"\b(?:(?:sou|era|estou|to|tava|estava) (?:ja )?aposentad[oa]|me aposentei)\b")
+_APOSENTADO_NAO_E_ELE = re.compile(
+    r"\b(?:nao|nunca|nem|quase|se|quando|quem|como se|meu|minha|meus|ele|ela|pai|mae|marido|esposo|esposa|irmao|irma|sogr[oa]|avo|"
+    r"ainda nao|acho que|e como|poderia|podia|deveria|devia|queria|quero)\b(?: \w+){0,4} $")
+
+
+def _aposentado_pela_fala(entrada: Entrada, saida: Saida) -> None:
+    """Auxílio-Acidente: o lead diz de si que já é (ou já era) aposentado. O roteiro confirma antes de encerrar."""
+    if saida.fatos_depois.get("aposentado") not in (None, ""):
+        return
+    for texto in entrada.novas or []:
+        for trecho in re.split(r"[.!?;,\n]+", str(texto or "")):
+            if "[" in str(texto or "")[:1]:
+                break
+            fala = _so_a_fala_do_lead(trecho)
+            achado = _JA_APOSENTADO.search(fala)
+            if achado and not _APOSENTADO_NAO_E_ELE.search(fala[:achado.start()]) and "?" not in str(texto)[-2:]:
+                saida.fatos_novos.append({"chave": "aposentado", "valor": "sim", "trecho": trecho.strip()[:200],
+                                          "fonte": "extrator"})
+                saida.fatos_depois["aposentado"] = "sim"
+                return
+
+
 def _clt_pelo_sim(entrada: Entrada, saida: Saida) -> None:
     """ "Sim pela empresa f t segurança" à pergunta da carteira assinada não gravava o vínculo (Cleyton 38364377): o lead
     foi ao Período de Graça e desqualificado com CLT na data do acidente."""
@@ -8941,6 +9087,28 @@ _A_MESMA_PESSOA = re.compile(r"^(?:e |mas |so que |porque |pois )?(?:ele|ela)\b"
 _OUTRA_RENDA_DITA = re.compile(r"\b(?:tambem|mais|alem|outr[oa]s?|fora)\b")
 
 
+_RECEBE_TAMBEM = re.compile(r"(?:e )?(?:o |a )?(?:meu|minha|eu|pai|mae|marido|esposa)(?: \w+)?(?: (?:recebe|ganha))? (?:tb|tbm|tambem)\b"
+                            r"(?! (?:nao|mora|vive|trabalha|ajuda|tem|e|esta|faz|toma|sofre))")
+_QUANTOS_MORAM = re.compile(r"(?:(?:aqui |em casa |na casa )?(?:moram|mora|somos|sao)(?: em)? )(\d|dois|duas|tres|quatro|cinco|seis|sete|oito)"
+                            r"(?: pessoas?)?(?: (?:em casa|na casa|aqui|comigo|ao todo|no total|contando comigo))?")
+_NUMERO_FALADO = {"dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8}
+
+
+def _pessoas_na_casa_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
+    """22/12 (Elson 1c50df48): "Moram 3 pessoas" à pergunta de quantos moram na casa não gravou, e a renda por pessoa não saiu."""
+    if not _e_bpc(_familia(produto)) or saida.fatos_depois.get("pessoas_na_casa") not in (None, "") or not any(
+            re.search(r"\bquantas pessoas\b", normalizar_texto(t)) for t in _ultimo_bloco_sem_o_lead(entrada.historico)):
+        return
+    for texto in entrada.novas or []:
+        if achado := _QUANTOS_MORAM.fullmatch(_so_a_fala_do_lead(texto).strip(" .!")):
+            valor = int(_NUMERO_FALADO.get(achado.group(1), achado.group(1)))
+            if valor >= 2:
+                saida.fatos_novos.append({"chave": "pessoas_na_casa", "valor": valor, "trecho": str(texto).strip()[:200],
+                                          "fonte": "extrator"})
+                saida.fatos_depois["pessoas_na_casa"] = valor
+            return
+
+
 def renda_listada(fala: str) -> float | None:
     """Soma de uma fala que lista a renda de duas ou mais pessoas, cada parte com um valor. None se alguma parte que
     fala de renda vier sem valor claro, se houver programa social ou gente de fora do grupo."""
@@ -8957,6 +9125,9 @@ def renda_listada(fala: str) -> float | None:
     for parte in partes:
         normal_parte = normalizar_texto(parte)
         tem_valor = bool(valores_em_reais(parte) or _SALARIOS_DITOS.search(normal_parte))
+        if valores and not tem_valor and _RECEBE_TAMBEM.match(normal_parte):
+            valores.append(valores[-1])      # 22/12 (Elson 1c50df48): "minha mãe recebe salário mínimo e meu irmão tb"
+            continue
         if not _PARTE_DE_RENDA.search(normal_parte) and not tem_valor:
             continue
         if not tem_valor:
@@ -11340,6 +11511,32 @@ _DUVIDA_DE_DATA_OU_VALOR = re.compile(
     r"\bnao (?:sei|lembro|me lembro|recordo|tenho (?:\w+ )?certeza) (?!se\b)(?:\w+ ){0,3}?(?:quando|desde|valor|data|quantos?)\b")
 
 
+# Ticket TK-1838 (Fernando 33b3b8f0, 22/12): "Em 1983 fiquei recebendo até hoje 40% do salário mínimo", "Recebo 40% do salário
+# mínimo" e "Recebo o auxílio há 46": o lead já recebia o auxílio-acidente, sem dizer o nome, e assinou o contrato.
+_RECEBE_HOJE = r"\b(?:recebo|recebendo|ganho|ganhando)\b"
+_RECEBE_AA_SEM_O_NOME = re.compile(
+    _RECEBE_HOJE + r"[^.!?\n]{0,40}\b(?:[3-6]0 ?(?:%|por cento)|metade|meio)(?: d[oe])?(?: um)? salario|"
+    + _RECEBE_HOJE + r" (?:o |um |esse |este )?(?:auxilio|beneficio)(?: d[oe] inss)? (?:ha|faz|tem|desde) (?:mais de |uns |quase )?"
+    r"(?:19\d\d|20[01]\d|[1-9]\d(?! ?(?:dias|mes|semanas)))\b|"
+    + _RECEBE_HOJE + r" ate hoje[^.!?\n]{0,30}\b(?:auxilio|beneficio|inss|[3-6]0 ?(?:%|por cento))")
+_RECEBE_OUTRA_COISA = re.compile(r"\b(?:nao|nunca|auxilio doenca|bolsa|insalubridade|periculosidade|comissao|adicional|empresa|patrao|"
+                                 r"pensao|bpc|loas|ele|ela|meu pai|minha mae)\b")
+
+
+def _ja_recebe_aa_pela_fala(entrada: Entrada, saida: Saida) -> None:
+    """Só anota: antes de encerrar, o motor confirma ("esse valor que você recebe todo mês do INSS é o auxílio-acidente?")."""
+    if saida.fatos_depois.get("ja_recebe_auxilio_acidente") not in (None, ""):
+        return
+    for texto in entrada.novas or []:
+        for trecho in re.split(r"[.!?;\n]+", str(texto or "")):
+            fala = _so_a_fala_do_lead(trecho.replace("%", " por cento "))
+            if _RECEBE_AA_SEM_O_NOME.search(fala) and not _RECEBE_OUTRA_COISA.search(fala):
+                saida.fatos_novos.append({"chave": "ja_recebe_auxilio_acidente", "valor": "sim",
+                                          "trecho": trecho.strip()[:200], "fonte": "extrator"})
+                saida.fatos_depois["ja_recebe_auxilio_acidente"] = "sim"
+                return
+
+
 def _ja_recebe_era_auxilio_doenca(entrada: Entrada, saida: Saida) -> None:
     """O lead explica que o valor era o auxílio-doença (recebeu afastado e voltou a trabalhar): o fato "já recebe o
     auxílio-acidente" vira "não". Quem deu o nome do auxílio-acidente em qualquer fala continua valendo."""
@@ -12632,6 +12829,19 @@ def _cep_que_e_cpf(entrada: Entrada, saida: Saida) -> None:
                                  "Os dígitos do CPF não viraram CEP (a IA não tinha pedido o CEP)."))
 
 
+def _numero_da_casa_que_e_cpf(entrada: Entrada, saida: Saida) -> None:
+    """21/12 (Fernando 33d4ec28): "O número é 111-222-333-44" (o CPF) gravou também numero_casa = 111."""
+    for fato in [f for f in saida.fatos_novos if f.get("chave") == "numero_casa"]:
+        numero = _so_digitos(fato.get("valor"))
+        if numero and any(re.search(rf"(?<!\d){numero}[-. ]\d{{3}}[-. ]\d{{3}}[-. ]?\d{{2}}(?!\d)", str(t or ""))
+                          for t in entrada.novas):
+            saida.fatos_novos.remove(fato)
+            if entrada.fatos.get("numero_casa") not in (None, ""):
+                saida.fatos_depois["numero_casa"] = entrada.fatos["numero_casa"]
+            else:
+                saida.fatos_depois.pop("numero_casa", None)
+
+
 def _cep_pelo_texto(entrada: Entrada, saida: Saida) -> None:
     """CEP sem rótulo que o extrator não gravou ("39999-412" respondendo ao pedido do CEP): o código acha e grava.
     Sem o fato cep a busca do endereço nunca rodava (o campo "ferramenta: buscar_cep" da IA não faz nada sozinho).
@@ -12645,6 +12855,8 @@ def _cep_pelo_texto(entrada: Entrada, saida: Saida) -> None:
     # valia quando a IA tinha pedido o CEP). O lead corrigindo vale como pedido.
     pediu = pediu or bool(re.search(r"\b(?:errei|errado|errada|corrig\w*|na verdade|o certo e|digitei errado)\b",
                                     normalizar(" ".join(str(t or "") for t in entrada.novas))))
+    # 21/12 (Fernando 33d4ec28): "Esse é o CEP 12345-600" depois de a IA perguntar a cidade certa: ficou o CEP errado.
+    pediu = pediu or any(re.search(r"\bcep\b.{0,20}\b\d{5}\s*-?\s*\d{3}\b", str(t or ""), re.I) for t in entrada.novas)
     ja_tem = _so_digitos(saida.fatos_depois.get("cep"))
     if ja_tem and not pediu:
         return
@@ -16687,6 +16899,8 @@ def _nao_cabe_pergunta(entrada: Entrada, saida: Saida, mensagens: list[dict[str,
         return True
     if _recusou_ou_vai_pensar(entrada) or _se_despediu(list(entrada.novas or [])) or _linha_ok_ao_combinado(entrada):
         return True
+    if _contrato_enviado_pela_equipe(entrada, getattr(entrada, "etapa", "")):
+        return True                                  # o motor não põe pergunta de triagem em quem já tem o contrato
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
     da_casa = normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens or [] if m.get("tipo") == "texto"))
     if _PROCURA_DEPOIS.search(fala) or _DESPEDIDA_DA_CASA.search(re.sub(r"\bboa noite\b(?=.{25})", " ", da_casa)):

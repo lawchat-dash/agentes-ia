@@ -122,7 +122,8 @@ SEM_ENDERECO = "Em que mês e ano aconteceu o acidente?"
 async def test_endereco_pedido_e_orientado_antes_da_pergunta():
     saida, textos, _, _ = await _turno([PEDE_ENDERECO], SEM_ENDERECO, conhecimento=dict(CADASTRO))
     assert "Nosso endereço: Rua das Flores, 100" in _orienta(saida, "endereco_pedido")
-    assert "antes da pergunta" in _orienta(saida, "endereco_pedido") and textos == [SEM_ENDERECO]    # a palavra final é da IA
+    assert "antes da pergunta" in _orienta(saida, "endereco_pedido") \
+        and textos[-1] == SEM_ENDERECO and textos[0].startswith("Nosso endereço: Rua das Flores, 100")    # dono, 22/12 (9b5b4e87)
 
 
 async def test_endereco_nao_sai_dobrado_nem_sem_pedido():

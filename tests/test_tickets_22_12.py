@@ -83,3 +83,116 @@ def test_nome_do_lead_e_nome_de_quem_recebe(monkeypatch):
     x = extrator.Extracao(fatos=[F("nome", "Iara Barros", "Iara Barros")])
     turno._nome_de_quem_recebe(_e(["Iara Barros"], [_ia("Qual é o nome dela?")]), produto(), x, turno.Saida())
     assert [f.chave for f in x.fatos] == ["beneficiario_nome"]
+
+
+# ---- as causas que faltavam (dono, 22/12: "corrija todos esses erros")
+def _s(fatos=None, novos=()):
+    return turno.Saida(fatos_depois=dict(fatos or {}), fatos_novos=[dict(f) for f in novos])
+
+
+def test_cep_corrigido_e_cpf_que_virou_numero_da_casa():
+    e = _e(["Eu moro em Campo Belo", "Esse é o CEP  12345-600"],
+           [_ia("O CEP aponta para outra cidade. Qual dessas cidades é a correta?")], etapa="contratos")
+    s = _s({"cep": "12345-100"})
+    turno._cep_pelo_texto(e, s)
+    assert s.fatos_depois["cep"] == "12345-600"
+    s = _s({"numero_casa": "111"}, [{"chave": "numero_casa", "valor": "111"}])
+    turno._numero_da_casa_que_e_cpf(_e(["O número é 111-222-333-44."]), s)
+    assert "numero_casa" not in s.fatos_depois and not s.fatos_novos
+    s = _s({"numero_casa": "111"}, [{"chave": "numero_casa", "valor": "111"}])
+    turno._numero_da_casa_que_e_cpf(_e(["Rua A, 111, apto 12"]), s)
+    assert s.fatos_depois["numero_casa"] == "111"
+
+
+def test_ja_era_aposentado_no_meio_do_audio():
+    for fala, vale in (("tem todos os laudos. Só que eu já tava aposentado, né, pela empresa", True), ("sou aposentado", True),
+                       ("Me aposentei em 2019", True), ("não sou aposentado", False), ("meu pai já era aposentado", False),
+                       ("quando me aposentei", False), ("quase me aposentei", False)):
+        s = _s()
+        turno._aposentado_pela_fala(_e([fala]), s)
+        assert (s.fatos_depois.get("aposentado") == "sim") is vale, fala
+
+
+def test_contrato_da_equipe_nao_recomeca_a_triagem():
+    h = [{"autor": "atendente", "texto": "SUA DOCUMENTAÇÃO ESTÁ PRONTA! Vou te enviar um link para assinar."},
+         _ia("Você conseguiu concluir a assinatura do contrato?")]
+    e = _e(["Sim"], h)
+    assert turno._contrato_enviado_pela_equipe(e, "sdr") and turno._nao_cabe_pergunta(e, _s())
+    assert not turno._contrato_enviado_pela_equipe(_e(["Sim"], [_ia("O contrato chega por link para assinar")]), "sdr")
+    assert turno._TRIAGEM_DEPOIS_DO_CONTRATO.search("em que mes e ano aconteceu o acidente")
+
+
+def test_parente_que_escreve_nao_e_o_acidentado():
+    assert turno._parente_que_escreve(_e(["ele sente dor ainda", "A esposa dele, do Caio."])) == ("esposa", "Caio")
+    assert turno._parente_que_escreve(_e(["a esposa dele"], [_ia("Quem sofreu o acidente?")])) is None
+    assert turno._parente_que_escreve(_e(["minha esposa sofreu um acidente"])) is None
+    assert turno._PARENTE_COMO_ACIDENTADO.search("em que mes e ano aconteceu o acidente da esposa do caio")
+
+
+def test_profissao_do_anuncio_nao_e_do_lead():
+    e = _e(["Trabalho na limpeza"])
+    e.fatos_sistema = {**(e.fatos_sistema or {}), "veio de anúncio": "Costureira, você ficou com limitação no punho?"}
+    assert turno._profissao_so_do_anuncio(e, _s(), ["Isso pode atrapalhar na costura."]) == "costura"
+    assert not turno._profissao_so_do_anuncio(e, _s({"profissao": "costureira"}), ["Isso pode atrapalhar na costura."])
+    assert not turno._profissao_so_do_anuncio(e, _s(), ["Isso pode atrapalhar no trabalho."])
+
+
+def test_dois_acidentes_pergunta_a_carteira_do_outro():
+    h = [_ia("Qual dos acidentes deixou a limitação mais forte: o do pé ou o da clavícula?"), _lead("a clavícula")]
+    s = _s({"vinculo_na_data": "empregado_sem_registro"})
+    assert turno._dois_acidentes_falta_o_outro(_e(["Na data eu não pagava"], h), s, "sdr")
+    assert not turno._dois_acidentes_falta_o_outro(_e(["sim"], h), _s({"vinculo_na_data": "clt"}), "sdr")
+    assert not turno._dois_acidentes_falta_o_outro(_e(["não"], h + [_ia(turno.PERGUNTA_CARTEIRA_DO_OUTRO)]), s, "sdr")
+
+
+def test_familia_inventada_e_renda_dos_dois():
+    assert extrator._parentes_que_ninguem_citou("avó e tia", "mora minha mae e eu e uma irma")
+    assert not extrator._parentes_que_ninguem_citou("avó materna", "mora eu e minha avo")
+    assert turno.renda_listada("Minha mãe recebe salario mínimo e meu irmão tb mas é cada um por si") \
+        == 2 * turno.renda_listada("Minha mãe recebe salário mínimo; ela recebe salário mínimo")
+    assert turno._QUANTOS_MORAM.fullmatch("moram 3 pessoas")
+
+
+async def test_endereco_pedido_na_primeira_mensagem_vai_mesmo_com_a_ia_insistindo():
+    from tests.test_qualifica_14_12 import ModeloFalso, extrai, resposta
+
+    e = _e(["Boa tarde aonde é o escritório seu?"])
+    e.historico = []
+    e.conhecimento = {"dados_escritorio": "Endereço: Rua das Flores, 104, Centro, Belo Horizonte"}
+    s = await turno.processar(ModeloFalso({"extrator": extrai(), "etapa": resposta(
+        "Olá! Me chamo Ana.\n\nEm que mês e ano aconteceu o acidente?")}), e)
+    ditos = [m["texto"] for m in s.mensagens if m.get("tipo") == "texto"]
+    assert any("Rua das Flores, 104" in t for t in ditos) and "?" in ditos[-1], ditos
+    assert sum("Rua das Flores" in t for t in ditos) == 1
+
+
+def test_coleta_nao_para_depois_do_cep_certo():
+    e = _e(["Esse é o CEP 12345-600", "[O lead enviou uma imagem que não foi possível ver.]"],
+           [_ia("Qual dessas cidades é onde você mora?")], etapa="contratos", fatos={"nome_completo": "Ana Maria Reis"})
+    s = turno.Saida(fatos_depois={"nome_completo": "Ana Maria Reis", "cep": "12345-600"},
+                    mensagens=[{"tipo": "texto", "texto": "Entendi, Ana: você mora em Campo Belo."}])
+    s.etapa_depois = "contratos"
+    turno._com_proximo_passo(e, s, e.produto, "contratos", "", ["zapsign"])
+    assert "?" in s.mensagens[-1]["texto"], s.mensagens
+
+
+# ---- ticket TK-1838: já recebia o auxílio-acidente, sem dizer o nome
+def test_ja_recebe_o_auxilio_sem_dizer_o_nome():
+    for fala, vale in (("Em 1983 fiquei recebendo até hoje 40% do salário mínimo", True), ("Recebo 40% do salário mínimo", True),
+                       ("Recebo o auxílio há 46", True), ("recebo meio salário do INSS", True), ("recebo metade do salário", True),
+                       ("Recebo o auxílio há 15 dias", False), ("recebo um salário mínimo", False), ("recebo bolsa família", False),
+                       ("Recebo 40% de insalubridade do salário", False), ("não recebo o benefício desde 2010", False),
+                       ("recebo o auxílio doença desde 2015", False), ("ele recebe 40% do salário", False)):
+        s = _s()
+        turno._ja_recebe_aa_pela_fala(_e([fala]), s)
+        assert (s.fatos_depois.get("ja_recebe_auxilio_acidente") == "sim") is vale, fala
+
+
+async def test_ja_recebe_o_auxilio_e_confirmado_antes_de_seguir():
+    from tests.test_qualifica_14_12 import ModeloFalso, extrai, resposta
+
+    for etapa, fala, da_ia in (("sdr", "Recebo 40% do salário mínimo", "Você tem algum documento médico da época?"),
+                               ("closer", "Recebo o auxílio há 46", "Essas vantagens fariam diferença no seu dia a dia?")):
+        s = await turno.processar(ModeloFalso({"extrator": extrai(), "etapa": resposta(da_ia)}), _e([fala], etapa=etapa))
+        # a IA é avisada para confirmar (o motor não escreve por ela)
+        assert "trava_motivo_sem_confirmar" in [e["tipo"] for e in s.eventos], (etapa, [e["tipo"] for e in s.eventos])

@@ -318,6 +318,9 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
             # Simulação Karina (16/12): o texto pronto do anúncio ("Quero falar com um especialista em BPC/LOAS negado")
             # virava pedido_bpc = negado e o lead que nunca pediu ia para a equipe como "pedido negado".
             extracao.rejeitados.append({**item, "motivo": "texto_de_anuncio"})
+        elif chave == "moradores_fora_do_grupo" and _parentes_que_ninguem_citou(str(valor), base):
+            # 22/12 (Elson 1c50df48): "Mora minha mãe e eu e uma irmã" virou "avó e tia" (o exemplo da descrição do campo).
+            extracao.rejeitados.append({**item, "motivo": "morador_nao_citado"})
         elif chave == "rg" and _NOME_NO_RG.match(normalizar(str(valor))) and not _SEM_RG.search(normalizar(str(valor))):
             # 20/12 (Coelho 488fce42): a leitura da foto do documento pôs o nome do titular no RG.
             extracao.rejeitados.append({**item, "motivo": "rg_sem_numero"})
@@ -335,6 +338,15 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
     intencoes = dados.get("intencoes", {}) or {}
     extracao.intencoes = {nome: bool(intencoes.get(nome)) for nome in produto.intencoes}
     return extracao
+
+
+_PARENTE_DE_FORA = re.compile(r"\b(avo|avos|vo|tia|tio|sobrinh|cunhad|prim[oa]|cuidador|sogr|nora|genro|net[oa]|bisav)")
+
+
+def _parentes_que_ninguem_citou(valor: str, base: str) -> bool:
+    """Os parentes do valor não aparecem em nenhuma fala do lead: o valor foi inventado."""
+    citados = _PARENTE_DE_FORA.findall(normalizar(valor))
+    return bool(citados) and not any(re.search(rf"\b{p}", base) for p in citados)
 
 
 _NOME_NO_RG = re.compile(r"^[a-z]{2,}(?: [a-z]+)+$")

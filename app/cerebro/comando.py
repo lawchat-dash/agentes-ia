@@ -35,6 +35,7 @@ DURO: dict[str, str] = {
     "garantia_de_mes_tirada": "garantia de resultado (\"sem perder nenhum mês\")",
     "retroativo_tirado": "promete retroativo a quem ainda recebe auxílio-doença",
     "retroativo_sem_auxilio_doenca_tirado": "promete retroativo de um auxílio-doença que o lead não teve",
+    "endereco_pedido_incluido": "o lead pediu o endereço do escritório e a IA não mandou: vai o do cadastro (dono, 22/12)",
     "midia_desconhecida": "mídia que não existe no roteiro",
     "midia_trocada_pela_do_roteiro": "link de mídia escrito errado: vai o certo",
     "midia_de_outra_situacao": "mídia de outra situação (perda do bebê, só gestante)",

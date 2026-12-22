@@ -916,6 +916,10 @@ class RepositorioPostgres:
             from app.origem import PRODUTOS
             fatos["veio de anúncio"] = " · ".join(x for x in (origem.get("titulo") or origem.get("campanha"),
                                                               PRODUTOS.get(origem.get("produto", "")) if origem.get("produto") not in (None, "nao_sei") else None) if x)
+            if fatos["veio de anúncio"]:
+                # 22/12 (Elson 2103f123): o anúncio da costureira virou "atrapalhar na costura" para uma auxiliar de limpeza.
+                fatos["veio de anúncio"] += (" (texto do ANÚNCIO, escrito pelo escritório: a profissão, a lesão e a história "
+                                             "dele não são do lead; só vale o que o lead disser)")
         return fatos
 
     async def assinou_pela_equipe(self, id_lead) -> bool:
