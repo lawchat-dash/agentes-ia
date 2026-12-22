@@ -124,11 +124,15 @@ async def conferir_login_integrado(helena: HelenaConta, id_conta: str) -> tuple[
     except ErroHelenaApi as erro:
         detalhe = str(erro.detalhe or "")
         if "EXTERNAL_LOGIN_SETUP" in detalhe:
-            return "aviso", (f"falta liberar: na conta, em Ajustes › Integrações › Integração via API, abra a chave "
-                             f"\"{NOME_DO_TOKEN}\" e cadastre o IP {ip}; depois peça à WTS para liberar o login integrado "
-                             "nesta conta. Até lá a Central abre só pelo login da plataforma.")
+            # 22/12: a plataforma recusa por dois motivos, e só um deles se resolve na tela da conta.
+            if re.search(r"\bIPs?\b", detalhe):
+                return "aviso", (f"falta o IP: na conta, em Ajustes › Integrações › Integração via API, abra a chave "
+                                 f"\"{NOME_DO_TOKEN}\" e cadastre o IP {ip}. Até lá a Central abre só pelo login da plataforma.")
+            return "aviso", ("falta liberar: peça à WTS para liberar o login integrado nesta conta. Até lá a Central abre só "
+                             "pelo login da plataforma.")
         chave = re.search(r'"key"\s*:\s*"([A-Z_]+)"', detalhe)
-        if chave and chave.group(1) == "OTP_USER_NOT_FOUND":
+        # ACCESS_DENIED (22/12, Renata e Sousa & Costa): o e-mail da LawChat não é usuário da conta, mas a Central abre.
+        if chave and chave.group(1) in ("OTP_USER_NOT_FOUND", "ACCESS_DENIED"):
             return "ok", "liberado: a Central abre dentro do painel"
         qual = chave.group(1) if chave else (f"HTTP {erro.status}" if erro.status else erro.motivo)
         return "aviso", f"não deu para conferir agora ({qual}); confira de novo depois"

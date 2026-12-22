@@ -81,3 +81,29 @@ async def test_rota_so_para_a_equipe_lawchat(ambiente):
     for conta in corpo["contas"]:
         assert conta["situacao"] in ("ok", "aviso", "erro") and conta["itens"]
         assert "code=" not in str(conta)
+
+
+async def test_onboarding_login_integrado_recusa_do_email_da_lawchat_prova_que_esta_liberado():
+    from app.canal.helena_conta import ErroHelenaApi
+    from app.gestao import onboarding
+
+    class Falsa:
+        def __init__(self, chave): self.chave = chave
+        async def login_integrado(self, **_):
+            raise ErroHelenaApi("erro_helena", 'HTTP 400: {"key":"%s"}' % self.chave, 400)
+
+    situacao = {c: (await onboarding.conferir_login_integrado(Falsa(c), "conta"))[0]
+                for c in ("ACCESS_DENIED", "OTP_USER_NOT_FOUND", "EXTERNAL_LOGIN_SETUP", "OUTRA")}
+    assert situacao == {"ACCESS_DENIED": "ok", "OTP_USER_NOT_FOUND": "ok", "EXTERNAL_LOGIN_SETUP": "aviso", "OUTRA": "aviso"}
+
+    class Recusa:
+        def __init__(self, texto): self.texto = texto
+        async def login_integrado(self, **_):
+            raise ErroHelenaApi("erro_helena", 'HTTP 400: {"key":"EXTERNAL_LOGIN_SETUP","text":"%s"}' % self.texto, 400)
+
+    falta_ip = await onboarding.conferir_login_integrado(Recusa("A chave utilizada não possui configuração de IPs."), "c")
+    falta_liberar = await onboarding.conferir_login_integrado(
+        Recusa("O login integrado não está disponível para esta conta."), "c")
+    assert falta_ip[0] == falta_liberar[0] == "aviso"
+    assert "cadastre o IP" in falta_ip[1] and "WTS" not in falta_ip[1]
+    assert "WTS" in falta_liberar[1] and "cadastre o IP" not in falta_liberar[1]
