@@ -92,7 +92,7 @@ def meses_entre_saida_e_acidente(fatos: dict[str, Any]) -> str | None:
         acidente_ate = int(fatos["acidente_ano"]) * 12 + int(fatos.get("acidente_mes") or 12)
         saida_desde = int(fatos["demissao_ano"]) * 12 + int(fatos.get("demissao_mes") or 1)
         if acidente_ate < saida_desde:
-            if fatos.get("vinculo_na_data") in SEM_CARTEIRA_NA_DATA:
+            if _sem_carteira_na_data(fatos):
                 return SAIDA_DEPOIS_DO_ACIDENTE
             return "nenhum: o acidente foi ANTES da saída do último emprego (ainda estava empregado na data do acidente)"
     if menor == maior:
@@ -108,9 +108,17 @@ SAIDA_DEPOIS_DO_ACIDENTE = ("a saída informada é DEPOIS do acidente, e na data
                             "ano, pode ser aproximado). Se não teve nenhum antes, ele não estava coberto")
 
 
+def _sem_carteira_na_data(fatos: dict[str, Any]) -> bool:
+    """22/12 (Viana 6876f176): estagiário em 2007, demitido em 2023. O vínculo ficou em branco, a conta supôs "ainda estava
+    empregado" e a IA disse que o INSS o protegia. Só se pergunta do INSS por conta própria a quem não tinha carteira."""
+    vinculo = fatos.get("vinculo_na_data")
+    return vinculo in SEM_CARTEIRA_NA_DATA or (
+        vinculo in (None, "") and fatos.get("contribuiu_por_conta_propria") not in (None, ""))
+
+
 def _saida_depois_sem_carteira(fatos: dict[str, Any]) -> bool:
     try:
-        if fatos.get("vinculo_na_data") not in SEM_CARTEIRA_NA_DATA:
+        if not _sem_carteira_na_data(fatos):
             return False
         if fatos.get("demissao_ano") in (None, "") or fatos.get("acidente_ano") in (None, ""):
             return False

@@ -126,6 +126,9 @@ _NAO_E_DO_VINCULO = _re(_DURACAO.pattern + "|" + _SOBRE_VALOR.pattern + r"|\bult
 # Auditoria de 20/12 (2a069e09): "Antes desse acidente, você já tinha trabalhado com carteira assinada?" + "Sim" virava
 # vinculo_na_data = clt e o Período de Graça acabava sem a conta. É carteira em algum momento ANTES, não na data do acidente.
 _CARTEIRA = r"\b(?:carteira|clt|registrad\w*|fichad\w*)\b"
+# 22/12 (Sousa & Costa 53212760): "O trabalho contribuiu para o problema nos rins?" não é o INSS por conta própria.
+_CONTRIBUIU_PARA_O_PROBLEMA = _re(r"\b(?:trabalho|servico|atividade|funcao|esforco) (?:\w+ )?contribuiu\b|"
+                                  r"\bcontribuiu (?:para|pra|com) (?:o |a |os |as |esse |essa |seu |sua )?(?:problema|doenca|lesao|sequela|dor|acidente)")
 _CARTEIRA_ANTES = _re(rf"\b(?:(?:tinha|havia) trabalhado|chegou a (?:trabalhar|ter))\b.*{_CARTEIRA}|"
                       rf"\bantes d(?:o|esse|este) acidente\b.{{0,40}}\b(?:trabalhou|teve)\b.*{_CARTEIRA}|"
                       rf"\b(?:trabalhou|teve)\b.*{_CARTEIRA}.*\bantes d(?:o|esse|este) acidente\b")
@@ -200,7 +203,7 @@ REGRAS: tuple[_Regra, ...] = (
     # Pagar o INSS depois de sair do emprego. "Você atuava como MEI/autônomo?" é o vínculo (regra mais abaixo).
     _Regra("contribuiu_por_conta_propria",
            _re(r"\b(?:carne|contribuiu|contribuindo|recolheu|recolhia|pagou o inss|pagava o inss|pagou inss|"
-               r"pagando o inss)\b")),
+               r"pagando o inss)\b"), nao_se=_CONTRIBUIU_PARA_O_PROBLEMA),
     _Regra("ja_foi_clt", _re(rf"^(?=.*(?:{_CARTEIRA_PERTO.pattern}))(?=.*(?:{_CARTEIRA_ANTES.pattern}))"), valores={"sim": "sim"},
            nao_se=_re(DEPOIS_DA_SAIDA.pattern + "|" + _CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern)),
     _Regra("ja_foi_clt", _CARTEIRA_ANTES,
@@ -600,6 +603,8 @@ def fora_do_assunto(chave: str, trecho: str, historico: list[dict[str, Any]], no
     mensagem, pergunta = _contexto_do_trecho(trecho_normal, historico, novas, normalizar)
     if not mensagem and not pergunta:
         return False                 # sem achar onde está o trecho, a conferência do trecho já decidiu
+    if chave == "contribuiu_por_conta_propria" and _CONTRIBUIU_PARA_O_PROBLEMA.search(pergunta) and not padrao.search(mensagem):
+        return True
     # 22/12 (Meire efb139eb): "Você chegou a assinar contrato ou procuração com ele?" / "Ainda não" era descartado por não ter
     # a palavra "advogado", e a IA repetiu a pergunta.
     if chave == "tem_advogado_no_caso" and re.search(r"\bassin\w+ (?:\w+ ){0,2}?contrato ou procuracao\b", pergunta):

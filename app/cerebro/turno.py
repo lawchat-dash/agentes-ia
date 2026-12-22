@@ -454,6 +454,17 @@ _PEDE_CONTATO = re.compile(r"\b(?:falar|conversar|atendimento|atender|fala)\s+co
                            r"(?:equipe|escrit[oó]rio)|\bn[uú]mero\s+(?:de|do|da)\b|\bcontato\b", re.I)
 
 
+# 22/12 (Viana 6876f176): "conversarei com um humano, não quero ficar repetindo para a IA". Quem recusa a IA vai para a equipe
+# já no 1º pedido.
+_RECUSA_FALAR_COM_IA = re.compile(r"\bnao (?:quero|vou|gosto de|aceito) (?:\w+ ){0,2}?(?:fal\w+|convers\w+|repet\w+|respond\w+|trat\w+)"
+                                  r"(?: \w+){0,2}? (?:para|pra|com) (?:(?:a|o|um|uma|essa|esse) )?"
+                                  r"(?:ia|robo|maquina|inteligencia artificial|atendente virtual)\b")
+
+
+def _recusa_a_ia(novas: list[str]) -> bool:
+    return any(_RECUSA_FALAR_COM_IA.search(re.sub(r"[^a-z0-9]+", " ", normalizar_texto(str(t or "")))) for t in novas or [])
+
+
 def pedido_de_pessoa_claro(novas: list[str]) -> bool:
     """O lead pediu uma pessoa no lugar da IA. Falso quando o texto só fala de especialista, advogado, informações ou
     atendimento presencial (a mensagem pronta do anúncio). Sem nenhuma das duas pistas, vale o que o extrator marcou."""
@@ -817,6 +828,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _cep_que_e_cpf(entrada, saida)
     if catalogo and getattr(produto, "contrato", False) and not any(f.get("chave") == "cep" for f in saida.fatos_novos):
         _cep_pelo_texto(entrada, saida)
+    _condicao_pelo_cid(entrada, produto, saida)
     if getattr(produto, "contrato", False):
         # Qualquer produto com contrato (pedido do dono, 07/12): não dependem do produto, só da pergunta e da resposta.
         _telefone_sem_pedido(entrada, saida)
@@ -904,7 +916,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                      "ou mensagem sem pedido de pessoa.",
                                      texto=" ".join(entrada.novas)[:200]))
     if (catalogo and extracao.intencoes.get("pediu_humano") and not entrada.fatos.get(MARCA_PEDIU_PESSOA)
-            and pedir_pessoa_na_segunda(getattr(produto, "config", {}))):
+            and pedir_pessoa_na_segunda(getattr(produto, "config", {})) and not _recusa_a_ia(entrada.novas)):
         # 1º pedido de pessoa: a IA tenta resolver (a pessoa só entra em último caso). No 2º pedido, pausa como antes.
         extracao.intencoes["pediu_humano"] = False
         _gravar_controle(saida, MARCA_PEDIU_PESSOA, True)
@@ -2664,7 +2676,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
         # Sem a passagem, "Nós podemos te ajudar no seu caso" também não vai (Cleyton 20875120).
-        mensagens = _com_a_data_que_falta(entrada, saida, _sem_anuncio_de_passagem(mensagens))
+        # Nem "quando o acidente aconteceu você ainda estava protegido pelo INSS" (Viana 6876f176).
+        mensagens = _com_a_data_que_falta(entrada, saida, _sem_afirmar_cobertura(_sem_anuncio_de_passagem(mensagens)))
         saida.eventos.append(_evento("closer_adiado_saida_depois", "info", "lawchat",
                                      "A saída do emprego informada é depois do acidente: a IA não foi ao Closer.", etapa=etapa))
     if destino and destino != "desqualificado" and entrada.novas_antes_da_pergunta:
@@ -4980,6 +4993,24 @@ def _sem_anuncio_de_passagem(mensagens: list[dict[str, Any]]) -> list[dict[str, 
     return [m for m in mensagens if m.get("tipo") != "texto" or not (
         _ANUNCIO_DE_PASSAGEM.search(normalizar_texto(str(m.get("texto") or "")))
         or _ANUNCIA_PROXIMO_PASSO.search(normalizar_texto(str(m.get("texto") or ""))))]
+
+
+_AFIRMA_COBERTURA = re.compile(r"\b(?:estava|continuava|tinha)\b.{0,30}\b(?:protegid\w*|cobert\w*|cobertura|protecao)\b")
+
+
+def _sem_afirmar_cobertura(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Tira só a frase que diz que o INSS cobria o lead; a negativa ("não estava coberto") e a pergunta ficam."""
+    ficam = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") == "texto" and _AFIRMA_COBERTURA.search(normalizar_texto(texto)):
+            texto = " ".join(f.strip() for f in _FRASE.findall(texto) if f.strip() and (
+                "?" in f or not _AFIRMA_COBERTURA.search(normalizar_texto(f)) or _NEGA_COBERTURA.search(normalizar_texto(f))))
+            if not texto:
+                continue
+            m = {**m, "texto": texto}
+        ficam.append(m)
+    return ficam
 
 
 def _saida_depois_do_acidente(fatos: dict[str, Any]) -> bool:
@@ -7438,12 +7469,33 @@ def _adulto_so_hiv_ou_dependencia(produto: Any, fatos: dict[str, Any]) -> bool:
     idade = idade_do_titular(fatos)
     # 10/12 (lead real, contrato assinado): o lead pede para si mesmo e a idade não ficou anotada (respondeu a cidade).
     # Quem pede o BPC para si é adulto: a regra vale sem a idade.
-    para_si = normalizar_texto(str(fatos.get("beneficiario_relacao") or "")) in (
-        "proprio", "propria", "eu", "o proprio", "a propria", "eu mesmo", "eu mesma")
+    para_si = normalizar_texto(str(fatos.get("beneficiario_relacao") or "")) in _PEDE_PARA_SI
     if (idade is None and not para_si) or (idade is not None and idade < 18):
         return False
     condicao = normalizar_texto(str(fatos.get("condicao_saude") or ""))
     return bool(_SO_HIV_OU_DEPENDENCIA.search(condicao)) and not _OUTRA_CONDICAO.search(condicao)
+
+
+_CID_DE_DEPENDENCIA = re.compile(r"\bf ?1\d(?: ?[.,] ?\d)?\b|\bdependen(?:te|cia) quimic\w*")
+
+
+def _condicao_pelo_cid(entrada: Entrada, produto: Any, saida: Saida) -> None:
+    """22/12 (Elson 8b5c1298): "Seria para mim. Estou em uma clínica de reabilitação com o CID F19": a condição não foi para a
+    ficha e a regra do adulto só com dependência química não valeu. Só quando quem fala pede para si."""
+    if _familia(produto) != "bpc_infantil" or saida.fatos_depois.get("condicao_saude") not in (None, "") \
+            or normalizar_texto(str(saida.fatos_depois.get("beneficiario_relacao") or "")) not in _PEDE_PARA_SI:
+        return
+    falas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
+    fala = next((f for f in falas if _CID_DE_DEPENDENCIA.search(normalizar_texto(f))
+                 and not _PARENTE_ANTES.search(normalizar_texto(f))), "")
+    if not fala or any(_OUTRA_CONDICAO.search(normalizar_texto(f)) for f in falas):
+        return                              # outra condição dita na conversa: o caso segue a qualificação
+    saida.fatos_novos.append({"chave": "condicao_saude", "valor": "dependência química", "trecho": fala.strip()[:200],
+                              "fonte": "extrator"})
+    saida.fatos_depois["condicao_saude"] = "dependência química"
+
+
+_PEDE_PARA_SI = ("proprio", "propria", "eu", "o proprio", "a propria", "eu mesmo", "eu mesma")
 
 
 def _crianca_longe_dos_pais(fatos: dict[str, Any]) -> bool:
@@ -13849,7 +13901,24 @@ def _dispensou_a_explicacao(entrada: Entrada) -> bool:
 
 # 18/12 (Cleyton 76ce1585): "não foi acidente, foi problema na coluna", "não sei" se veio do trabalho, e a IA foi até a
 # coleta do contrato. Doença do trabalho segue; sem acidente e sem ligação com o trabalho, desqualifica (regra do dono).
-_PERGUNTOU_A_CAUSA = re.compile(r"\b(?:por causa|por conta|causad\w*|veio|ligad\w*|relacao)\b.{0,30}\btrabalho\b")
+_PERGUNTOU_A_CAUSA = re.compile(r"\b(?:por causa|por conta|causad\w*|veio|ligad\w*|relacao)\b.{0,30}\btrabalho\b|"
+                                r"\btrabalho (?:contribuiu|causou|provocou|piorou|agravou)\b")
+# 22/12 (Sousa & Costa 53212760): "O trabalho contribuiu para o problema nos rins ou os sintomas só apareceram enquanto você
+# estava trabalhando?" / "Sim isso". O sim não diz qual das duas, e a segunda não liga o problema ao trabalho.
+_OU_SEM_LIGACAO = re.compile(r"\bou\b.{0,40}\b(?:so|apenas|somente|enquanto|outr[ao]|outros motivos|natural\w*|familia|genetic\w*|"
+                             r"de nascenca|nao)\b")
+_SIM_SECO = re.compile(r"^\W*(?:s|ss|sim|isso|aham|uhum|exato|correto|certo|foi|foi sim|sim isso|isso sim|isso mesmo|sim isso mesmo|"
+                       r"sim foi|sim senhora?|com certeza)\W*$")
+
+
+# "não sei se é considerado como um acidente de trabalho": a dúvida do lead não é relato de acidente.
+_NAO_SABE_SE_E_ACIDENTE = re.compile(r"\bnao sei (?:\w+ ){1,6}?acidente(?: de trabalho)?\b")
+
+
+def _sim_que_nao_diz_qual(pergunta: str, resposta: str) -> bool:
+    return bool(_PERGUNTOU_A_CAUSA.search(pergunta) and _OU_SEM_LIGACAO.search(pergunta) and _SIM_SECO.search(resposta))
+
+
 _NEGA_ACIDENTE = re.compile(r"\bnao (?:foi|teve|tive|houve|sofri|e|era) (?:\w+ ){0,2}?acidente(?: de trabalho)?")
 _ACIDENTE_CONCRETO = re.compile(r"\b(?:cai|caiu|queda|bati|bateu|batida|atropel\w*|cortei|fratur\w*|quebr\w*|torci|torceu|"
                                 r"machuquei|esmag\w*|agress\w*|estalo|peso|esforco|de moto|de carro|acidente de (?:transito|"
@@ -13879,9 +13948,14 @@ def _causa_nao_confirmada(entrada: Entrada) -> bool:
             resposta += " " + t
         elif resposta:
             break
-    if not _NAO_CONFIRMA_A_CAUSA.search(resposta.strip()) or _confirmou_a_causa(entrada):
+    perguntas = " ".join(normalizar_texto(q) for q in _PERGUNTA.findall(str((entrada.historico or [])[ultima].get("texto") or "")))
+    dubio = _sim_que_nao_diz_qual(perguntas, resposta.strip())
+    if not (dubio or _NAO_CONFIRMA_A_CAUSA.search(resposta.strip())) or _confirmou_a_causa(entrada):
         return False
     falas = " ".join(t for autor, t in conversa if autor == "lead")
+    if dubio:
+        # Só para doença sem ligação própria com trabalho (rins, coração): lesão ou acidente contado segue.
+        return bool(_DOENCA_SEM_LIGACAO.search(falas)) and not _ACIDENTE_CONCRETO.search(_NAO_SABE_SE_E_ACIDENTE.sub(" ", falas))
     nega = bool(_NEGA_ACIDENTE.search(falas))
     falas = _NEGA_ACIDENTE.sub(" ", falas)
     return not _ACIDENTE_CONCRETO.search(falas) and (nega or not re.search(r"\bacident\w*", falas))
@@ -16069,15 +16143,18 @@ def _ligou_ao_trabalho(texto: Any) -> bool:
 def _confirmou_a_causa(entrada: Entrada) -> bool:
     """A IA perguntou se houve acidente ou se veio do trabalho e o lead disse que sim, em qualquer ponto da resposta ("O
     médico disse que foi do trabalho", "Sim, mas não tenho laudo")."""
-    perguntou = False
+    perguntou, pergunta = False, ""
     for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
         texto = str(m.get("texto") or "")
         if m.get("autor") == "lead":
             fala = _so_a_fala_do_lead(texto)
+            if perguntou and _sim_que_nao_diz_qual(pergunta, normalizar_texto(texto)):
+                continue
             if perguntou and (_ligou_ao_trabalho(texto) or any(_casa_sem_negacao(_RESPONDEU_DO_TRABALHO, o) for o in _oracoes(texto))
                               or (_SIM_A_CAUSA.search(fala) and not _DESDIZ_A_CAUSA.search(fala))):
                 return True
         elif "?" in texto:
+            pergunta = " ".join(map(normalizar_texto, _PERGUNTA.findall(texto)))
             perguntou = any(_PERGUNTOU_A_CAUSA.search(q) or _PERGUNTA_SE_HOUVE_ACIDENTE.search(q)
                             for q in map(normalizar_texto, _PERGUNTA.findall(texto)))
     return False
