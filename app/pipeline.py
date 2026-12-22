@@ -1927,6 +1927,9 @@ class Atendimento:
             # 20+ mensagens antigas fora da janela sem resumo: refaz a ficha pela fila (não atrasa nem derruba nada).
             passos.append(seguro("resumo", memoria.pedir_resumo_se_preciso(
                 self.repo, id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, comeco=entrada.comeco_conversa)))
+        elif saida.contexto.get("despedida_ja_dada") and modo != "laboratorio":
+            # A mensagem do lead cancelou o follow-up e a IA não respondeu (22/12): ele volta a ser marcado.
+            passos.append(seguro("followup", self._agendar_followup(lead.id, saida)))
         passos.append(seguro("lacuna", self._registrar_lacuna(escritorio, agente, lead, id_turno, saida)))
         if (modo != "laboratorio" and saida.estado_lead == "pausado" and lead.estado == "ativo"
                 and (enfileirar := getattr(self.repo, "enfileirar_acoes", None))):

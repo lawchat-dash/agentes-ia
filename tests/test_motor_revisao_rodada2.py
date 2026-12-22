@@ -182,7 +182,8 @@ async def test_cortesia_repetida_na_assinatura_nao_pausa():
     historico = [{"autor": "lead", "texto": "obrigado"}, {"autor": "você", "texto": cortesia}]
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [resposta(cortesia), resposta(cortesia)]})
     saida = await turno.processar(modelo, entrada(["obrigado"], etapa="assinatura", historico=historico))
-    assert saida.estado_lead is None and len(conteudos(modelo)) == 1
+    # 22/12 (dono): a segunda cortesia não tem mais resposta; continua sem pausar a IA.
+    assert saida.estado_lead is None and saida.situacao == "silencio" and not conteudos(modelo)
 
 
 async def test_dado_repetido_em_outro_formato_nao_desliga_o_anti_laco():

@@ -533,6 +533,61 @@ def _silencio_por_ruido(entrada: Entrada, limpeza: Any, saida: Saida) -> bool:
     return True
 
 
+# 22/12 (dono, conversa da Kamilla no n8n): a IA e o lead trocaram uns doze "obrigado" e "fico à disposição". Depois de uma
+# despedida respondida, outro "ok", "obrigado" ou "amém" não gera mais resposta. Só quando a última fala da casa é da IA,
+# é uma despedida e não pede nada: "ok" a uma pergunta, a um pedido de dado ou ao convite do roteiro segue respondido.
+_PALAVRA_DE_DESPEDIDA = (r"(?:ok\w*|ta|bom|bem|certo|certinho|combinado|blz|beleza|muito|muita|obrigad\w+|obg|brigad\w+|amem|gratidao|tudo|"
+                         r"valeu|vlw|de|nada|igualmente|boa|noite|tarde|dia|deus|abencoe|te|lhe|a|o|voce|vc|vcs|voces|senhora?|"
+                         r"doutora?|dra?|por|e|sua|toda|familia|que|continue|entendi|perfeito|show|joia|jesus|em|nome|pra|para|"
+                         r"tambem|tbm|fica|fique|com|tchau|ate|mais|logo|amanha|abraco|um|tenha|otim[oa]|feliz|natal)")
+_SO_DESPEDIDA_DO_LEAD = re.compile(rf"^{_PALAVRA_DE_DESPEDIDA}(?: {_PALAVRA_DE_DESPEDIDA})*$")
+_SO_EMOJI_DE_DESPEDIDA = re.compile(r"^[\s\U0001F44D\U0001F64F\U0001F44F\U0001F91D\U0001F60A\U0001F970\U0001F618\U0001F917\u2764\ufe0f"
+                                    r"\U0001F49B\U0001F49A\U0001F499\U0001F3FB-\U0001F3FF]+$")
+_CASA_SE_DESPEDIU = re.compile(
+    r"\b(?:fico (?:no aguardo|a disposicao|por aqui)|(?:estou|estarei|estamos) (?:por aqui|a disposicao|a sua disposicao)|"
+    r"(?:e so|pode) (?:me )?chamar|me chama quando|quando (?:quiser|puder|precisar)|se precisar|por nada|de nada|"
+    r"deus (?:te |lhe )?abencoe|boa noite|bom descanso|otim[oa] (?:dia|tarde|noite|semana)|ate (?:mais|logo|amanha|breve)|"
+    r"qualquer (?:coisa|duvida)|eu que agradeco|te chamo (?:amanha|n[ao]))\b")
+
+
+def _fala_de_despedida(texto: Any) -> bool:
+    bruto = str(texto or "").strip()
+    if not bruto or "?" in bruto or len(bruto) > 90:
+        return False
+    return bool(_SO_EMOJI_DE_DESPEDIDA.match(bruto) or _SO_DESPEDIDA_DO_LEAD.match(
+        re.sub(r"[^a-z0-9]+", " ", normalizar_texto(bruto)).strip()))
+
+
+def _despedida_ja_dada(entrada: Entrada) -> bool:
+    if entrada.etapa == "contratos" or not entrada.novas or not all(map(_fala_de_despedida, entrada.novas)):
+        return False
+    historico = list(entrada.historico or [])
+    fim = len(historico)
+    while fim and historico[fim - 1].get("autor") != "lead":
+        fim -= 1
+    casa, antes = historico[fim:], fim
+    while antes and historico[antes - 1].get("autor") == "lead":
+        antes -= 1
+    if not casa or any(m.get("autor") != "você" for m in casa) \
+            or not all(_fala_de_despedida(m.get("texto")) for m in historico[antes:fim]) or antes == fim:
+        return False
+    texto = " ".join(str(m.get("texto") or "") for m in casa)
+    return bool(_CASA_SE_DESPEDIU.search(normalizar_texto(texto))) and not _resposta_pede_algo(
+        [{"tipo": "texto", "texto": texto}])
+
+
+def _silencio_da_despedida(entrada: Entrada, saida: Saida) -> bool:
+    """A despedida já foi respondida uma vez: o lead fica com a última palavra. O follow-up segue marcado (pipeline)."""
+    if not (comando.duro("despedida_ja_dada") and _despedida_ja_dada(entrada)):
+        return False
+    saida.situacao, saida.motivo, saida.mensagens = "silencio", "despedida_ja_dada", []
+    saida.contexto["despedida_ja_dada"] = True
+    saida.contexto["pausa_temporaria"] = {"horas": 20}
+    saida.eventos.append(_evento("despedida_ja_dada", "info", "lead",
+                                 "Os dois já tinham se despedido e o lead só agradeceu de novo: a IA não respondeu."))
+    return True
+
+
 # Lotes seguidos sem conteúdo (SM P15): só emoji, figurinha, "k", sequência de teclado. Na 2ª vez seguida a IA retoma a
 # pergunta pendente; no 3º lote seguido de texto desconexo a equipe olha (análise humana). Nunca silêncio automático.
 LINHA_SEM_CONTEUDO = ("(sistema) O lead mandou de novo uma mensagem sem conteúdo: diga \"Quero te ajudar direitinho. "
@@ -757,7 +812,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     # Entrada do lead: anúncio, código de campanha, citação da IA, ruído do WhatsApp e repetidas saem do que vai ao
     # extrator e aos detectores (entrada.novas passa a ser o texto limpo); o modelo da etapa vê a mensagem original.
     entrada, limpeza = _limpar_entrada(entrada, produto, saida)
-    if _silencio_por_ruido(entrada, limpeza, saida):
+    if _silencio_por_ruido(entrada, limpeza, saida) or _silencio_da_despedida(entrada, saida):
         return saida
     if interno := _contato_interno(entrada):
         return _pausa_de_contato_interno(saida, interno)
@@ -1995,6 +2050,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if destino == "closer" and _familia(produto) == "auxilio_acidente" and _causa_nao_confirmada(entrada):
             guardas.append(_Guarda("causa_nao_confirmada", ORIENTACAO_CAUSA_PERGUNTADA if _ja_perguntou_a_causa(entrada)
                                    else ORIENTACAO_CAUSA_NAO_CONFIRMADA))
+        if destino == "closer" and etapa == "sdr" and _familia(produto) == "auxilio_acidente" \
+                and _carteira_em_contradicao(entrada, saida):
+            guardas.append(_Guarda("carteira_em_contradicao", ORIENTACAO_CARTEIRA_EM_CONTRADICAO))
         if _familia(produto) == "auxilio_acidente" and _afirma_clt_negada(entrada, textos_ditos):
             guardas.append(_Guarda("clt_negada", ORIENTACAO_CLT_NEGADA))
         if _familia(produto) == "auxilio_acidente" and _servidor_e_pergunta_carteira(entrada, textos_ditos):
@@ -2477,6 +2535,15 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("closer_barrado_renda_sem_mes", "aviso", "lawchat",
                                      "Renda dita por semana ou por dia, sem o valor do mês: a IA não foi ao Closer e "
                                      "perguntou a renda do mês.", etapa=etapa))
+    if destino == "closer" and "carteira_em_contradicao" in persistentes:
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = _sem_anuncio_de_passagem(mensagens)
+        mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
+        mensagens = mensagens + [{"tipo": "texto", "texto": PERGUNTA_REGISTRO_NO_DIA}]
+        saida.eventos.append(_evento("closer_adiado_carteira_em_contradicao", "info", "lawchat",
+                                     "O lead disse que não tinha carteira assinada e depois que tinha: a IA perguntou de novo, "
+                                     "uma vez, antes de ir ao Closer.", etapa=etapa))
     if destino == "closer" and "closer_sem_ano_do_acidente" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -7755,8 +7822,9 @@ MARCA_SEGUROU_O_CLOSER = "_segurou_o_closer"      # {pergunta: vezes}: nenhuma s
 _PERGUNTAS_ANTES_DO_CLOSER = {
     "closer_sem_ano_do_acidente", "closer_sem_data_do_periodo", "closer_sem_perguntar_advogado",
     "falta_antes_do_closer_aa", "falta_antes_do_closer_bpc", "renda_sem_valor_do_mes", "bpc_sem_situacao_do_pedido",
-    "causa_nao_confirmada", "closer_sem_periodo_de_graca"}
+    "causa_nao_confirmada", "closer_sem_periodo_de_graca", "carteira_em_contradicao"}
 _JA_SEGURAM_O_CLOSER = {
+    "carteira_em_contradicao",
     "closer_com_motivo_de_desqualificar", "closer_sem_ano_do_acidente",
     "closer_sem_data_do_periodo", "periodo_nao_cobre", "closer_sem_periodo_de_graca", "causa_nao_confirmada",
     "doenca_sem_acidente",
@@ -9069,6 +9137,58 @@ def _oracoes(texto: Any) -> list[str]:
 
     limpo = sem_fala_encaminhada(sem_conteudo_de_midia(str(texto or "")))
     return [n for n in map(normalizar_texto, re.split(r"[.,;:!?\n]+|\b(?:mas|por[eé]m)\b", limpo, flags=re.I)) if n]
+
+
+# "Não cheguei a fazer cirurgia" depois da pergunta da carteira responde a outra coisa (ab5e300b).
+_NAO_A_CARTEIRA = re.compile(r"^nao(?: (?:nao|senhora?|infelizmente|na epoca|nessa epoca|(?:estava|tava|era|tinha)(?: (?:nao|registrad\w*|"
+                             r"fichad\w*|carteira|registro|de carteira)(?: assinada)?)?))*$")
+
+
+def _carteira_em_contradicao(entrada: Entrada, saida: Saida) -> bool:
+    """22/12 (Sousa & Costa 65230e6b): "Não", "Não" e "Trabalhava pra empresa, mais sempre carteira assinada"; a ficha ficou
+    com CLT e o contrato saiu sem esclarecer. Negou a carteira na data e só um sim a uma pergunta NOVA, ou a frase que fala
+    da data, desfaz. Pergunta uma vez só."""
+    from app.cerebro import resposta_curta
+
+    if str(saida.fatos_depois.get("vinculo_na_data") or "") != "clt" or _ia_ja_disse(entrada, PERGUNTA_REGISTRO_NO_DIA) \
+            or _segurado_especial(entrada, saida) or _negou_registro_por_ultimo(entrada):   # este já vai ao Período de Graça
+        return False
+    negou, pergunta, nova = False, "", True
+    for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
+        if m.get("autor") != "lead":
+            if "?" in str(m.get("texto") or ""):
+                pergunta, nova = normalizar_texto(resposta_curta.ultima_pergunta([m])), True
+            continue
+        oracoes = _oracoes(m.get("texto"))
+        fala = " ".join(oracoes)
+        da_data = bool(_PERGUNTA_DO_REGISTRO_NA_DATA.search(pergunta)) and not resposta_curta.carteira_de_outro_tempo(pergunta)
+        if any(_REGISTRADO_NA_DATA.search(o) for o in oracoes):
+            negou = False
+        elif any(_NEGOU_REGISTRO.search(o) and not _REGISTRO_DE_ANTES.search(o) for o in oracoes) or (
+                da_data and nova and oracoes and _NAO_A_CARTEIRA.match(oracoes[0]) and not _AFIRMOU_REGISTRO.search(fala)):
+            negou = True
+        elif negou and da_data and nova and _CONFIRMA_O_REGISTRO.search(fala):
+            negou = False
+        nova = False
+    return negou
+
+
+ORIENTACAO_CARTEIRA_EM_CONTRADICAO = (
+    "O lead disse que NÃO estava de carteira assinada na época do acidente e depois disse o contrário. Isso decide o caso: não "
+    "passe para o Closer ainda. Deixe transferir_para vazio e pergunte só isto, uma vez: "
+    "\"Só pra eu não errar: no dia do acidente você estava registrado com carteira assinada?\"")
+
+
+def _negou_na_pergunta_do_dia(entrada: Entrada) -> bool:
+    """ "Não" à pergunta que desfaz a contradição: vale mais que o CLT que ficou na ficha."""
+    negou, perguntou = False, False
+    for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
+        if m.get("autor") != "lead":
+            perguntou = normalizar_texto(PERGUNTA_REGISTRO_NO_DIA)[:50] in normalizar_texto(str(m.get("texto") or ""))
+        elif perguntou:
+            negou = bool(_NAO_A_CARTEIRA.match((_oracoes(m.get("texto")) or [""])[0]))
+            perguntou = False
+    return negou
 
 
 def _negou_registro_por_ultimo(entrada: Entrada) -> bool:
@@ -11555,7 +11675,8 @@ def _sem_vinculo_na_data_pelo_lead(entrada: Entrada, saida: Saida) -> bool:
     if _saiu_antes_do_acidente(fatos):
         return True
     return _saiu_meses_antes(fatos.get("demissao_meses_antes_do_acidente")) or (
-        _negou_registro_por_ultimo(entrada) if vinculo == "clt" else _lead_disse_sem_registro(entrada))
+        _negou_registro_por_ultimo(entrada) or _negou_na_pergunta_do_dia(entrada) if vinculo == "clt"
+        else _lead_disse_sem_registro(entrada))
 
 
 def _saiu_meses_antes(meses: Any) -> bool:

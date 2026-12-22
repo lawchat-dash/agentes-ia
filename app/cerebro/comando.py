@@ -24,6 +24,7 @@ DURO: dict[str, str] = {
     "perigo_agora": "violência agora: a equipe é avisada",
     "combinou_outro_dia": "o lead pediu outro dia: despedida curta, sem cobrar nada",
     "so_despedida": "o lead pediu um tempo: despedida curta, sem cobrar nada",
+    "despedida_ja_dada": "os dois já se despediram e o lead só mandou outro ok ou obrigado: não responde (dono, 22/12)",
     "recusou_dados": "o lead recusou passar os dados: não se pede de novo na mesma hora",
     "transferencia_segurada_lead_desistiu": "o lead desistiu: não passa de etapa",
     # ---- dado errado ou inventado, garantia de resultado, dizer que é advogada
@@ -79,6 +80,7 @@ DURO: dict[str, str] = {
     "nova_entrada_por_cima": "oferece nova entrada com outro escritório talvez no caso",
     "advogado_negado": "diz que há advogado quando o lead negou",
     "closer_sem_perguntar_advogado": "a pergunta do advogado nunca foi feita",
+    "carteira_em_contradicao": "o lead disse que não tinha carteira e depois que tinha: pergunta uma vez antes (dono, 22/12)",
     # ---- documento: a falta dele nunca desqualifica (dono, 21/12), em nenhum escritório
     "desqualificar_sem_documento": "dispensar o lead por não ter documento médico",
     "closer_sem_ano_do_acidente": "o ano do acidente é o mínimo para ir ao Closer (19/12)",
