@@ -303,6 +303,37 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/55%20-%20Lucas%20Campos%20Caneri/",
         "partes_em_texto": ["Objeção - Você é robô"],
     },
+    70: {
+        # 22/12: FLUXO GERAL do n8n; numero por Z-API ("Trafego Pago (sem API)"). Contrato pelo TramitaSign, nao pela ZapSign.
+        "nome": "Frederico Martins Advocacia",
+        "company_id": "f268800d-4c73-4b8f-b1eb-1a3209497892",
+        "id_uuid_n8n": "364d937a-75f9-40ef-9907-5cf3e3b25911",
+        "tabela_memoria": "fredericomartins",
+        "numero_ia": "5521936189065",
+        "agente_nome": "Graziele",
+        "conversa_sem": [],
+        "midias": [
+            ("videoinicialPTV.mp4", "Video Inicial"),
+            ("comofuncionaoauxilio.ogg", "Como Funciona o Auxílio-Acidente"),
+            ("honorarios.ogg", "Honorários"),
+            ("assinaturadocontrato.ogg", "Como Fazer a Assinatura"),
+            ("VideoAssinatura.mp4", "Vídeo Como Fazer a Assinatura"),
+            ("ContratoAssinado.mp4", "geral:contrato_assinado"),
+            ("1-Tenho-medo-de-golpe-ja-fui-enganado.ogg", "Objeção - Medo de golpe"),
+            ("objecao_distancia.ogg", "Objeção - Distância"),
+            ("esta_caro.ogg", "Objeção - Está caro"),
+            ("vou_desistir.ogg", "Objeção - Vou desistir"),
+            ("preciso_pensar.ogg", "Objeção - Preciso pensar"),
+            ("demora.ogg", "Objeção - Demora"),
+            ("objecao_inseguranca.ogg", "Objeção - Estou inseguro"),
+            ("ja_tentei_e_negaram.ogg", "Objeção - Já tentei e negaram"),
+            ("nao_tenho_tempo_agora.ogg", "Objeção - Não tenho tempo"),
+            ("nao_poder_trabalhar.ogg", "Objeção - Não poder trabalhar"),
+            ("objecao_audio.ogg", "Objeção - Me enviar um áudio"),
+        ],
+        "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/Frederico%20Martins/",
+        "partes_em_texto": ["Objeção - Você é robô"],
+    },
 }
 PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 
