@@ -271,6 +271,38 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "midias": [],
         "partes_em_texto": [],
     },
+    55: {
+        # 22/12: FLUXO GERAL do n8n (tabelas compartilhadas); numero por Z-API.
+        "nome": "Lucas Campos Caneri",
+        "company_id": "a0c45aec-3624-4835-903f-914097d9a594",
+        "id_uuid_n8n": "1cf81359-e719-436a-a178-e77c1ab6c178",
+        "tabela_memoria": "lucascamposcaneri",
+        "numero_ia": "5519989432582",
+        "painel_crm": "10ee40a2-d40e-45ed-941a-d98eb843d076",
+        "agente_nome": "Júlia",
+        "conversa_sem": [],                # dono, 22/12: traz tudo, inclusive a conversa de quem assinou
+        "midias": [
+            ("videoPTV.mp4", "Video Inicial"),
+            ("comofuncionabeneficio.ogg", "Como Funciona o Auxílio-Acidente"),
+            ("honorarios.ogg", "Honorários"),
+            ("audioassinatura.ogg", "Como Fazer a Assinatura"),
+            ("videoassinaturacontrato.mp4", "Vídeo Como Fazer a Assinatura"),
+            ("contratoassinado.ogg", "geral:contrato_assinado"),
+            ("medodegolpe.ogg", "Objeção - Medo de golpe"),
+            ("distancia.ogg", "Objeção - Distância"),
+            ("estacaro.ogg", "Objeção - Está caro"),
+            ("voudesistir.ogg", "Objeção - Vou desistir"),
+            ("precisopensar.ogg", "Objeção - Preciso pensar"),
+            ("demora.ogg", "Objeção - Demora"),
+            ("inseguro.ogg", "Objeção - Estou inseguro"),
+            ("negaram.ogg", "Objeção - Já tentei e negaram"),
+            ("naotenhotempo.ogg", "Objeção - Não tenho tempo"),
+            ("naopodemaistrabalhar.ogg", "Objeção - Não poder trabalhar"),
+            ("possoenviaraudio.ogg", "Objeção - Me enviar um áudio"),
+        ],
+        "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/55%20-%20Lucas%20Campos%20Caneri/",
+        "partes_em_texto": ["Objeção - Você é robô"],
+    },
 }
 PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 
