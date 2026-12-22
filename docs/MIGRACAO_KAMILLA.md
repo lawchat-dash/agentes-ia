@@ -62,6 +62,7 @@ Não usar: Honorarios, Honorarios2 e hon (antigos) e `audio_contrato_assinado.og
 - Regina ativa no 7869, contrato e aviso de assinatura ligados, follow-up 1, 5, 22, 72 e 168 h com os modelos aprovados. 3.377 leads antigos protegidos.
 - Teste do início ao fim com a configuração real e a IA simulada (sem OpenAI): abertura, passagem de etapas, áudios, contrato, vídeo + link (30 s), assinatura, vídeo + checklist (30 s), cards. Desqualificação e as 5 etapas do follow-up também.
 - Contrato gerado de verdade com os dados do sistema (4 documentos sem campo vazio) e apagado. Cláusula 3 = o que a Regina fala.
-- 147 assinados no painel: os 146 conferidos e mais um (final 7791) que o escritório confirmou na conversa em 31/03 e o n8n não marcou.
+- 149 assinados no painel: os 146 conferidos e mais três (finais 7791, 2124 e 5377) que as conversas exatas da Helena mostraram assinados e o n8n não marcou.
+- 157.439 mensagens exatas da Helena no lugar das do n8n: nenhuma repetida, nenhum lead sem conversa.
 - CEP mandado sem a palavra "CEP" e junto do CPF, sem a IA ter pedido, é ignorado de propósito: ela pede de novo.
 - O follow-up não conhece feriado: toques podem cair em 25/12.
