@@ -1377,9 +1377,18 @@ def _conversa_ja_seguiu(historico: list[dict[str, Any]], assunto: str) -> bool:
     return False
 
 
-def alvo_da_retomada(historico: list[dict[str, Any]]) -> tuple[str, str]:
+def alvo_da_retomada(historico: list[dict[str, Any]], fatos: dict[str, Any] | None = None) -> tuple[str, str]:
     """De onde retomar: ("pendente", a pergunta) | ("leve", "") quando ela já foi feita 2 vezes e o lead não respondeu |
-    ("proxima", a pergunta esgotada) quando ele falou do assunto sem fechar a resposta | ("", "") sem pergunta parada."""
+    ("proxima", a pergunta esgotada) quando ele falou do assunto sem fechar a resposta | ("respondida", a pergunta) quando a
+    resposta já está nos fatos | ("", "") sem pergunta parada."""
+    # 23/12 (Sousa & Costa 5782e449): "me acidentei antes de ontem" (dezembro de 2026 anotado) e três follow-ups pedindo a data.
+    if fatos and (feita := next((p for p in (pergunta_pendente(historico), (_essencial_sem_resposta(historico) or ("",))[0])
+                                 if p and pergunta_o_que_ja_sabe([p], fatos)), "")):
+        return "respondida", feita
+    return _alvo_sem_fatos(historico)
+
+
+def _alvo_sem_fatos(historico: list[dict[str, Any]]) -> tuple[str, str]:
     from app.cerebro import insistencia
 
     if essencial := _essencial_sem_resposta(historico):
@@ -1412,7 +1421,11 @@ _CONTE_DO_SEU_JEITO = re.compile(r"\b(?:o que|como) (?:foi que )?(?:aconteceu|fo
                                  r"\bcomo (?:esta|tem sido|ficou|e) (?:o|a|seu|sua|no) (?:dia|rotina|trabalho)\b")
 
 
-def desvio_da_retomada(textos: list[str], historico: list[dict[str, Any]]) -> str | None:
+_CONFIRMA_A_DATA = re.compile(r"\b(?:foi|aconteceu|acidente|acidentou)\b.*\b(?:mes|ano|anos|dias|semanas?|antes|janeiro|fevereiro|marco|abril|maio|"
+                              r"junho|julho|agosto|setembro|outubro|novembro|dezembro)\b")
+
+
+def desvio_da_retomada(textos: list[str], historico: list[dict[str, Any]], fatos: dict[str, Any] | None = None) -> str | None:
     """A retomada pula a pergunta que ficou parada ou repete uma que a casa já fez 2 vezes. Devolve o porquê."""
     from app.cerebro import turno
 
@@ -1425,7 +1438,10 @@ def desvio_da_retomada(textos: list[str], historico: list[dict[str, Any]]) -> st
         # "Posso começar a sua ficha?" e "conseguiu entender?" são convite, não dado: voltam em outro toque.
         if len(_normal(q)) >= 15 and not _CONVITE.search(_normal(q)) and sum(turno._mesmo_assunto_da_pergunta(q, f) for f in feitas) >= 2:
             return "a mesma pergunta pela 3ª vez"
-    modo, alvo = alvo_da_retomada(historico)
+    modo, alvo = alvo_da_retomada(historico, fatos)
+    if modo == "respondida" and "acidente" in _dados_pedidos(alvo) and any(
+            _CONFIRMA_A_DATA.search(_normal(q)) and not _CONTE_DO_SEU_JEITO.search(_normal(q)) for q in perguntas):
+        return "pergunta de novo a data que a pessoa já disse"
     if modo not in ("pendente", "leve"):
         return None
     do_alvo = _dados_pedidos(alvo) if alvo else set()
@@ -1450,7 +1466,7 @@ def reserva_da_retomada(historico: list[dict[str, Any]], primeiro: str, fatos: d
     ola = f"Oi, {primeiro}!" if primeiro else "Oi!"
     if trava_do_lead(historico, etapa):
         return None                                   # medo ou preço: a abordagem responde isso, não a pergunta do CPF
-    modo, alvo = alvo_da_retomada(historico)
+    modo, alvo = alvo_da_retomada(historico, fatos)
     if modo == "pendente" and _dados_pedidos(alvo) and len(alvo) <= 160 and not _SE_APRESENTOU.search(_normal(alvo)) \
             and not pergunta_o_que_ja_sabe([alvo], fatos) and not desvio_da_retomada([alvo], historico):
         return (f"{ola} Só faltou uma coisinha para eu olhar o seu caso 🙂\n\n*{alvo[:1].upper()}{alvo[1:]}*\n\n"
@@ -1479,7 +1495,7 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None, toque:
     if combinado:
         return ("(sistema) " + combinado + "Depois, continue o roteiro pelo ponto em que a conversa parou, com UMA pergunta "
                 "que a pessoa ainda não respondeu.")
-    modo, pendente = alvo_da_retomada(historico)
+    modo, pendente = alvo_da_retomada(historico, toque.fatos if toque else None)
     linhas = []
     esgotada = insistencia.pergunta_esgotada(historico) if modo == "proxima" else None
     ja_retomou = bool(toque and (toque.enviados or toque.passo > 0))
@@ -1502,6 +1518,10 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None, toque:
                       "essa mesma informação de um jeito bem mais fácil (sim ou não, ou duas opções). Não pule para "
                       "outra pergunta do roteiro e não aja como se a pessoa tivesse respondido (nada de \"Tá certo\", "
                       "\"Perfeito\", \"Agora\" ou \"Só falta\" no começo).")
+    elif modo == "respondida":
+        linhas.append(f"A pergunta \"{pendente}\" JÁ FOI RESPONDIDA pela pessoa: não a faça de novo, nem para confirmar. "
+                      "Retome pela PRÓXIMA pergunta do roteiro que ela ainda não respondeu.")
+        pendente = ""
     elif modo == "leve":
         # 17/12 (manhã, ~10 leads: Elson a3c163c0, Paloma 2cb1b62b, Viana 00d89078...): o lead nunca respondeu a data do
         # acidente e o toque veio "Tudo bem, sem problema se não lembrar a data... estava de carteira assinada?" ou "Só
@@ -1941,7 +1961,7 @@ def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sis
         return motivo
     if sabido := pergunta_o_que_ja_sabe(textos, toque.fatos):
         return f"pergunta o que a pessoa já informou ({sabido})"
-    return desvio_da_retomada(textos, historico)
+    return desvio_da_retomada(textos, historico, toque.fatos)
 
 
 # "Você comentou que ..." e o que vem logo depois (AA P01 / Autismo P26: a retomada citava o que o lead nunca disse).

@@ -1395,8 +1395,12 @@ REGRA_MIDIA = """Áudios e mídias do roteiro
 # Origem: REGRAS_CONVERSA e REGRAS_NAO_INVENTAR até 29/11 (tickets, conversas reais de 01/2026 e noites 1 e 2).
 REGRAS_DE_SITUACAO = {
     # Luto (BPC Idoso P04): convite sem pergunta; beneficiário morto vai para a equipe.
-    "luto": ("O lead contou que alguém próximo morreu: acolha sem pergunta do roteiro nesta resposta e feche com um "
-             "convite (\"Sinto muito pela sua perda. Fica à vontade: quando quiser seguir, é só me chamar aqui.\"). Se "
+    # 23/12 (Fernando 62dcad36, Elson 9f46161d): "o pai dos meninos faleceu, me ajude" e uma morte de 7 anos atrás recebiam o
+    # convite e a conversa parava. Quase toda morte citada é história do caso: seguir é o normal, parar é a exceção.
+    "luto": ("O lead contou que alguém próximo morreu. O normal é acolher em 1 frase (\"Sinto muito pela sua perda.\"), "
+             "responder ao que ele pediu e seguir com a próxima pergunta. Só pare, sem pergunta do roteiro e com o convite "
+             "(\"Fica à vontade: quando quiser seguir, é só me chamar aqui.\"), se a morte é destes dias e é o assunto da "
+             "mensagem, ou se ele pedir um tempo; com pedido de ajuda ou dúvida na mensagem, nunca pare. Se "
              # 20/12 (Fernando 38415007): a irmã falecida recebia BPC; a lead pedia o dela e foi para a análise.
              "quem morreu é a pessoa para quem este pedido seria feito, marque notificacao analise_humana, diga que a equipe "
              "continua o atendimento, sem convite, e não siga o roteiro. Parente falecido que recebia benefício é só "

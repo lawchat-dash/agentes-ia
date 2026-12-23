@@ -134,3 +134,11 @@ async def test_em_silencio_a_fila_julga_e_registra_sem_mexer_no_lead():
     assert d["modo"] == "silencioso" and d["agiu"] == "" and d["de"] == "sdr" and d["custo_usd"] == 0.01
     a = supervisor.acao("l1", "t1", "sdr", "closer")
     assert a["tipo"] in SEM_HELENA and a["tipo"] in DESCRICOES and hasattr(Executor, "_" + a["tipo"])
+
+
+async def test_em_duvida_a_ia_esclarece_uma_vez():
+    # 23/12 (22/12: carteira "não", "não" e "sempre carteira assinada"): resposta confusa do que decide o direito.
+    duvida = {**ERRADA, "veredito": "duvida", "pergunta": "No dia do acidente você era registrado?"}
+    saida = await rodar(duvida, [PASSA, resposta("Só pra eu não errar: no dia do acidente você era registrado?")])
+    assert saida.etapa_depois == "sdr" and evento(saida)["detalhe"]["agiu"] == "refez"
+    assert any("registrado?" in t for t in textos(saida))

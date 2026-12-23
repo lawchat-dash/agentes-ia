@@ -31,6 +31,8 @@ LIGAR_DEPOIS_DE = 30
 # 21/12: das 37 primeiras trocas ele discordou de 9, e 8 eram alarme falso: cobrava a "linha do sistema" (interna, que ele não
 # via), seguro-desemprego quando a data já decidia e confirmação do que o lead tinha dito. Mudou o que ele lê e a regra: a
 # contagem até decidir recomeça. Suba a versão sempre que mudar SISTEMA ou o conteúdo.
+# 23/12: entrou a resposta duvidosa (item 8), sem subir a versão de propósito: a "errada", que segura a troca, não mudou, e a
+# "duvida" só pede para a IA perguntar (leve, ela decide). Subir desligaria a proteção que já funciona por 30 trocas.
 VERSAO = 2
 TROCAS = {("sdr", "closer"), ("periododegraca", "closer"), ("sdr", "desqualificado"),
           ("periododegraca", "desqualificado"), ("closer", "desqualificado")}
@@ -55,7 +57,8 @@ Como decidir:
 2. Passagem para o CLOSER (qualificou): só duas coisas contam. (a) O LEAD disse algo que desqualifica pela régua. (b) Nunca \
 foi perguntado nem dito algo que DECIDE se ele tem direito: se já tem advogado neste pedido; no auxílio-acidente, mais ou \
 menos quando foi o acidente e se trabalhava de carteira (ou era segurado) na época; no BPC, a renda da casa e se já recebe \
-benefício. Pergunta feita e respondida de qualquer jeito vale; "não sei" vale. Detalhe que não decide o direito (documento \
+benefício. Pergunta feita e respondida vale, mesmo com poucas palavras; "não sei" vale. Resposta que não dá para entender \
+não vale como resposta (item 8). Detalhe que não decide o direito (documento \
 médico, exames, por quanto tempo recebeu auxílio-doença, mês exato, outras rendas miúdas) a equipe vê depois: nunca é \
 motivo de "errada", mesmo que o roteiro peça.
 3. Passagem para o DESQUALIFICADO: ache o motivo e a prova dele na fala do LEAD. Pergunta da atendente, texto de anúncio e \
@@ -66,6 +69,13 @@ descrição de imagem não são prova. Veja se o lead corrigiu ou explicou outra
 6. Já vale como resposta, sem precisar confirmar: recebeu auxílio-doença por este acidente, ou contou do emprego na época ("trabalhava no banco", "nas minhas férias", profissão na carteira) = era segurado; já tem processo deste pedido com outro escritório = tem advogado, desqualifica. MEI, autônomo ou RPA na data, sem carteira recente, não dá direito.
 7. Lead que hesitou ("vou agradecer", "faz muito tempo") mas continuou respondendo não desistiu: a passagem está certa. Um "sim" que responde a outra pergunta não vale como resposta da pergunta do advogado.
 
+8. RESPOSTA DUVIDOSA. Só para o que DECIDE o direito (item 2 e o motivo da desqualificação), confira se a resposta do lead é \
+clara. Não é clara quando: ele disse coisas opostas ("não", "não" e depois "sempre carteira assinada"); a frase não faz \
+sentido e parece áudio mal transcrito ("carteira assim, nada"); foi um "sim" seco a uma pergunta com duas opções ("ou"); a \
+resposta fala de outro acidente ou de outra pessoa; ou as datas não combinam (acidente em 2007, saída do emprego em 2023). \
+Nesses casos, se ele não esclareceu depois, é "duvida", com a pergunta que esclarece. Resposta curta mas clara ("não", \
+"registrado", "2019") nunca é duvidosa.
+
 veredito = "certa" quando a troca segue o roteiro e a régua, mesmo que a IA tenha explicado mal.
 veredito = "errada" só com razão concreta: falta uma pergunta que o roteiro exige antes da passagem, há um motivo de \
 desqualificar dito pelo lead (na passagem ao Closer), ou o motivo da desqualificação não está provado ou não desqualifica.
@@ -73,8 +83,9 @@ veredito = "duvida" quando falta informação para saber. Na dúvida, "duvida", 
 
 {_REGUA}
 SAÍDA: prova = a fala exata do lead que sustenta o veredito ("" se não houver); explicacao = 1 ou 2 frases simples, para \
-quem não é advogado; pergunta = se "errada", a UMA pergunta curta e gentil que a atendente deve fazer agora ao lead para \
-continuar a conversa (a que falta, ou a confirmação do motivo); se não, ""."""
+quem não é advogado; pergunta = se "errada" ou "duvida", a UMA pergunta curta e gentil que a atendente deve fazer agora ao lead para \
+continuar a conversa (a que falta, ou a confirmação do motivo; na resposta duvidosa, de sim ou não, com as palavras do lead); \
+se "certa", ""."""
 
 
 def modo() -> str:
@@ -157,6 +168,14 @@ def orientacao(d: dict[str, Any]) -> str:
     return (f"O supervisor releu a conversa e discorda da passagem para {d['para']}: {d['explicacao']} Não faça a "
             "passagem nesta resposta (transferir_para vazio): continue a conversa"
             + (f" e pergunte: \"{d['pergunta']}\"" if d.get("pergunta") else "") + ".")
+
+
+def orientacao_da_duvida(d: dict[str, Any]) -> str:
+    """23/12 (auditoria de 22/12: Joselei, Vangleibson, Cleber, Luciano, Daniel): a resposta que decidia o direito era confusa ou
+    contraditória, foi aceita como certa e o lead passou de etapa. Agora a IA esclarece uma vez antes."""
+    return (f"Antes de passar para {d['para']}, releia a conversa: uma resposta que decide o caso não ficou clara. "
+            f"{d['explicacao']} Se o lead não esclareceu, não passe agora (transferir_para vazio) e pergunte só isto: "
+            f"\"{d['pergunta']}\" Se ele já esclareceu, siga.")
 
 
 def descricao(d: dict[str, Any]) -> str:

@@ -101,6 +101,7 @@ class Entrada:
     # Supervisor das trocas (app/supervisor.py, dono 20/12): modelo que relê a conversa antes de a passagem para o Closer ou
     # para o Desqualificado valer. None = não julga aqui (desligado, ou ainda em silêncio: aí julga na fila, depois).
     modelo_supervisor: str | None = None
+    esclarecer: str = ""        # 23/12: a pergunta com que o supervisor pediu para esclarecer uma resposta confusa
 
 
 @dataclass
@@ -1773,6 +1774,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             await _supervisionar(modelo, entrada, produto, saida, etapa, destino, textos)
             if (julgado := saida.contexto.get("supervisor")) and julgado["veredito"] == "errada":
                 guardas.append(_Guarda("supervisor_discorda", supervisor.orientacao(julgado)))     # leve: a IA refaz
+            elif julgado and julgado["veredito"] == "duvida" and julgado.get("pergunta"):
+                entrada.esclarecer = julgado["pergunta"]
+                guardas.append(_Guarda("supervisor_em_duvida", supervisor.orientacao_da_duvida(julgado)))  # leve: ela decide
         if sem_fonte := base_conhecimento.guarda_de_fonte(entrada, textos, sistema, "\n".join(linhas), etapa=etapa):
             guardas.append(_Guarda("fato_sem_fonte", sem_fonte))    # valor/prazo fora de toda fonte: refaz uma vez (leve)
         guardas += _guardas_de_midia(entrada, mensagens, permitidas, ja_enviadas)
@@ -2892,6 +2896,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                     mensagens = [{"tipo": "texto", "texto": julgado["pergunta"]}]
             else:
                 julgado["agiu"] = "refez"
+        elif julgado["veredito"] == "duvida" and entrada.esclarecer and not destino:
+            julgado["agiu"] = "refez"
         saida.eventos.append(_evento(supervisor.EVENTO, "aviso" if julgado["veredito"] == "errada" else "info", "lawchat",
                                      supervisor.descricao(julgado), **julgado))
     pedido_ao_portao = destino
@@ -4142,6 +4148,14 @@ def _resumo_de_um_item(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # "R$ 1.500", "12.345", e-mail, site e inicial de nome ("Walfrides W. Martins", Elson 43f4a13c) não se partem no ponto.
 _FRASE = re.compile(r"(?:[^.!?\n]|\.(?=[a-z0-9])|(?<=\s[A-Z])\.(?=\s?[A-Z]))+[.!?]*")
 _SAUDACAO = re.compile(r"^\s*(?:ola|oi|bom dia|boa tarde|boa noite|seja bem vind\w*|me chamo|aqui e)\b")
+# 23/12 (4ebe8425, f657e38f, 4144f3bd): "as dores aumentando, tomei vários remédios por conta, tentei pilates e nada resolvia"
+# é a história do tratamento, e saiu o CVV com a conversa pausada. Remédio seguido de tratamento, dor ou de que não
+# adiantou não é risco; "de uma vez", "pra dormir e não acordar" e "pra morrer" continuam sendo.
+_NAO_E_TRATAMENTO = (
+    r"(?!(?!.{0,120}\b(?:de uma (?:so )?vez|ao mesmo tempo|acordar|morrer|sumir|acabar com (?:tudo|a dor|essa dor|(?:o |meu |esse )*sofrimento)|me matar|overdose)\b)"
+    r".{0,120}\b(?:por (?:minha )?conta(?: propria)?|dor(?:es)?|pilates|fisioterapia\w*|quiropra\w*|tratamento\w*|medic[oa]\w*|"
+    r"exames?|hospital|receit\w*|inss|cirurgia|infiltrac\w*|inflam\w*|nao (?:\w+ )?(?:resolv\w*|adiant\w*|melhor\w*|passou|"
+    r"fic(?:ou|a) bo[ma]|fez efeito)|nada (?:resolv\w*|adiant\w*))\b)")
 _RISCO_A_VIDA = re.compile(
     r"\b(?:me matar|vou me matar|quero morrer|queria morrer|prefiro morrer|vontade de morrer|tirar (?:a )?minha (?:propria )?vida|"
     r"acabar com (?:a )?minha vida|suicid\w*|nao quero mais viver|sem vontade de viver|nao aguento mais viver|"
@@ -4164,7 +4178,7 @@ _RISCO_A_VIDA = re.compile(
     r"contra (?:a )?minha (?:propria )?vida|tentativa de (?:me matar|tirar (?:a )?minha vida)|"
     # 12/12 (lead real, Elson): "veio mim dopei / se não eu ia fazer merda" passou sem o CVV nem o aviso à equipe.
     r"me dopei|m[ei]m dopei|ia fazer (?:uma )?(?:merda|besteira|bobagem)(?: comigo)?|fazer (?:uma )?(?:merda|besteira|"
-    r"bobagem) comigo|tomei (?:um monte de|varios|todos os|a cartela de) (?:remedios?|comprimidos?)|"
+    r"bobagem) comigo|tomei (?:um monte de|varios|todos os|a cartela de) (?:remedios?|comprimidos?)" + _NAO_E_TRATAMENTO + "|"
     # 18/12 (Elson 20dafc5f, sem família e dormindo na rua): "Tenho vontade de matar", sem dizer quem. Com alvo dito
     # ("vontade de matar ele", "matar a saudade") não
     # entra, nem "ele tem vontade de matar" (o filho, no BPC) ou "não tenho vontade de matar".
@@ -5971,7 +5985,18 @@ def _e_bpc(familia: str) -> bool:
 
 # "Como conseguiram meu contato?" (AA P30, BPC P29, Autismo P36, conversas reais): a IA inventava "você se cadastrou no
 # nosso site" ou "uma amiga indicou". A linha diz como a conversa começou, pelo 1º autor da conversa e pelo anúncio.
+# 23/12 (Sousa & Costa ea40404a e umas 40 falas reais de 21 dias): "onde arrumou meu contato", "quem deu meu número",
+# "como sabe o número do meu telefone" e "por que entrou em contato comigo" passavam, e a IA dizia que não tinha registro.
+# Com "ele/eles" (outro escritório) não entra.
+_QUEM_E_VOCE = r"(?:(?:e |foi )?(?:que )?(?:o senhor |a senhora |voces? |vcs? |ces? |tu )?)"
+_O_MEU_CONTATO = (r"(?:(?:o|no|do|esse|desse) )*(?:(?:numero|contato) d[oe] )?meu (?:contato|numero|telefone|celular|zap|whats\w*)")
 _COMO_ACHOU_MEU_CONTATO = re.compile(
+    r"\b(?:como|onde|aonde|donde) " + _QUEM_E_VOCE + r"(?:consegui\w*|ach(?:ou|aram)|peg(?:ou|aram)|arrum(?:ou|aram)|arranj(?:ou|aram)|"
+    r"encontr(?:ou|aram)|descobr\w+|tir(?:ou|aram)|obte(?:ve|veram)|sabem?|souberam|tem) " + _O_MEU_CONTATO + r"\b|"
+    r"\bquem (?:e |foi |que |ele )*(?:te |ti |lhe |me )?(?:deu|passou|mandou|adicionou) (?:(?:pra|para) (?:voces?|vcs?) )?"
+    r"(?:" + _O_MEU_CONTATO + r"|(?:o )?contato (?:pra|para) (?:voces?|vcs?))\b|"
+    r"(?:\bpor que|^\W*porque) (?:o senhor |a senhora |voces? |vcs? )?(?:entrou|entraram) em contato comigo\b|"
+    r"\bvoces? (?:que|foram quem) (?:entrou|entraram) (?:em contato comigo|no meu contato)\b|"
     r"como (?:conseguiram|conseguiu|acharam|achou|pegaram|pegou) (?:o )?meu (?:contato|numero)|"
     r"quem (?:te|lhe|passou|que passou) ?(?:passou )?(?:o )?meu (?:contato|numero)|"
     r"de onde (?:tiraram|pegaram|tirou|pegou) (?:o )?meu (?:contato|numero)")
@@ -6000,6 +6025,9 @@ def _linha_da_origem(entrada: Entrada, produto: Any, saida: Saida) -> str | None
                                                      "sobre o benefício"))
     if anuncio:
         linha += f"; a 1ª mensagem foi o texto do anúncio: pode dizer que ele chegou pela mensagem do anúncio sobre {beneficio}"
+    if pelo_lead:
+        linha += (". Responda isso logo na primeira frase; não diga que não sabe ou que não tem registro de como o contato "
+                  "chegou")
     return linha + "."
 
 
@@ -9375,6 +9403,9 @@ def _pessoas_na_casa_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> 
             return
 
 
+_DESCRICAO_DE_MIDIA = re.compile(r"\[O lead enviou |O que d[aá] para ver", re.I)
+
+
 def renda_listada(fala: str) -> float | None:
     """Soma de uma fala que lista a renda de duas ou mais pessoas, cada parte com um valor. None se alguma parte que
     fala de renda vier sem valor claro, se houver programa social ou gente de fora do grupo."""
@@ -9383,6 +9414,8 @@ def renda_listada(fala: str) -> float | None:
     normal = normalizar_texto(fala)
     if _PROGRAMA_SOCIAL.search(normal) or _FORA_DO_GRUPO.search(normal):
         return None
+    if _DESCRICAO_DE_MIDIA.search(str(fala or "")):
+        return None     # 23/12 (Elson 02c2e576): "desde 02/2025 ... em 2025", da foto do laudo, virou renda de R$ 4.050
     # "Minha filha recebe pensão alimentícia, 800 reais" fica numa parte só (a vírgula não separa).
     partes = [p for p in re.split(r"\n+|[;.](?!\d)|,? e (?=(?:eu|minha|meu|ele|ela|o pai|a mae|o marido|a esposa)\b)",
                                   str(fala or "")) if p.strip()]
@@ -9644,7 +9677,7 @@ def _renda_junta(entrada: Entrada, produto: Any, saida: Saida) -> None:
 
     if not _e_bpc(_familia(produto)):
         return
-    fala = " ".join(entrada.novas)
+    fala = " ".join(t for t in entrada.novas if not _DESCRICAO_DE_MIDIA.search(str(t or "")))   # ano do laudo não é renda
     normal = normalizar_texto(fala)
     valores = valores_em_reais(fala)
     if len(valores) != 1:
@@ -10933,6 +10966,8 @@ def _pergunta_pela_terceira_vez(entrada: Entrada, textos: list[str]) -> str | No
     fibromialgia afeta...?" 4 a 9 vezes; piloto real (29/11): paráfrase. O lead pedindo para repetir ou explicar libera."""
     if _liberou_repetir(entrada, reenvio=False) or _anuncio_de_novo(entrada):
         return None                     # pediu para explicar ou corrigiu um dado: perguntar de novo é o certo
+    if entrada.esclarecer:
+        return None                     # resposta contraditória do que decide o direito: esclarecer uma vez não é laço
     feitas = [normalizar_texto(q) for m in entrada.historico if m.get("autor") in _FALAS_DA_CASA
               for q in _PERGUNTA.findall(str(m.get("texto") or ""))]
     for texto in textos if not _liberou_repetir(entrada) else []:
