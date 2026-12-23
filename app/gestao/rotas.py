@@ -1436,6 +1436,7 @@ class ConfigZapSign(BaseModel):
     lembretes: dict[str, Any] | None = None
     midia_pos_assinatura: dict[str, Any] | None = None
     midia_pos_assinatura_sem_auxilio_doenca: dict[str, Any] | None = None     # outro vídeo para quem não recebeu
+    midia_depois_da_confirmacao: dict[str, Any] | None = None                 # 2ª mídia, depois do texto
 
 
 ZAPSIGN_DE_OUTRO_ESCRITORIO = ("Este token da ZapSign já está ligado a outro escritório. Cada escritório usa o token da "
@@ -1589,7 +1590,7 @@ async def configurar_zapsign(dados: ConfigZapSign, pedido: Request, ctx: Context
     if dados.lembretes is not None:
         horas = sorted({float(h) for h in dados.lembretes.get("horas") or [] if 0.5 <= float(h) <= 240})[:5]
         config["lembretes"] = {"ativo": bool(dados.lembretes.get("ativo", True)), "horas": horas}
-    for campo in ("midia_pos_assinatura", "midia_pos_assinatura_sem_auxilio_doenca"):
+    for campo in ("midia_pos_assinatura", "midia_pos_assinatura_sem_auxilio_doenca", "midia_depois_da_confirmacao"):
         midia = getattr(dados, campo)
         if midia is None:
             continue

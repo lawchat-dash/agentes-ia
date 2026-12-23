@@ -896,12 +896,27 @@ async def test_contrato_dados_confirmados_zapsign_link_e_assinatura(e2e: Cenario
     assert e2e.helena.cards[next(iter(e2e.helena.cards))] == "col-assinatura"
 
     # Aviso de assinatura da ZapSign (repetido de propósito): relê o documento, marca assinado uma vez só.
+    # Veronica Meira, 23/12: vídeo de boas-vindas, texto e, por último, o áudio dela, cada um uma vez.
+    await e2e.pool.execute(
+        """update agentesia_integracoes set config = config || '{"midia_pos_assinatura": {"url": "https://x.co/boas-vindas.mp4"},
+           "midia_depois_da_confirmacao": {"url": "https://x.co/proximos-passos.ogg"}}'::jsonb
+            where id_escritorio = $1::uuid and tipo = 'zapsign'""", lead["id_escritorio"])
     e2e.helena.zapsign_assinado = True
     aviso = {"event_type": "doc_signed", "token": contrato["id_documento_externo"],
              "signer_who_signed": {"token": f"signer-{e2e.helena.prefixo}-1"}}
     assert (await e2e.zapsign(aviso)).json()["feito"] == "processado"
     assert (await e2e.zapsign(aviso)).json()["feito"] == "repetido"
     await e2e.rodar_fila()
+    assert dict(await e2e.pool.fetch(
+        "select dados->>'url_arquivo' as url, round(extract(epoch from proxima_em - criado_em))::int as s from agentesia_acoes "
+        "where id_lead = $1 and dados->>'url_arquivo' like 'https://x.co/%'", lead["id"])) \
+        == {"https://x.co/boas-vindas.mp4": 0, "https://x.co/proximos-passos.ogg": 39}      # o texto sai aos 30 s
+    for peca in ("confirmacao", "segunda_midia"):                       # adianta o relógio, uma peça por vez
+        await e2e.pool.execute("update agentesia_acoes set proxima_em = now() where id_lead = $1 and situacao = 'pendente' "
+                               "and chave_unica like '%:' || $2", lead["id"], peca)
+        await e2e.rodar_fila()
+    assert [e.get("fileUrl") or e["text"][:24] for e in e2e.helena.envios()][-3:] == [
+        "https://x.co/boas-vindas.mp4", "✅ Assinatura confirmada!", "https://x.co/proximos-passos.ogg"]
     contrato = await e2e.pool.fetchrow("select * from agentesia_contratos where id_lead = $1", lead["id"])
     assert contrato["situacao"] == "assinado"
     lead = await e2e.lead()

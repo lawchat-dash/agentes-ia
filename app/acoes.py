@@ -1634,6 +1634,10 @@ class Executor:
             await self._enfileirar(contexto, "enviar_mensagem", f"{base}:confirmacao",
                                    {"texto": self._texto_pos_assinatura(config, lead)},
                                    minutos=self._espera_da_midia(midia))
+            segunda = str((config.get("midia_depois_da_confirmacao") or {}).get("url") or "").strip()
+            if segunda:                                  # Veronica Meira, 23/12: vídeo, texto e, por último, o áudio dela
+                await self._enfileirar(contexto, "enviar_mensagem", f"{base}:segunda_midia", {"url_arquivo": segunda},
+                                       minutos=self._espera_da_midia(midia) + 0.15)
             config_contrato = (lead.get("config_agente") or {}).get("contrato")
             id_equipe = (config_contrato if isinstance(config_contrato, dict) else {}).get("id_equipe_assinado") \
                 or config.get("id_equipe_assinado")

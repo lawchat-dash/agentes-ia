@@ -334,6 +334,29 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/Frederico%20Martins/",
         "partes_em_texto": ["Objeção - Você é robô"],
     },
+    16: {
+        # 23/12: fluxos com o nome "15 - Veronica", tabelas "16 - Veronica" (15 é outro cliente). Número Z-API.
+        "nome": "Veronica Meira Almeida Advocacia",
+        "id_uuid_n8n": "6868772e-b6ab-4615-b18e-141f5552d7ef",
+        "tabela_dashboard": "16 - Veronica Dashboard",
+        "tabela_followup": "16 - Veronica Followup",
+        "tabela_memoria": "veronicameira",
+        "conversa_sem": [],                      # migração total, inclusive a conversa de quem assinou
+        "numero_ia": "5571996080051",
+        "painel_crm": "3d31740a-c647-45b6-bcea-70b844495e58",
+        "agente_nome": "Laura",
+        "midias": [
+            ("videoinicialPTV.mp4", "Video Inicial"),
+            ("comofuncionaoauxilio.ogg", "Como Funciona o Auxílio-Acidente"),
+            ("honorarios.ogg", "Honorários"),
+            ("assinaturadocontrato.ogg", "Como Fazer a Assinatura"),
+            ("videoassinarcontrato.mp4", "Vídeo Como Fazer a Assinatura"),
+            ("OBJ 1 medo de golpe.ogg", "Objeção - Medo de golpe"),
+            ("OBJ 2 Quero presencial.ogg", "Objeção - Distância"),
+        ],
+        "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/16%20-%20Veronica/",
+        "partes_em_texto": [],
+    },
     49: {
         # 22/12: duas tabelas. A "Oficial" (API oficial, maio/2026 em diante) manda; a antiga só entra com quem falta nela.
         "nome": "Kamilla Ribeiro Lacerda",
