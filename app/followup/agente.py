@@ -412,7 +412,9 @@ _MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junh
 _DATA_DITA = re.compile(r"\b(?:dia )?(\d{1,2})(?:\s*(?:de\s+)?(" + "|".join(_MESES) + r")\b|/(\d{1,2})\b)")
 _CONTEXTO_DE_ESPERA = re.compile(r"\b(?:licenca|cirurgia|operac\w*|operar|recuper\w*|termin\w*|acab\w*|depois|quando|"
                                  r"so (?:em|no|na|a partir)|a partir|voltar|retorn\w*)\b")
-_FIM_DO_ANO = re.compile(r"\b(?:fim|final) do ano\b|\bano que vem\b|\bdepois das festas\b|\bem janeiro\b")
+_FIM_DO_ANO = re.compile(r"\b(?:fim|final) do ano\b|\bano que vem\b|\bdepois das festas\b|\bem janeiro\b|"
+                         # 24/12 (Sousa & Costa fd148427): "Estou de férias só janeiro" e a mensagem aprovada saiu dia 24.
+                         r"\bso (?:agora |mesmo |la )?(?:pra |para )?(?:o mes de )?janeiro\b")
 _SEM_DATA_30_DIAS = re.compile(r"\b(?:fim|final|termin\w*|acab\w*) (?:da|a|minha) licenca\b|\bdepois da (?:cirurgia|operacao)\b|"
                                r"\bquando (?:eu )?(?:me )?recuper\w*\b|\bdeixa eu (?:me )?recuperar\b")
 # "Ano que vem eu já me aposento" é pressa; "no fim do ano eu já não estava mais lá" conta o emprego.
@@ -493,7 +495,7 @@ def presencial_ou_desistiu(texto: str | None) -> bool:
 
 _PASSOU = re.compile(r"\b(?:aposent\w*|estava|fiquei|passei|aconteceu|acidente foi|foi (?:agora|em|no)|terminou|terminei|acabou|era|fui|sai|"
                      r"saiu|demit\w*|datad\w|data de nascimento|atestado|fac[oa] \d\d|fasso|faz(?:er|endo) \d\d|comeca a estudar)\b")
-_PEDE_ESPERA = re.compile(r"\b(?:so (?:em|no|na|a partir|depois|ano)|a partir d\w|depois (?:d\w )?(?:dia|cirurgia|operacao|festas|ano novo)|"
+_PEDE_ESPERA = re.compile(r"\b(?:so (?:em|no|na|a partir|depois|ano|(?:pra |para )?(?:o mes de )?janeiro)|a partir d\w|depois (?:d\w )?(?:dia|cirurgia|operacao|festas|ano novo)|"
                           r"deixa\w*|quero|vou|vamos|quando|termina|hora que|retorn\w+|volt\w+|recuper\w*)\b")
 
 

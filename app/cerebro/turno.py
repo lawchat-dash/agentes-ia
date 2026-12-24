@@ -154,7 +154,10 @@ _CLIENTE_ANTIGO_PELA_FALA = re.compile(
     # novo", "já contei tudinho pra vcs", "arrumei mais um cliente pra vocês".
     r"|(?:voces|vcs) (?:ja )?(?:marcaram|agendaram|ficaram de|pediram (?:pra|para) eu|mandaram (?:eu|o meu|a minha))"
     r"|(?:ja )?(?:contei|falei|expliquei) (?:tudo|tudinho) (?:pra|para|a) (?:voces|vcs)"
-    r"|(?:arrumei|indiquei|mandei) (?:mais )?(?:um|uma|outro|outra) client\w* (?:pra|para) (?:voces|vcs))\b")
+    r"|(?:arrumei|indiquei|mandei) (?:mais )?(?:um|uma|outro|outra) client\w* (?:pra|para) (?:voces|vcs)"
+    # 24/12 (Meire 9e86eed3): "Mandei msg no outro número dia 1 e até agora não tive resposta / Sobre a perícia".
+    r"|(?:mandei|enviei|falei|chamei)(?: \w+){0,3} (?:no|pelo|pro|para o|com o) outro (?:numero|whats\w*|zap|contato)(?: d[eo]\w* \w+)?"
+    r"(?=.{0,120}\b(?:nao (?:tive|obtive) (?:resposta|retorno)|nao (?:me )?respond\w+|ninguem respond\w+|pericia|processo)\b))\b")
 # Auditoria de 10/12: cliente com o caso andando ("Oi boa tarde como está o andamento das coisas", termo assinado e
 # documentos com a equipe) recebeu "em que mês e ano aconteceu o acidente?". No Pedido em Análise (13/12) o lead fala do
 # andamento do pedido NO INSS ("como está o andamento do meu pedido?"): ali essas falas não valem.
@@ -935,12 +938,14 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             _advogado_pela_fala(entrada, saida)
             _invalidez_pela_fala(entrada, saida)
             _aposentado_pela_fala(entrada, saida)
+            _bpc_proprio_pela_fala(entrada, saida)
             _clt_pelo_sim(entrada, saida)
             _sequela_pela_fala(entrada, saida)
         _nome_que_e_mes(entrada, saida)
         _nome_completo_pelo_nome(saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
+    _endereco_como_escreveu(entrada, saida)
     _nome_so_do_audio(entrada, saida)
     if catalogo:
         _fatos_pelos_descartados(entrada, produto, extracao.rejeitados, saida)
@@ -2098,6 +2103,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (destino == "closer" and _e_bpc(_familia(produto)) and saida.fatos_depois.get("renda_total_reais") in (None, "")
                 and _RENDA_SEM_MES.search(normalizar_texto(str(saida.fatos_depois.get("renda_casa") or "")))):
             guardas.append(_Guarda("renda_sem_valor_do_mes", ORIENTACAO_RENDA_DO_MES))
+        if destino == "closer" and _renda_acima_mesmo_com_gastos(entrada, produto, saida.fatos_depois):
+            guardas.append(_Guarda("closer_com_renda_acima", ORIENTACAO_RENDA_ACIMA))        # conselho: a IA refaz uma vez
         if _diz_que_recebeu_documento(entrada, textos_ditos):
             guardas.append(_Guarda("disse_que_recebeu_documento", ORIENTACAO_NAO_RECEBEU_DOCUMENTO))
         if falta := _diz_que_ja_tem_dado(saida, textos_ditos):
@@ -4298,7 +4305,8 @@ LINHA_EQUIPE_HA_POUCO = (
     "estava fazendo, sem se apresentar e sem recomeçar.")
 PONTO_DA_EQUIPE = (
     "O ponto em que a equipe deixou a conversa vale mais que a ordem do seu roteiro: se ela já explicou honorários ou já "
-    "propôs a formalização, não volte às perguntas do começo do roteiro; retome a proposta dela. Se ela só cumprimentou "
+    "propôs a formalização, não volte às perguntas do começo do roteiro; retome a proposta dela. O que ele já mandou para "
+    "ela (dados, foto de documento ou comprovante) não se pede de novo. Se ela só cumprimentou "
     "ou fez uma pergunta, siga o roteiro normalmente.")
 EQUIPE_HA_POUCO_FALAS = 15
 
@@ -8364,6 +8372,8 @@ LINHA_CONTRATO_DA_EQUIPE = (
 def _contrato_enviado_pela_equipe(entrada: Entrada, etapa: str) -> bool:
     return etapa in ("sdr", "periododegraca", "closer") and any(
         m.get("autor") == "atendente" and _EQUIPE_MANDOU_O_CONTRATO.search(normalizar_texto(str(m.get("texto") or "")))
+        # 24/12 (Sousa & Costa c91bd5f0): "ainda hoje irei fazer o seu contrato e encaminhar para sua assinatura" é promessa.
+        and not situacoes.equipe_vai_fazer_o_contrato(m.get("texto"))
         for m in entrada.historico or [])
 
 
@@ -8614,6 +8624,14 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
                                                           triagem=etapa in ("sdr", "periododegraca")))
     if venda:
         linhas.append(situacoes.linha_honorarios_ponto_a_ponto(entrada.historico, entrada.novas))
+        if not _contrato_enviado_pela_equipe(entrada, etapa):
+            linhas.append(situacoes.linha_contrato_que_nao_existe(entrada.historico, entrada.novas,
+                                                                  entrada.fatos_sistema.get("contrato")))
+    if etapa in ("sdr", "periododegraca", "closer", "contratos"):       # causas de 24/12
+        linhas.append(situacoes.linha_combinado_da_equipe(_conversa_toda(entrada)))
+        linhas.append(situacoes.linha_oab_sem_cadastro(entrada.novas, (entrada.conhecimento or {}).get("dados_escritorio")))
+    if etapa in ("sdr", "periododegraca"):
+        linhas.append(situacoes.linha_sim_sem_data(entrada.historico, entrada.novas))
         if digitos := situacoes.cep_com_tamanho_errado(entrada.historico, entrada.novas):
             linhas.append(situacoes.linha_do_cep(digitos, situacoes.cep_errado_antes(entrada.historico)))
     if familia == "auxilio_acidente":
@@ -8621,6 +8639,8 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
             linhas.append(situacoes.linha_quanto_recebo(entrada.novas))
         if etapa in ("sdr", "periododegraca"):
             linhas.append(situacoes.linha_papel_rural(entrada.historico, entrada.novas))
+        if etapa == "periododegraca" and (conta := contexto.cobertura_na_data_do_acidente(saida.fatos_depois)) and conta[0] == "fora":
+            linhas.append(situacoes.LINHA_MOTIVO_DA_COBERTURA)
         if etapa == "closer":
             marcado = entrada.fatos.get(situacoes.MARCA_SEM_TRIAGEM)
             if not marcado and not entrada.conversa_cortada and situacoes.chegou_sem_triagem(_conversa_toda(entrada), entrada.fatos):
@@ -8630,6 +8650,8 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
                 linhas.append(situacoes.linha_sem_triagem(saida.fatos_depois))
     elif _e_bpc(familia):
         linhas.append(situacoes.linha_idade_do_bpc(saida.fatos_depois, entrada.novas))
+        if etapa == "sdr":
+            linhas.append(situacoes.linha_renda_por_semana(entrada.historico, entrada.novas))
     return [linha for linha in linhas if linha]
 
 
@@ -9031,6 +9053,21 @@ def _aposentado_pela_fala(entrada: Entrada, saida: Saida) -> None:
                                           "fonte": "extrator"})
                 saida.fatos_depois["aposentado"] = "sim"
                 return
+
+
+def _bpc_proprio_pela_fala(entrada: Entrada, saida: Saida) -> None:
+    """Auxílio-Acidente: o lead disse que ele mesmo recebe o BPC (Kamilla 247fb69f, 24/12). O roteiro confirma e encerra."""
+    if saida.fatos_depois.get("recebe_bpc") in (None, "", "nao") \
+            and (trecho := situacoes.recebe_bpc_proprio(entrada.historico, entrada.novas)):
+        saida.fatos_novos.append({"chave": "recebe_bpc", "valor": "sim", "trecho": trecho, "fonte": "extrator"})
+        saida.fatos_depois["recebe_bpc"] = "sim"
+
+
+def _endereco_como_escreveu(entrada: Entrada, saida: Saida) -> None:
+    """24/12 (Viana de2641ff): "João XXIII" gravado como "João XXI" foi para o contrato."""
+    for fato in saida.fatos_novos:
+        if fato.get("chave") == "endereco" and (certo := situacoes.endereco_como_ele_escreveu(fato.get("valor"), entrada.novas)):
+            fato["valor"] = saida.fatos_depois["endereco"] = certo
 
 
 def _clt_pelo_sim(entrada: Entrada, saida: Saida) -> None:
@@ -10194,6 +10231,19 @@ def _gastos_ja_resolvidos(entrada: Entrada, produto: Any, fatos: dict[str, Any])
             and _gastos_perguntados(entrada, fatos) and not _linha_moradores_fora_do_grupo(entrada, produto, fatos))
 
 
+# 24/12 (Elson 3dd06c36): mora sozinho, R$ 3 mil limpos, R$ 300 de remédio, e ouviu "conseguimos ajudar sim!".
+ORIENTACAO_RENDA_ACIMA = (
+    "Pela conta do sistema, a renda por pessoa passa do limite do roteiro mesmo descontando os gastos que o lead contou. Não diga que "
+    "dá para ajudar nem passe para o Closer. Se ele acabou de corrigir a renda, pergunte só quanto entra na casa por mês hoje; se o "
+    "valor já está claro, siga a regra de renda do roteiro (desqualificação ou análise da equipe), sem mostrar conta nem limite.")
+
+
+def _renda_acima_mesmo_com_gastos(entrada: Entrada, produto: Any, fatos: dict[str, Any]) -> bool:
+    if not _gastos_ja_resolvidos(entrada, produto, fatos) or (gastos := _gastos_ditos(entrada, fatos)) is None:
+        return False
+    return (_renda_por_pessoa_bpc(produto, fatos) or 0) - gastos / int(fatos["pessoas_na_casa"]) > BPC_FAIXA_GASTOS
+
+
 def _conta_da_renda_fechada(entrada: Entrada, saida: Saida, produto: Any, etapa: str) -> bool:
     """SDR do BPC com a renda acima da faixa MESMO descontando os gastos (renda 900 com 600 de remédio qualifica) e nada
     mais a perguntar, nem laudo nem CadÚnico. Fora: gastos que ninguém sabe quanto são."""
@@ -10225,7 +10275,8 @@ def _linha_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:
                        + ja_disse,
              "acima": (f"está acima das faixas mesmo com os gastos que o lead já disse (R$ {gastos} por mês): a conta está "
                        "fechada. Não pergunte renda nem gastos de novo; com o resto respondido, decida pela regra de renda "
-                       "do roteiro") if fechada else
+                       "do roteiro. Não diga que dá para ajudar nem passe para o Closer; se ele corrigiu a renda agora, confirme só "
+                       "quanto entra por mês hoje") if fechada else
              "está acima das faixas: siga o roteiro para renda alta (gastos e, se não baixar, a regra do roteiro)" + ja_disse}
     return (f"(sistema) Renda por pessoa da casa: R$ {por_pessoa:,.2f} ({fatos.get('renda_total_reais')} / "
             f"{fatos.get('pessoas_na_casa')} pessoas). Conta interna, nunca mostre ao lead. {texto[faixa]}. "
@@ -11245,6 +11296,8 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
                 "desqualifique: se ele falou de outra coisa, responda e refaça a confirmação uma vez com outras palavras "
                 "(pergunta de sim ou não, sem \"ou\"); se ele negou, siga a qualificação.")
     motivo = catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
+    if motivo and motivo[0] == "recebe_bpc" and situacoes.recebe_bpc_proprio(entrada.historico, entrada.novas):
+        return None                         # respondeu "sim" a "esse BPC é seu e você recebe?": já está confirmado
     from app.cerebro import resposta_curta
 
     assunto = resposta_curta.ASSUNTO.get(motivo[0]) if motivo else None
@@ -15933,6 +15986,7 @@ ROTULO_DO_MOTIVO = {"aposentado": "que já é aposentado(a)",
                     "documentos_rurais": "que não tem documento do trabalho rural",
                     "ja_recebe_auxilio_acidente": "que já recebe o auxílio-acidente por este acidente",
                     "recebe_beneficio": "que quem vai receber já recebe um benefício (BPC, aposentadoria ou pensão)",
+                    "recebe_bpc": "que ele mesmo já recebe o BPC/LOAS",
                     # Salário-Maternidade
                     "ja_recebeu_por_esse_filho": "que já recebeu o salário-maternidade por este filho",
                     "categoria": "que é concursada/servidora de regime próprio (estatutária)",
@@ -15955,6 +16009,7 @@ PERGUNTA_DO_MOTIVO = {"aposentado": "você já é aposentado(a) hoje?",
                       "ja_recebe_auxilio_acidente": ("esse valor que você recebe todo mês do INSS é o auxílio-acidente? "
                                                      "O nome aparece na carta ou no app Meu INSS."),
                       "recebe_beneficio": "hoje já é pago algum benefício do INSS para quem vai receber?",
+                      "recebe_bpc": "o BPC/LOAS é seu mesmo e você recebe hoje?",
                       "ja_recebeu_por_esse_filho": "você já recebeu o salário-maternidade por este mesmo filho?",
                       "categoria": "você é concursada, servidora pública de regime próprio?",
                       "rural_tem_documento": "você não tem nenhum documento do trabalho rural, nem em nome de parente?",
@@ -15964,7 +16019,7 @@ PERGUNTA_DO_MOTIVO = {"aposentado": "você já é aposentado(a) hoje?",
 # 14/12 (Isabel, Coelho: "eu já recebo um auxílio de acidente" dito 3 vezes no SDR; o contrato saiu) e a regra nova do
 # documento médico (dono): também confirmados e desqualificados ainda no SDR.
 # 17/12 (dono, Fernando 681e4c0d: "fui com um advogado, do sindicato" gravou tem_advogado_no_caso e a IA seguiu no SDR).
-_CONFIRMA_NO_SDR_DO_AA = ("aposentado", "aposentadoria_pedida", "ja_recebe_auxilio_acidente", "tem_advogado_no_caso")
+_CONFIRMA_NO_SDR_DO_AA = ("aposentado", "aposentadoria_pedida", "ja_recebe_auxilio_acidente", "tem_advogado_no_caso", "recebe_bpc")
 
 
 def confirmar_desqualificacao_no_closer(config: dict[str, Any] | None) -> bool:
@@ -16002,6 +16057,9 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
         # Dono, 14/12 (geral): quem diz que já recebe o auxílio-acidente desqualifica direto, nem revisão nem recálculo.
         saida.contexto["desqualificacao_no_closer"] = "confirmou"
         return ORIENTACAO_JA_RECEBE_AA.format(trecho=str(novo.get("trecho") or "")[:120])
+    if novo is not None and str(novo.get("chave")) == "recebe_bpc" and situacoes.recebe_bpc_proprio(entrada.historico, entrada.novas):
+        saida.contexto["desqualificacao_no_closer"] = "confirmou"
+        return ORIENTACAO_RECEBE_BPC.format(trecho=str(novo.get("trecho") or "")[:120])
     if novo is not None and str(novo.get("chave")) == "aposentadoria_pedida":
         # Dono, 17/12: "já dei entrada na aposentadoria" desqualifica direto. A pergunta de confirmação era barrada
         # pelo verificador como já respondida e a IA seguia o caso (Fernando 681e4c0d).
@@ -16049,6 +16107,9 @@ ORIENTACAO_APOSENTADORIA_PEDIDA = (
     "O lead disse que já deu entrada na própria aposentadoria e espera sair (\"{trecho}\"): o auxílio-acidente não "
     "acumula com a aposentadoria e o caso não segue. Marque transferir_para = \"desqualificado\" nesta resposta e siga "
     "a regra de desqualificação, sem confirmar de novo.")
+ORIENTACAO_RECEBE_BPC = (
+    "O lead disse que ele mesmo já recebe o BPC/LOAS (\"{trecho}\"): o BPC não acumula com o auxílio-acidente e o caso não segue. "
+    "Marque transferir_para = \"desqualificado\" nesta resposta e siga a regra de desqualificação, sem confirmar de novo.")
 ORIENTACAO_JA_RECEBE_AA = (
     "O lead disse que já recebe o auxílio-acidente (\"{trecho}\"): o caso não segue, nem para revisão ou recálculo do "
     "valor. Marque transferir_para = \"desqualificado\" nesta resposta e siga a regra de desqualificação, sem "

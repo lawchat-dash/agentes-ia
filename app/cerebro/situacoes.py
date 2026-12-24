@@ -228,3 +228,165 @@ def linha_sem_triagem(fatos: dict[str, Any] | None) -> str | None:
     return ("(sistema) Este lead chegou nesta etapa SEM a triagem: ninguém perguntou do caso dele. Responda ao que ele disse e, antes de "
             "falar de honorários, contrato ou ficha, pergunte o que falta, uma coisa por vez: " + "; ".join(falta)
             + ". Se algo do roteiro desqualificar, siga o roteiro.")
+
+
+# ============================================================ auditoria de 24/12 (393 leads lidos): causas novas
+# --- Contrato que não existe (Sousa & Costa c91bd5f0, Frederico Martins b42416f7): a equipe disse "irei fazer o seu contrato e
+# encaminhar para sua assinatura" e a IA repetiu quatro vezes que já tinha sido enviado; no outro, a geração falhou e ela disse "em
+# finalização" a noite inteira.
+_EQUIPE_VAI_FAZER = re.compile(
+    r"\b(?:vou|irei|vamos|iremos|estou|estamos|to|tamos) (?!precis)(?:\w+ ){0,3}?(?:fazer|fazendo|preparar|preparando|confeccionar|confeccionando|"
+    r"elaborar|elaborando|gerar|gerando|montar|montando|enviar|encaminhar|mandar)\b(?: \w+){0,4}? (?:contrato|procuracao|documentacao)\b(?! (?:novamente|de novo|outra vez))")
+_IA_DISSE_QUE_EXISTE = re.compile(
+    r"\bcontrato (?:ja )?(?:foi|esta|segue) (?:\w+ )?(?:enviad\w*|em finalizacao|sendo finalizad\w*|disponivel|pronto)\b|"
+    r"\b(?:reenvi\w+|novo envio) (?:\w+ ){0,2}?contrato\b|\b(?:documento|contrato) segue em finalizacao\b")
+_CADE_O_CONTRATO = re.compile(
+    r"\bnao (?:chegou|recebi|veio|apareceu)\b.{0,40}\b(?:contrato|e ?mail|link)\b|\b(?:contrato|link)\b.{0,30}\bnao (?:chegou|recebi|veio)\b|"
+    r"\b(?:cade|manda|mande|envia|envie|aguardando|esperando) (?:me |o |meu |esse ){0,2}contrato\b")
+
+
+def equipe_vai_fazer_o_contrato(texto: Any) -> bool:
+    """A equipe PROMETEU preparar ou mandar o contrato; ainda não mandou (com link no texto, mandou)."""
+    return "http" not in str(texto or "") and bool(_EQUIPE_VAI_FAZER.search(_n(texto)))
+
+
+def linha_contrato_que_nao_existe(historico: list[dict[str, Any]] | None, novas: list[str] | None, situacao: Any) -> str | None:
+    """situacao = a linha "contrato" dos fatos do sistema."""
+    if not re.match(r"(?:ainda )?nao (?:foi )?gerado", _n(situacao)):
+        return None
+    if any(m.get("autor") == "atendente" and re.search(r"(?i)https?://\S*(?:sign|assin|contrat)", str(m.get("texto") or ""))
+           for m in historico or []):
+        return None                                       # a equipe já mandou o link dela
+    promessa = next((str(m.get("texto")) for m in reversed(historico or [])
+                     if m.get("autor") == "atendente" and equipe_vai_fazer_o_contrato(m.get("texto"))), "")
+    disse = any(m.get("autor") in _IA and _IA_DISSE_QUE_EXISTE.search(_n(m.get("texto"))) for m in (historico or [])[-20:])
+    if not (promessa or disse or _CADE_O_CONTRATO.search(_n(" ".join(map(str, novas or []))))):
+        return None
+    base = ("(sistema) AINDA NÃO EXISTE contrato deste lead no sistema. Nunca diga que ele foi enviado, que está em finalização, que vai "
+            "ser reenviado, nem mande procurar no e-mail ou no spam.")
+    if promessa:
+        return (base + f" A equipe disse que ela mesma prepara: \"{' '.join(promessa.split())[:200]}\". Diga isso ao lead com calma. Se ele "
+                "está cobrando ou já esperou, diga que vai avisar a equipe agora e marque notificacao \"analise_humana\", se houver essa "
+                "opção. Não peça de novo os dados que ele já mandou.")
+    return (base + (" Você disse o contrário antes: corrija em 1 frase, com um pedido de desculpa." if disse else "")
+            + " Siga a coleta: peça só o que ainda falta ou mostre o resumo para ele confirmar; o contrato sai depois disso.")
+
+
+# --- O que a equipe combinou (Sousa & Costa c91bd5f0, b95f42bb): ela fechou em 4 salários e respondeu "Consigo sim" sobre a
+# prioridade; a IA voltou com 5 parcelas do card e com "não posso prometer".
+_CONDICAO = re.compile(
+    r"\b(?:fixamos|fecho (?:em|por)|fechamos (?:em|por)|fazemos por|faco por|consigo (?:fazer|fechar|deixar|baixar)|conseguimos (?:fazer|fechar|deixar|"
+    r"baixar)|desconto|abatemos|isent\w+|reduz\w+)\b.{0,60}"
+    r"\b(?:\d+|um|uma|dois|duas|tres|quatro|cinco|seis)(?: ?%| por cento| salarios?| parcelas?| vezes| x| reais)")
+_SIM_DA_EQUIPE = re.compile(r"^(?:sim |claro |com certeza )?(?:consigo|conseguimos|fazemos|damos)(?: (?:sim|claro|com certeza))*$")
+
+
+def linha_combinado_da_equipe(historico: list[dict[str, Any]] | None) -> str | None:
+    lista, ditos = list(historico or []), []
+    for i, m in enumerate(lista):
+        if m.get("autor") != "atendente":
+            continue
+        texto, limpo = " ".join(str(m.get("texto") or "").split()), _n(m.get("texto"))
+        if _CONDICAO.search(limpo):
+            ditos.append(f"\"{texto[-260:]}\"")
+        elif _SIM_DA_EQUIPE.match(limpo) and i and lista[i - 1].get("autor") == "lead":
+            pedido = " ".join(str(lista[i - 1].get("texto") or "").split())[:200]
+            ditos.append(f"ao pedido \"{pedido}\" ela respondeu \"{texto}\"")
+    if not ditos:
+        return None
+    return ("(sistema) A EQUIPE do escritório já combinou com este lead: " + "; ".join(ditos[-3:]) + ". Isso vale mais que o card de "
+            "HONORÁRIOS e que o roteiro: não diga outro preço, não negue e não corrija o que ela disse. Se ele perguntar algo que ela "
+            "não respondeu, diga que confirma com a equipe.")
+
+
+# --- Data respondida só com "sim" (Período de Graça, dc4d3100): "Se sim, quando saiu desse emprego?" / "sim" e a IA seguiu sem a data.
+# Só a pergunta que PEDE a data ("Se sim, quando saiu?"); "você estava registrado quando o acidente aconteceu?" pede sim ou não.
+_PEDE_DATA = re.compile(r"^(?:e |entao |mais ou menos )?(?:quando (?:foi|voce|ele|ela|saiu|parou|aconteceu|comecou|terminou)|em que (?:mes|ano)|"
+                        r"qual (?:foi )?(?:o )?(?:mes|ano)|que (?:mes|ano))\b")
+_SO_SIM = re.compile(r"^(?:sim+|s|ss|isso|ja|ok|certo|foi|trabalhei|sim (?:ja|trabalhei|sim|isso))$")
+
+
+def linha_sim_sem_data(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str | None:
+    bloco = ultimo_bloco_da_ia(historico)
+    pergunta = next((p.strip() for t in reversed(bloco) for p in reversed(re.findall(r"[^?.!\n]*\?", t)) if p.strip()), "")
+    pedida = re.sub(r",? *(?:mais ou menos|aproximadamente|pode ser aproximado) *(?=\?)", "", pergunta)
+    if not _PEDE_DATA.search(_n(re.split(r"[,:;]", pedida)[-1])) or not _SO_SIM.match(_n(" ".join(map(str, novas or [])))):
+        return None
+    return (f"(sistema) Você perguntou uma data (\"{pergunta[:160]}\") e ele só disse que sim. A data continua faltando e decide o caso: "
+            "peça só ela agora, com outras palavras, e aceite o ano aproximado. Não siga para outra pergunta nem mude de etapa sem ela.")
+
+
+# --- Renda dita por semana (BPC, 62dcad36): 3 diárias de R$ 150 por semana entraram na conta como R$ 450 no mês.
+_POR_SEMANA = re.compile(r"\b(?:por|na|a cada|toda) semana\b|\bsemana(?:l|is|lmente)\b|\bdiarias?\b|\bpor dia\b|\bquinzena\w*\b")
+_TEM_VALOR = re.compile(r"\b\d{2,}\b|\b(?:cem|cento|duzentos|trezentos|quatrocentos|quinhentos)\b")
+_PERGUNTOU_RENDA = re.compile(r"\b(?:renda|ganha\w*|recebe\w*|salario|entra|tira|trabalha\w*)\b")
+
+
+def linha_renda_por_semana(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str | None:
+    fala = _n(" ".join(map(str, novas or [])))
+    if not _POR_SEMANA.search(fala) or not _TEM_VALOR.search(fala) or re.search(r"\bmes\b|\bmensa\w+", fala) \
+            or not _PERGUNTOU_RENDA.search(_n(" ".join(ultimo_bloco_da_ia(historico)))):
+        return None
+    return ("(sistema) O valor que o lead disse é por semana ou por diária, NÃO por mês. Antes de usar na renda, pergunte quanto isso dá "
+            "por mês, somando tudo (um mês tem pouco mais de 4 semanas). Nunca trate o valor da semana como o do mês.")
+
+
+# --- OAB ou advogado responsável fora do cadastro (Viana a50bb16d): "esse detalhe o escritório explica" e o lead parou.
+_PEDE_OAB = re.compile(r"\boab\b|\baob\b|\b(?:qual|quem|nome d[oe])\b.{0,20}\badvogad[oa]s? (?:\w+ )?responsave(?:l|is)\b|"
+                       r"\b(?:nome|quem e) (?:d[oa] |[oa] )?(?:seu |sua )?advogad[oa]\b")
+
+
+def linha_oab_sem_cadastro(novas: list[str] | None, dados_do_escritorio: Any) -> str | None:
+    fala = _n(" ".join(map(str, novas or [])))
+    if len(fala.split()) > 45 or not _PEDE_OAB.search(fala) or re.search(r"\boab\b[^\d\n]{0,20}\d", normalizar(str(dados_do_escritorio or ""))):
+        return None
+    return ("(sistema) O lead quer o nome ou a OAB do advogado responsável, e a OAB não está nos DADOS DO ESCRITÓRIO. Não invente, não "
+            "diga que isso se vê depois e não siga pedindo dados: diga que é um direito dele, que vai pedir para a equipe passar essa "
+            "informação por aqui, e marque notificacao \"analise_humana\", se houver essa opção.")
+
+
+# --- Já recebe o BPC, no Auxílio-Acidente (Kamilla 247fb69f). Dono: BPC com Auxílio-Acidente desqualifica.
+_PERGUNTOU_DO_BPC = re.compile(r"\b(?:bpc|loas)\b.{0,60}\b(?:e seu|seu mesmo|voce recebe|recebe (?:hoje|atualmente))\b|"
+                               r"\bvoce (?:ja )?recebe\b.{0,30}\b(?:bpc|loas)\b")
+_RECEBO_BPC = re.compile(r"\b(?:eu |ja |hoje )*(?:recebo|sou beneficiari[oa] d[oe]|estou recebendo|to recebendo)(?: \w+){0,2} (?:bpc|loas)\b")
+_NAO_RECEBO = re.compile(r"\b(?:nao|nunca|nem|se eu|ainda nao|pra eu|para eu|quando)\b(?: \w+){0,3} $")
+_SIM_DO_BPC = re.compile(r"^(?:sim+|s|ss|isso|recebo|e meu|e minha|sim (?:sim|recebo|e meu|eu recebo|isso))$")
+
+
+def recebe_bpc_proprio(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    """O trecho em que o lead diz que ele mesmo recebe o BPC; "" se não disse."""
+    for texto in novas or []:
+        fala = _n(texto)
+        achado = _RECEBO_BPC.search(fala)
+        if achado and "?" not in str(texto) and not _NAO_RECEBO.search(fala[:achado.start()]) \
+                and not re.search(r"\bbpc\b.{0,12}\b(?:d[oa] (?:meu|minha)|pel[oa])\b|\bloas\b.{0,12}\b(?:d[oa] (?:meu|minha)|pel[oa])\b", fala):
+            return str(texto).strip()[:200]
+    perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
+    if perguntas and _PERGUNTOU_DO_BPC.search(perguntas[-1]) and not re.search(r"\bou\b", perguntas[-1]) \
+            and _SIM_DO_BPC.match(_n(" ".join(map(str, novas or [])))):
+        return " ".join(map(str, novas or [])).strip()[:200]
+    return ""
+
+
+# --- Número romano da rua trocado (Viana de2641ff): "João XXIII" virou "João XXI" no contrato.
+_ROMANO = re.compile(r"\b(?=[ivxlc]{2,}\b)x{0,3}(?:ix|iv|v?i{0,3})\b", re.IGNORECASE)
+
+
+def endereco_como_ele_escreveu(endereco: Any, falas: list[Any] | None) -> str:
+    """O endereço com o número romano que o lead escreveu, ou "" se não há o que corrigir. Só com UM romano de cada lado."""
+    valor = str(endereco or "")
+    meu = [r for r in _ROMANO.findall(valor) if r]
+    dele = {r.upper() for t in falas or [] for r in _ROMANO.findall(str(t or "")) if r}
+    if len(meu) != 1 or len(dele) != 1 or meu[0].upper() in dele:
+        return ""
+    antes = _n(valor[:re.search(rf"\b{meu[0]}\b", valor).start()]).split()
+    certo = dele.pop()
+    # A palavra antes do número tem de ser a mesma ("João XXIII" e "João XXI"): romano de outra coisa não entra.
+    if not antes or not any(re.search(rf"\b{re.escape(antes[-1])} {certo.lower()}\b", _n(t)) for t in falas or []):
+        return ""
+    return re.sub(rf"\b{meu[0]}\b", certo, valor, count=1)
+
+
+LINHA_MOTIVO_DA_COBERTURA = (
+    "(sistema) Se encerrar por causa das datas, o motivo a dizer é só este: na data do acidente ele não estava coberto pelo INSS, porque "
+    "já fazia tempo que tinha saído do último emprego. Nunca diga que o motivo é ter menos de 10 anos de carteira.")

@@ -140,7 +140,7 @@ DESCRICAO_DOS_SINAIS = {
     "cliente_antigo": "afirma vínculo com ESTE escritório (\"já sou cliente de vocês\", \"vocês já cuidam do meu processo\", "
                       "\"já fui aí no escritório\", \"te entreguei os papéis\", \"vocês já deram entrada?\", \"alguma novidade do "
                       "meu processo?\", \"esse WhatsApp é da doutora X, eu converso por aqui\"; troca de número: \"mudei de "
-                      "número\", \"esse é meu número novo\", \"estava falando no outro número\", \"só pra salvar meu "
+                      "número\", \"esse é meu número novo\", \"estava falando no outro número\", \"mandei mensagem no outro número sobre a perícia e ninguém respondeu\", \"só pra salvar meu "
                       "número\"; boleto ou comprovante de honorários; \"recebi o documento que vocês mandaram\"; \"vocês "
                       "ficaram de ver pra mim\"). Perícia, resultado ou \"quando cai\" só contam ligados a ESTE escritório "
                       "(\"vocês\", \"meu processo com vocês\"). NÃO é: pedido feito pelo próprio lead no INSS sem o "

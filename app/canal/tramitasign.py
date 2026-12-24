@@ -122,6 +122,8 @@ def _erro(resposta: httpx.Response) -> ErroZapSign:
     erros = corpo.get("errors")
     if erros:
         detalhe = f"{detalhe} {json.dumps(erros, ensure_ascii=False)}"[:400]
+        if all(re.search(r"(?i)e-?mail.{0,40}(?:n[ãa]o [ée] v[áa]lid|inv[áa]lid)", str(e)) for e in (erros if isinstance(erros, list) else [erros])):
+            return ErroZapSign("email_recusado", detalhe, status)     # 24/12 (b42416f7): só o e-mail do lead, não o modelo
     return ErroZapSign("modelo", detalhe, status)
 
 

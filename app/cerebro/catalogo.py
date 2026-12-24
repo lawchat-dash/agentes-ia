@@ -104,6 +104,8 @@ GUIA_DA_QUALIFICACAO = {
     "aposentado": aa.GUIA_DO_APOSENTADO,
     "aposentadoria_pedida": aa.GUIA_DA_APOSENTADORIA_PEDIDA,
     "ja_recebe_auxilio_acidente": aa.GUIA_DO_JA_RECEBE,
+    "recebe_bpc": ("sim | nao (o PRÓPRIO acidentado recebe hoje o BPC/LOAS; pedido em análise, negado, cortado ou de outra "
+                   "pessoa da família = nao)"),
     "documento_medico": aa.GUIA_DO_DOCUMENTO_MEDICO,
     # BPC P16: "a advogada já saiu do caso" ou "encerrou" não é advogado de hoje.
     "tem_advogado_no_caso": ("sim | nao (só advogado cuidando DESTE caso; advogado de outro assunto não conta; advogado "
@@ -625,7 +627,9 @@ MOTIVOS_DE_DESQUALIFICAR: dict[str, dict[str, tuple[str, ...]]] = {
 MOTIVOS_DE_DESQUALIFICAR["auxilio_acidente"] = {**MOTIVOS_DE_DESQUALIFICAR["previdenciario"],
                                                 "ja_recebe_auxilio_acidente": ("sim",),
                                                 # Dono, 17/12: deu entrada na aposentadoria e espera sair.
-                                                "aposentadoria_pedida": ("sim",)}
+                                                "aposentadoria_pedida": ("sim",),
+                                                # Dono, 20/12: BPC com Auxílio-Acidente desqualifica (o próprio lead recebe).
+                                                "recebe_bpc": ("sim",)}
 # BPC/LOAS (assistencial): não há acidente, sequela nem qualidade de segurado. Para o Comercial basta saber que não há
 # advogado no caso; renda, grupo familiar e laudo ficam com a conversa e com a equipe (a IA não desqualifica por renda).
 PORTAO_DE_FATOS["bpc"] = {"closer": ("tem_advogado_no_caso",), "contratos": ("aceite_honorarios=sim",)}

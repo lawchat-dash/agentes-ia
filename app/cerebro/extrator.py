@@ -999,7 +999,10 @@ def _advogado_de_outro_assunto(texto: str, produto: Any) -> bool:
 
 
 _ADVOGADO_HOJE = re.compile(r"\b(?:ainda (?:tenho|esta|ta|cuida)|atualmente|hoje (?:tenho|ela|ele)|esta cuidando|"
-                            rf"ta cuidando|meu {_ADV} (?:esta|ta|e)|ja tenho {_ADV}|tenho {_ADV})\b")
+                            rf"ta cuidando|meu {_ADV} (?:esta|ta|e)|ja tenho {_ADV}|tenho {_ADV}|"
+                            # 24/12 (Karina 2805cf00): "aí já entrou com advogado... até agora não deu resultado ainda".
+                            rf"ja (?:entrou|entrei|entramos|entraram|estou|estamos|to) com (?:um |uma |o |a )?{_ADV}"
+                            r"(?!.{0,80}\b(?:nao deu certo|desist\w*|perdi|perdeu|larg\w*|abandon\w*|negad[oa] de novo)\b))\b")
 _SEQUELA_CONTADA = re.compile(
     r"\b(?:ate hoje|ainda|ficou|fiquei|fico|tenho|sinto|sente|com) .{0,40}\b(?:dificuldade\w*|dor\w*|doi|limitac\w*|"
     r"sequela\w*|manc\w*|bengala|muleta\w*|nao consigo|nao consegue|nao dobra|travad\w*|inchad\w*|fraqueza|"

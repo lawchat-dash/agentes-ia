@@ -539,6 +539,8 @@ _PEDIDOS_DE_PARAR = [re.compile(p) for p in (
     r"\bfoi engano\b",
     r"\bnao (preciso|precisa|to precisando|estou precisando)( de)? (nada|ajuda|mais)\b",
     r"entraram no meu whats",
+    # 24/12 (Elson 0ec48498): "não ligue mais pra mim, não, eu tenho meu advogado já". Trocar a ligação por mensagem não é parar.
+    r"\bnao (me )?lig(ue|uem) mais\b(?!.*\b(mensage|msg|escrev|whats|zap|por aqui|texto|audio))",
 )]
 
 

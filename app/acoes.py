@@ -1329,6 +1329,14 @@ class Executor:
             raise EsperarDeNovo(ESPERA_LINK_S, {"envelope": pendente.envelope, "esperas_link": esperas}) from pendente
         except ErroZapSign as erro:
             await servico.marcar_falha(self._pool, id_contrato=reserva.id_contrato or "", causa=erro.motivo, erro=str(erro))
+            if erro.motivo == "email_recusado":
+                # O e-mail do lead não existe para o assinador: pede outro. Com a resposta, o motor gera de novo sozinho
+                # (turno._correcao_do_contrato_respondida). Antes ia para a equipe como "modelo não encontrado".
+                await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:email", cdados.pedir_correcao(
+                    [cdados.CampoInvalido("email", cdados.PEDIR["email"])]))
+                await self._registrar_evento(contexto, "contrato_email_recusado", "aviso", "lawchat",
+                                             "Contrato não gerado: o assinador recusou o e-mail do lead. A IA pediu outro e-mail.")
+                return {"situacao": "email_recusado"}
             if erro.do_escritorio:
                 await self._contrato_falhou(contexto, lead, chave_base, erro.motivo, detalhe=erro.detalhe if tramita else None)
                 return {"situacao": f"zapsign_{erro.motivo}"}
