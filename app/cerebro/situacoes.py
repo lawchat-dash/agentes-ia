@@ -30,7 +30,7 @@ def ultimo_bloco_da_ia(historico: list[dict[str, Any]] | None) -> list[str]:
 
 # --- Explicação oferecida e aceita (Renata edf710b4, Elson e875c1d1 e bc1b0b75): "Quer que eu explique?" / "Sim" / outro assunto.
 _OFERECE_EXPLICAR = re.compile(r"\b(?:quer|gostaria|prefere) que (?:eu )?(?:te |lhe )?(?:expli\w+|mostre|conte)\b|"
-                               r"\bposso (?:te |lhe )?(?:explicar|mostrar|contar)\b|\bquer (?:saber|entender) (?:como|melhor|mais)\b")
+                               r"\bposso (?:te |lhe )?(?:explicar|mostrar)\b|\bquer (?:saber|entender) (?:como|melhor|mais)\b")
 # O convite do roteiro ("como funciona o benefício", honorários) já tem o próprio passo: áudio ou explicação da etapa.
 _CONVITE_DO_ROTEIRO = re.compile(r"\bfunciona\w*\b|\bhonorari\w*|\bcobranca\b|\bpagamento\b|\bcondicoes\b|\bbeneficio\b.{0,12}$|"
                                  r"\bmuda na (?:sua )?vida\b|\bresumo\b|\bformaliza\w*|\bproximo passo\b|\bpasso a passo\b|"
@@ -40,21 +40,32 @@ _ACEITOU = re.compile(r"^(?:ola |oi |bom dia |boa tarde |boa noite )?(?:sim+|s|s
                       r"me|ser|doutora?|senhora?|moca|ok))*$")
 
 
-def linha_explicacao_aceita(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str | None:
-    bloco = ultimo_bloco_da_ia(historico)
-    if not bloco or "?" not in bloco[-1] or not _ACEITOU.match(_n(" ".join(map(str, novas or [])))):
+# 24/12 (Setti da2a5f45, Frederico Matos 353a91c8): na triagem o convite do roteiro ainda não existe; "quer que eu explique como
+# funciona?" vem do lembrete, e a resposta costuma ser mais que um "sim" ("Explica melhor como é isso", "Sim, de que forma?").
+_CONVITE_DE_OUTRA_ETAPA = re.compile(r"\bhonorari\w*|\bcobranca\b|\bpagamento\b|\bresumo\b|\bformaliza\w*|\bcontrato\b")
+_OFERTA_DO_LEMBRETE = re.compile(r"\b(?:quer|gostaria de|posso te dar|prefere) (?:receber |ouvir |ver )?(?:essa|a|uma) explicacao\b")
+_ACEITOU_COM_MAIS = re.compile(r"^(?:ola |oi |bom dia |boa tarde |boa noite )?(?:(?:me )?expli(?:ca|que|car)\b.*|"
+                               r"(?:sim|quero|pode|claro)\b(?!.*\b(?:nao|mas|depois|amanha)\b)(?: \w+){0,10})$")
+
+
+def linha_explicacao_aceita(historico: list[dict[str, Any]] | None, novas: list[str] | None, triagem: bool = False) -> str | None:
+    bloco, fala_do_lead = ultimo_bloco_da_ia(historico), _n(" ".join(map(str, novas or [])))
+    if not bloco or "?" not in bloco[-1]:
+        return None
+    if not _ACEITOU.match(fala_do_lead) and not (triagem and _ACEITOU_COM_MAIS.match(fala_do_lead)):
         return None
     fala = " ".join(bloco[-1].split())
     perguntas = re.findall(r"[^?.!\n]*\?", fala)
-    if not perguntas or not _OFERECE_EXPLICAR.search(_n(perguntas[-1])):
+    if not perguntas or not (_OFERECE_EXPLICAR.search(_n(perguntas[-1])) or _OFERTA_DO_LEMBRETE.search(_n(perguntas[-1]))):
         return None
     # "Quer que eu explique?" sozinho: o assunto está na frase de antes.
     assunto = perguntas[-1] if len(_n(perguntas[-1]).split()) > 6 else fala[-260:]
-    if _CONVITE_DO_ROTEIRO.search(_n(assunto)):
+    if (_CONVITE_DE_OUTRA_ETAPA if triagem else _CONVITE_DO_ROTEIRO).search(_n(assunto)):
         return None
     return (f"(sistema) Você ofereceu explicar (\"{assunto.strip()}\") e o lead aceitou. Explique AGORA, em 1 ou 2 frases, com o "
             "que o roteiro, a BASE e os DADOS DO ESCRITÓRIO dizem disso; não diga que será explicado depois nem troque de "
-            "assunto. Só depois faça a próxima pergunta.")
+            "assunto. Só depois faça a próxima pergunta."
+            + (" Preço e honorários continuam para a etapa certa." if triagem else ""))
 
 
 # --- Dúvida dos honorários com mais de um ponto (Sousa & Costa d19d9be5: "o retroativo é todo de vocês? ou 30%?").

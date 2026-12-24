@@ -41,6 +41,16 @@ def test_explicacao_oferecida_e_aceita():
         assert S.linha_explicacao_aceita(ia(convite), ["Sim"]) is None
 
 
+def test_explicacao_oferecida_pelo_lembrete_na_triagem():
+    h = ia("Não há pagamento antecipado.\n\nQuer que eu explique de forma simples como funciona e como vemos os valores?")
+    assert S.linha_explicacao_aceita(h, ["Explica melhor como é isso aí, esses valores"], triagem=True)
+    assert S.linha_explicacao_aceita(h, ["Sim"], triagem=True) and S.linha_explicacao_aceita(h, ["Sim"]) is None
+    h2 = ia("Posso explicar primeiro como o escritório pode ajudar no caso dela. É só me dizer sim.\n\nQuer receber essa explicação?")
+    assert "ajudar no caso dela" in S.linha_explicacao_aceita(h2, ["Sim essa explicação", "De que forma"], triagem=True)
+    assert S.linha_explicacao_aceita(h2, ["Sim, mas depois"], triagem=True) is None
+    assert S.linha_explicacao_aceita(h2, ["Não quero"], triagem=True) is None
+
+
 def test_duvida_dos_honorarios_so_quando_o_assunto_e_esse():
     fala = ["O retroativo é todo de vocês? Ou 30%?"]
     assert S.linha_honorarios_ponto_a_ponto(ia("Conseguiu entender certinho as condições dos honorários?"), fala)

@@ -8610,7 +8610,8 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
     familia, venda = _familia(produto), etapa in ("closer", "contratos")
     linhas: list[str | None] = []
     if etapa in ("sdr", "periododegraca", "closer", "contratos"):
-        linhas.append(situacoes.linha_explicacao_aceita(entrada.historico, entrada.novas))
+        linhas.append(situacoes.linha_explicacao_aceita(entrada.historico, entrada.novas,
+                                                          triagem=etapa in ("sdr", "periododegraca")))
     if venda:
         linhas.append(situacoes.linha_honorarios_ponto_a_ponto(entrada.historico, entrada.novas))
         if digitos := situacoes.cep_com_tamanho_errado(entrada.historico, entrada.novas):
