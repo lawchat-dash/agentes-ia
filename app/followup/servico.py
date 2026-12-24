@@ -431,6 +431,14 @@ async def motivo_para_nao_mandar(pool: Any, f: dict[str, Any], lead: dict[str, A
     if lead["etapa"] == "contrato_assinado" or await pool.fetchval(
             "select 1 from agentesia_contratos where id_lead = $1 and situacao = 'assinado' limit 1", f["id_lead"]):
         return "contrato_assinado"
+    # 23/12 (Cleyton 23e5541a): a equipe pôs o card em "assinado", o lembrete saiu mesmo assim, o lead respondeu e a IA, que não
+    # atende quem já assinou, ficou calada. A mesma régua do atendimento (postgres.assinou_pela_equipe).
+    if await pool.fetchval(
+            """select exists (select 1 from agentesia_crm_espelho x where x.id_lead = $1::uuid and not x.arquivado and x.fase = 'assinado')
+                   or coalesce((select (e.detalhe->>'assinou')::boolean from agentesia_eventos e
+                                 where e.id_lead = $1::uuid and e.tipo = 'contrato_conferido'
+                                 order by e.criado_em desc limit 1), false)""", f["id_lead"]):
+        return "contrato_assinado"
     if not config.vale_para(lead["etapa"], _etapas_de_conversa(lead)):
         return "etapa_sem_followup"
     if lead["ultima_mensagem_lead_em"] and lead["ultima_mensagem_lead_em"] > f["base"]:

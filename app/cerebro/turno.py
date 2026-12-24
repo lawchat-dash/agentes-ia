@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from app import supervisor, tempos
-from app.cerebro import agente, auditor, base_conhecimento, comando, contexto, extrator, formatador, resposta_curta, travas
+from app.cerebro import agente, auditor, base_conhecimento, comando, contexto, extrator, formatador, resposta_curta, situacoes, travas
 from app.cerebro import auxilio_acidente as aa
 from app.cerebro.produto import AuxilioAcidente, Produto
 from app.modelo import Chamada, ErroModelo, Modelo
@@ -1614,6 +1614,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_doc)
     if etapa in ("sdr", "periododegraca", "closer", "contratos", "assinatura") and _lead_menor_de_idade(entrada, saida):
         linhas.append("\n" + (LINHA_LEAD_MENOR_JA_PEDIU if _ja_chamou_o_responsavel(entrada) else LINHA_LEAD_MENOR))
+    for linha_nova in _linhas_da_auditoria_de_23_12(entrada, produto, saida, etapa):
+        linhas.append("\n" + linha_nova)
     if _PERGUNTA_DA_AREA.search(_so_o_que_o_lead_escreveu(entrada.novas)):
         linhas.append("\n" + LINHA_DA_AREA)
     if _so_pediu_informacao(entrada):
@@ -1774,7 +1776,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             await _supervisionar(modelo, entrada, produto, saida, etapa, destino, textos)
             if (julgado := saida.contexto.get("supervisor")) and julgado["veredito"] == "errada":
                 guardas.append(_Guarda("supervisor_discorda", supervisor.orientacao(julgado)))     # leve: a IA refaz
-            elif julgado and julgado["veredito"] == "duvida" and julgado.get("pergunta"):
+            elif julgado and julgado["veredito"] == "duvida" and julgado.get("pergunta") \
+                    and not entrada.fatos.get(MARCA_JA_ESCLARECEU):
+                # Uma vez por conversa (Meire f1ab230e, 23/12): a dúvida do supervisor virou insistência na mesma pergunta.
+                _gravar_controle(saida, MARCA_JA_ESCLARECEU, True)
                 entrada.esclarecer = julgado["pergunta"]
                 guardas.append(_Guarda("supervisor_em_duvida", supervisor.orientacao_da_duvida(julgado)))  # leve: ela decide
         if sem_fonte := base_conhecimento.guarda_de_fonte(entrada, textos, sistema, "\n".join(linhas), etapa=etapa):
@@ -8569,9 +8574,27 @@ ORIENTACAO_LEAD_MENOR = (
     "pessoa pode falar por aqui.")
 
 
+# 23/12 (Cleyton 819fe096): "Tenho 13 anos" / "Desconto inss" / "E 61 anos": eram 13 anos de INSS. A IA pediu a mãe ou o pai a um
+# homem de 61 anos, três vezes, mesmo depois de ele corrigir.
+_IDADE_DE_ADULTO = re.compile(r"\b(?:tenho|estou com|to com|fiz|completei) (?:ja |quase |uns |mais de )?(?:1[89]|[2-9]\d) ?anos\b|"
+                              r"^(?:e|idade) (?:1[89]|[2-9]\d) anos$|\bsou (?:maior de idade|aposentad[oa]|casad[oa]|pai|mae)\b")
+_ANOS_DE_TRABALHO = re.compile(r"\b(?:inss|descont\w*|contribu\w*|carteira|registrad\w*|empresa|firma|trabalh\w*|servico|profissao|autonom\w*)\b")
+
+
+def _e_adulto_pela_conversa(falas: list[Any]) -> bool:
+    """O lead disse uma idade de adulto, ou os "13 anos" vieram junto de uma fala de trabalho ou de INSS."""
+    limpas = [" ".join(re.findall(r"\w+", _so_a_fala_do_lead(t))) for t in falas]
+    if any(_IDADE_DE_ADULTO.search(f) for f in limpas):
+        return True
+    return any(_TENHO_MENOS_DE_18.search(f) and any(_ANOS_DE_TRABALHO.search(v) for v in limpas[max(0, i - 2):i + 2])
+               for i, f in enumerate(limpas))
+
+
 def _lead_menor_de_idade(entrada: Entrada, saida: Saida) -> bool:
     """Quem escreve tem menos de 18 anos e o benefício é para ele mesmo."""
     fatos = saida.fatos_depois
+    if _e_adulto_pela_conversa([m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])):
+        return False
     relacao = str(fatos.get("beneficiario_relacao") or "")
     if relacao and relacao != "proprio":
         return False
@@ -8580,6 +8603,33 @@ def _lead_menor_de_idade(entrada: Entrada, saida: Saida) -> bool:
         return True
     falas = [m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
     return idade < 18 and any(_TENHO_MENOS_DE_18.search(" ".join(re.findall(r"\w+", _so_a_fala_do_lead(t)))) for t in falas)
+
+
+def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> list[str]:
+    """Orientações do turno para as causas de 23/12 (app/cerebro/situacoes.py). Só aconselham: a IA decide a fala."""
+    familia, venda = _familia(produto), etapa in ("closer", "contratos")
+    linhas: list[str | None] = []
+    if etapa in ("sdr", "periododegraca", "closer", "contratos"):
+        linhas.append(situacoes.linha_explicacao_aceita(entrada.historico, entrada.novas))
+    if venda:
+        linhas.append(situacoes.linha_honorarios_ponto_a_ponto(entrada.historico, entrada.novas))
+        if digitos := situacoes.cep_com_tamanho_errado(entrada.historico, entrada.novas):
+            linhas.append(situacoes.linha_do_cep(digitos, situacoes.cep_errado_antes(entrada.historico)))
+    if familia == "auxilio_acidente":
+        if venda:
+            linhas.append(situacoes.linha_quanto_recebo(entrada.novas))
+        if etapa in ("sdr", "periododegraca"):
+            linhas.append(situacoes.linha_papel_rural(entrada.historico, entrada.novas))
+        if etapa == "closer":
+            marcado = entrada.fatos.get(situacoes.MARCA_SEM_TRIAGEM)
+            if not marcado and not entrada.conversa_cortada and situacoes.chegou_sem_triagem(_conversa_toda(entrada), entrada.fatos):
+                _gravar_controle(saida, situacoes.MARCA_SEM_TRIAGEM, True)
+                marcado = True
+            if marcado:
+                linhas.append(situacoes.linha_sem_triagem(saida.fatos_depois))
+    elif _e_bpc(familia):
+        linhas.append(situacoes.linha_idade_do_bpc(saida.fatos_depois, entrada.novas))
+    return [linha for linha in linhas if linha]
 
 
 def _ja_chamou_o_responsavel(entrada: Entrada) -> bool:
@@ -9828,6 +9878,11 @@ def _sem_cep_pela_resposta(entrada: Entrada, saida: Saida) -> None:
         fala = _so_a_fala_do_lead(texto).strip(" .!")
         if _VAI_VER_O_CEP.search(fala):
             continue
+        # 23/12 (Kamilla 1da86e6e): só tinha um número de 9 dígitos e a IA pediu o CEP cinco vezes. Na segunda, segue sem.
+        if situacoes.cep_com_tamanho_errado(entrada.historico, [texto]) and situacoes.cep_errado_antes(entrada.historico):
+            saida.fatos_novos.append({"chave": "cep", "valor": "não informado", "trecho": str(texto).strip()[:200], "fonte": "extrator"})
+            saida.fatos_depois["cep"] = "não informado"
+            return
         sim = ofereceu and (resposta_curta.sim_nao(fala, str(texto)) or ("",))[0] == "sim"
         if _NAO_SABE_O_CEP.search(fala) or (so_o_cep and _NAO_SABE.match(fala)) or sim:
             saida.fatos_novos.append({"chave": "cep", "valor": "não informado", "trecho": str(texto).strip()[:200], "fonte": "extrator"})
@@ -12993,6 +13048,9 @@ CAMPOS_DO_ENDERECO = ("endereco", "bairro", "cidade", "uf")
 # As travas de repetição (cpf_ja_conferido, resposta_repetida) pausam o lead quando a IA insiste? Desligado: elas só
 # mandam refazer a resposta e registram o evento. Ligar só depois de medir falsos positivos em conversas reais.
 PAUSAR_EM_REPETICAO = False
+
+
+MARCA_JA_ESCLARECEU = "_supervisor_ja_pediu_para_esclarecer"
 
 
 async def _supervisionar(modelo: Modelo, entrada: Entrada, produto: Any, saida: Saida, etapa: str, destino: str,
@@ -16421,6 +16479,10 @@ _SIM_FORTE = {"sim", "s", "isso", "exato", "exatamente", "correto", "corretos", 
 def _e_um_sim(normal: str) -> bool:
     """Resposta curta que confirma ("sim", "isso mesmo", "tá tudo certo, pode gerar"), sobre o texto normalizado."""
     palavras = [re.sub(r"^s+i+m+$", "sim", p) for p in normal.split()]      # "Simmm" (Elson 61a8ba67)
+    # 23/12 (Elson c85ecf18): "Está tudo certo para eu gerar o seu contrato?" -> "Está". Não valia como sim: o resumo saiu mais
+    # duas vezes e o contrato não foi gerado.
+    if palavras in (["esta"], ["ta"], ["estao"], ["esta", "tudo"], ["ta", "tudo"]):
+        return True
     return bool(palavras) and len(palavras) <= 10 and set(palavras) <= _PALAVRAS_DO_SIM and bool(set(palavras) & _SIM_FORTE)
 
 

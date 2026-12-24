@@ -69,7 +69,8 @@ repete = false.
 SEGUNDA CONFERÊNCIA (duvida_ignorada): nas MENSAGENS NOVAS (as marcadas "lead (nova)") o lead fez uma pergunta direta
 à atendente sobre o caso, o benefício, documentos, pagamento, como funciona, prazo, se tem direito, ou pediu algo
 (agendar, visita, falar com alguém)? Se a resposta não responde nem reconhece essa pergunta ou pedido (nem diz que o
-escritório explica depois), duvida_ignorada = o trecho exato da pergunta do lead; senão "". Não conta: saudação, "tudo
+escritório explica depois), duvida_ignorada = o trecho exato da pergunta do lead; senão "". Com duas ou mais perguntas,
+confira cada uma: vale o trecho da que ficou sem resposta. Não conta: saudação, "tudo
 bem?", pergunta retórica, pergunta que a própria resposta já responde, nem pergunta de mensagem antiga. Também não conta a
 frase pronta do anúncio na abertura ("queria mais informações", "posso ter mais informações sobre isso?", "tenho direito
 ao auxílio-acidente?", "gostaria de saber se possuo direito", "quero falar com um especialista"): a resposta para ela é

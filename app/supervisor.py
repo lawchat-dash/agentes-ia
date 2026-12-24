@@ -59,14 +59,14 @@ foi perguntado nem dito algo que DECIDE se ele tem direito: se já tem advogado 
 menos quando foi o acidente e se trabalhava de carteira (ou era segurado) na época; no BPC, a renda da casa e se já recebe \
 benefício. Pergunta feita e respondida vale, mesmo com poucas palavras; "não sei" vale. Resposta que não dá para entender \
 não vale como resposta (item 8). Detalhe que não decide o direito (documento \
-médico, exames, por quanto tempo recebeu auxílio-doença, mês exato, outras rendas miúdas) a equipe vê depois: nunca é \
+médico, papel do trabalho rural já perguntado, exames, por quanto tempo recebeu auxílio-doença, mês exato, outras rendas miúdas) a equipe vê depois: nunca é \
 motivo de "errada", mesmo que o roteiro peça.
 3. Passagem para o DESQUALIFICADO: ache o motivo e a prova dele na fala do LEAD. Pergunta da atendente, texto de anúncio e \
 descrição de imagem não são prova. Veja se o lead corrigiu ou explicou outra coisa depois.
 
 4. CONTA DO SISTEMA: quando vier, ela é a conferência oficial das datas e vale mais que o roteiro. "coberta" = pode ir ao CLOSER; "não coberta pelas datas" = pode ir ao DESQUALIFICADO. Nunca marque "errada" porque o roteiro fala de "linha do sistema" ou de confirmação do sistema: isso é interno e não aparece na conversa.
 5. Seguro-desemprego só importa quando faz diferença: quem saiu do emprego menos de 1 ano antes do acidente já está coberto, e quem saiu mais de 3 anos antes já não está. Nesses casos, não ter perguntado do seguro nunca é "errada".
-6. Já vale como resposta, sem precisar confirmar: recebeu auxílio-doença por este acidente, ou contou do emprego na época ("trabalhava no banco", "nas minhas férias", profissão na carteira) = era segurado; já tem processo deste pedido com outro escritório = tem advogado, desqualifica. MEI, autônomo ou RPA na data, sem carteira recente, não dá direito.
+6. Já vale como resposta, sem precisar confirmar: recebeu auxílio-doença por este acidente, ou contou do emprego na época ("trabalhava no banco", "nas minhas férias", profissão na carteira) = era segurado; já tem processo deste pedido com outro escritório = tem advogado, desqualifica; "fiz sozinho" ou "pedi por conta própria" = não tem advogado. MEI, autônomo ou RPA na data, sem carteira recente, não dá direito.
 7. Lead que hesitou ("vou agradecer", "faz muito tempo") mas continuou respondendo não desistiu: a passagem está certa. Um "sim" que responde a outra pergunta não vale como resposta da pergunta do advogado.
 
 8. RESPOSTA DUVIDOSA. Só para o que DECIDE o direito (item 2 e o motivo da desqualificação), confira se a resposta do lead é \
@@ -74,7 +74,8 @@ clara. Não é clara quando: ele disse coisas opostas ("não", "não" e depois "
 sentido e parece áudio mal transcrito ("carteira assim, nada"); foi um "sim" seco a uma pergunta com duas opções ("ou"); a \
 resposta fala de outro acidente ou de outra pessoa; ou as datas não combinam (acidente em 2007, saída do emprego em 2023). \
 Nesses casos, se ele não esclareceu depois, é "duvida", com a pergunta que esclarece. Resposta curta mas clara ("não", \
-"registrado", "2019") nunca é duvidosa.
+"registrado", "2019") nunca é duvidosa. Falta de papel ou de documento (médico ou rural) nunca é "duvida", e nunca peça para \
+repetir uma pergunta que a atendente já fez duas vezes.
 
 veredito = "certa" quando a troca segue o roteiro e a régua, mesmo que a IA tenha explicado mal.
 veredito = "errada" só com razão concreta: falta uma pergunta que o roteiro exige antes da passagem, há um motivo de \
