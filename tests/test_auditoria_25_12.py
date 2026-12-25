@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.cerebro import situacoes as s, turno
+from app.cerebro import catalogo, situacoes as s, turno
 from app.followup import agente, regras
 
 CONVITE = "Posso te explicar como funciona o Auxílio-Acidente?"
@@ -143,5 +143,70 @@ def test_lembrete_nao_sai_na_recusa_nem_na_pendencia_da_casa():
     assert regras.pediu_para_parar("Só mi deixa") and regras.pediu_para_parar("Não ative mais em nome de Jesus")
 
 
-def test_ajam_confirma_o_resumo():
-    assert turno._e_um_sim("ajam")
+def test_o_motivo_anotado_vai_no_pedido_de_refazer(monkeypatch):
+    from tests.test_qualifica_14_12 import produto as novo
+
+    produto = novo()
+    chave = "aposentado"
+    monkeypatch.setattr(catalogo, "motivo_de_desqualificar", lambda config, fatos: (chave, "sim"))
+    assert "aposentado" in turno._porque_nao_segue(produto, {})
+
+
+def test_as_travas_de_25_12_sao_conselho():
+    for codigo in ("recusou_e_insistiu", "saida_nao_lembrada", "dispensa_sem_o_gasto"):
+        assert not turno.comando.duro(codigo)
+
+
+# ------------------------------------------------------------------ o turno inteiro, com a IA falsa
+async def _turno(respostas, novas, historico, *, fatos=None, etapa="sdr", extracao=None):
+    from app.modelo import ModeloFalso
+    from tests.test_qualifica_14_12 import entrada, extrai
+
+    modelo = ModeloFalso({"extrator": extracao or extrai(), "etapa": respostas})
+    return await turno.processar(modelo, entrada(novas, fatos=fatos or {}, historico=historico, etapa=etapa))
+
+
+def _codigos(saida) -> set[str]:
+    return {g["codigo"] for r in saida.reprovacoes for g in r}
+
+
+async def test_turno_recusa_pede_para_a_ia_so_se_despedir():
+    from tests.test_qualifica_14_12 import resposta, textos
+
+    cobra = resposta("Entendi.", "Você ficou com alguma sequela?")
+    tchau = resposta("Tudo bem, obrigada pelo seu tempo.")
+    historico = [_m("lead", "Sofri um acidente"), _m("você", "Ficou com alguma sequela?")]
+    saida = await _turno([cobra, tchau], ["No momento não tenho interesse"], historico)
+    assert textos(saida) == ["Tudo bem, obrigada pelo seu tempo."] and "?" not in " ".join(textos(saida))
+    assert "recusou_e_insistiu" in _codigos(saida)
+
+
+async def test_turno_quem_segue_normal_nao_e_tocado():
+    from tests.test_qualifica_14_12 import resposta, textos
+
+    r = resposta("Sinto muito.", "Você ficou com alguma sequela?")
+    saida = await _turno([r, r], ["Caí da moto"], [_m("você", "Como foi o seu acidente?")])
+    assert "?" in " ".join(textos(saida))
+    assert not _codigos(saida) & {"recusou_e_insistiu", "saida_nao_lembrada", "dispensa_sem_o_gasto"}
+
+
+async def test_turno_nao_lembro_duas_vezes_orienta_a_passar_para_a_equipe():
+    from tests.test_qualifica_14_12 import resposta
+
+    historico = [_m("você", SAIDA), _m("lead", "Não lembro"), _m("você", "Você saiu do emprego menos de um ano antes?")]
+    fatos = {"acidente_ano": 2015, "auxilio_doenca": "nao", "sequela": "sim", "vinculo_na_data": "desempregado",
+             "tem_advogado_no_caso": "nao"}
+    insiste = resposta("Tudo bem.", "Qual foi o ano em que você saiu do emprego?")
+    saida = await _turno([insiste, {**resposta("Tudo bem, a equipe vai olhar o seu caso."), "notificacao": "analise_humana"}],
+                         ["Não lembro"], historico, fatos=fatos, etapa="periododegraca")
+    assert "saida_nao_lembrada" in _codigos(saida)
+
+
+async def test_turno_desqualifica_sem_motivo_recebe_o_motivo():
+    from tests.test_qualifica_14_12 import TROCAS, resposta
+
+    seco = resposta(TROCAS["desqualificado"], transferir="desqualificado")
+    certo = resposta("Como você já é aposentado, o INSS não paga o Auxílio-Acidente junto.", transferir="desqualificado")
+    saida = await _turno([seco, certo], ["Sim, já sou aposentado"], [_m("você", "Você já é aposentado?")],
+                         fatos={"aposentado": "sim"})
+    assert "desqualificou_sem_explicar" in _codigos(saida)
