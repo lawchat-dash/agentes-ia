@@ -530,6 +530,8 @@ _PEDIDOS_DE_PARAR = [re.compile(p) for p in (
     r"\b(tira|tire|tirar|remove|remova|remover|exclui|exclua|excluir|apaga|apague|apagar)\b.{0,25}\b(lista|numero|contato|cadastro|daqui)\b",
     r"\bdescadastr",
     r"\bme deix\w+ em paz\b",
+    r"^\W*(?:(?:so|por favor)\W*)?(?:me|mi) deix[ae]\W*$",          # 25/12: "Só mi deixa"
+    r"\bnao ativ(?:e|em|a) mais\b",
     r"\bnao (me )?(incomode|incomodem|perturbe|perturbem)\b",
     # BPC P18 / Autismo P38 (conversas reais): recusa, engano e "não preciso mais" seguiam recebendo lembrete.
     r"\bpode cancelar\b",

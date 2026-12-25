@@ -98,6 +98,7 @@ MOTIVOS: dict[str, str] = {
     "meta_limite_por_pessoa": "a Meta segurou a mensagem (limite de marketing por pessoa); não tenta de novo",
     "fora_do_horario": "aguardando o horário de envio", "intervalo_minimo": "aguardando o intervalo mínimo",
     "lead_pediu_para_parar": "o lead pediu para não receber mais mensagens",
+    "pendencia_da_casa": "o lead espera uma resposta da equipe (OAB ou contrato prometido)",
     "lead_pediu_para_esperar": "o lead pediu para falar depois",
     "contrato_assinado": "contrato já assinado", "lead_desqualificado": "lead desqualificado",
     "ia_desligada_no_escritorio": "IA desligada no escritório", "lead_sem_atendimento": "lead sem atendimento aberto",

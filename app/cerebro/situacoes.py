@@ -390,3 +390,163 @@ def endereco_como_ele_escreveu(endereco: Any, falas: list[Any] | None) -> str:
 LINHA_MOTIVO_DA_COBERTURA = (
     "(sistema) Se encerrar por causa das datas, o motivo a dizer é só este: na data do acidente ele não estava coberto pelo INSS, porque "
     "já fazia tempo que tinha saído do último emprego. Nunca diga que o motivo é ter menos de 10 anos de carteira.")
+
+
+# ============================================================ auditoria de 23 a 25/12 (822 leads lidos): causas novas
+# --- Recusa e despedida que não encerravam (24 e 25/12): "No momento não tenho interesse" + um vídeo religioso e a triagem voltou;
+# "Não quero" a "posso te explicar?" e o áudio dos honorários saiu; "vamos pegar outro advogado mais próximo".
+_RECUSA_CLARA = re.compile(
+    r"\bnao quero mais (?:assunto|conversa|saber|nada)\b|\bnao tenho (?:mais )?interesse\b|\bnao ativ(?:e|em|a) mais\b|"
+    r"^(?:so |por favor |entao )*(?:me|mi) deix[ae](?: em paz)?$|\b(?:vou|vamos) (?:pegar|arrumar|contratar) (?:um |uma )?outr[oa] advogad\w*|"
+    r"^(?:entao |ta |ok )*(?:esquece|deixa (?:pra|para) la)(?: (?:obrigad[oa]|isso|ta|ok))*$|\bdeixa eu sumir\b|\bfoi (?:bom|um prazer) (?:te|ti) conhecer\b")
+_NAO_SECO = re.compile(r"^(?:nao )*(?:eu )?nao quero(?: (?:nao|obrigad[oa]))*$")
+_CONVITE_PARA_SEGUIR = re.compile(r"\bposso (?:te |lhe )?(?:explicar|mostrar|comecar|seguir|iniciar)\b|\bpodemos (?:iniciar|comecar|seguir|continuar)\b|"
+                                  r"\bquer (?:seguir|continuar|que (?:eu |a gente )?(?:sig|segu|continu))")
+_CORTESIA = re.compile(r"^(?:ok|okay|ta|bom|bem|certo|sim|beleza|blz|obrigad[oa]|obg|obgd|valeu|amem|feliz|natal|ano|novo|para|pra|voce|voces|vcs|"
+                       r"tambem|igualmente|deus|abencoe|te|bom|boa|dia|tarde|noite|de|nada|com|fica|fique| )*$")
+
+
+_MIDIA_SEM_ASSUNTO = re.compile(r"^\W*(?:o )?lead enviou uma? (?:video|figurinha|imagem|gif)\b(?!.*\b(?:laudo|documento|exame|atestado|identidade|cnh|cpf|rg|"
+                                r"carteira|receita|raio|contrato|comprovante)\b)")
+
+
+def _so_foi_educado(texto: Any) -> bool:
+    return bool(_CORTESIA.match(_n(texto)) or _MIDIA_SEM_ASSUNTO.search(" ".join(normalizar(str(texto or "")).split())))
+
+
+def recusou_seguir(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    """O trecho em que o lead recusou agora, ou recusou antes e desde então só foi educado ou mandou mídia. "" se não."""
+    def recusa(texto: Any) -> bool:
+        fala = _n(texto)
+        return len(fala.split()) <= 25 and bool(_RECUSA_CLARA.search(fala)) and "?" not in str(texto)
+
+    for texto in novas or []:
+        if recusa(texto):
+            return str(texto).strip()[:160]
+    if perguntas := [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]:
+        if _CONVITE_PARA_SEGUIR.search(perguntas[-1]) and any(_NAO_SECO.match(_n(t)) for t in novas or []):
+            return " ".join(map(str, novas or [])).strip()[:160]
+    if not all(_so_foi_educado(t) for t in novas or []):
+        return ""
+    for m in reversed(historico or []):
+        if m.get("autor") == "atendente":
+            return ""
+        if m.get("autor") != "lead":
+            continue
+        if recusa(m.get("texto")):
+            return str(m.get("texto")).strip()[:160]
+        if not _so_foi_educado(m.get("texto")):
+            return ""
+    return ""
+
+
+def linha_recusa(trecho: str) -> str | None:
+    return (f"(sistema) O lead disse que não quer seguir (\"{' '.join(trecho.split())}\"). Respeite: despeça-se em 1 frase curta e gentil, "
+            "SEM pergunta, sem áudio, sem falar de valor nem de contrato, sem voltar ao roteiro, e deixe transferir_para vazio.") if trecho else None
+
+
+# --- "Não lembro" repetido (Alves 719faaab): a mesma data foi pedida mais três vezes a quem disse três vezes que não lembrava.
+_PEDE_A_SAIDA = re.compile(r"\bultim[ao] (?:vez|emprego)\b.{0,60}\bcarteira\b|\b(?:quando|que mes|que ano|mes e (?:o )?ano|menos de um ano)\b.{0,60}"
+                           r"\b(?:saiu|saida|emprego)\b|\bsaiu do emprego\b")
+_NAO_LEMBRA = re.compile(r"^(?:(?:eu|ja|disse|falei|que|olha|mas|moca|doutora?) )*nao (?:me )?(?:lembro|sei|recordo|estou lembrad[oa]|to lembrad[oa])\b")
+
+
+def nao_lembra_da_saida(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> bool:
+    """Duas vezes a data da saída do emprego foi pedida e duas vezes o lead disse que não lembra."""
+    vezes, pediu = 0, False
+    conversa = [*(historico or []), *({"autor": "lead", "texto": t} for t in novas or [])]
+    for m in conversa:
+        if m.get("autor") != "lead":
+            perguntas = [_n(p) for p in re.findall(r"[^?.!\n]*\?", str(m.get("texto") or ""))]
+            if perguntas:
+                pediu = bool(_PEDE_A_SAIDA.search(_n(m.get("texto"))))
+        elif pediu and _NAO_LEMBRA.search(_n(m.get("texto"))) and len(_n(m.get("texto")).split()) <= 12:
+            vezes, pediu = vezes + 1, False
+    return vezes >= 2
+
+
+# --- Advogado que cuida da aposentadoria (Renata 988466af): contrato assinado "era para o auxílio ou para a aposentadoria?" / "Aposentadoria".
+_CONTRATO_DE_QUE = re.compile(r"\b(?:contrato|procuracao|advogad[oa]|processo)\b.{0,120}\baposentadoria\b")
+_PARA_APOSENTAR = re.compile(r"^(?:(?:sim|isso|e|era|foi|eu|pra|para|da|de|a|o|minha|ela|ele|me|so) )*(?:aposentadoria|aposentar\w*)(?: (?:sim|mesmo|por idade|so))*$")
+
+
+def advogado_da_aposentadoria(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
+    if not perguntas or not _CONTRATO_DE_QUE.search(perguntas[-1]):
+        return ""
+    return next((str(t).strip()[:200] for t in novas or [] if _PARA_APOSENTAR.match(_n(t))), "")
+
+
+# --- Pedido de outra pessoa que não é acidente (Gasparotto babc06ae): "o INSS recusou, queria ver se encosta minha esposa".
+_PARENTE = r"(?:minha|meu) (?:esposa|mulher|marido|esposo|mae|pai|filh[oa]|irma|irmao|sogr[oa])"
+_CASO_DE_OUTRO = re.compile(rf"\b{_PARENTE}\b.{{0,400}}\binss (?:recusou|negou|nao (?:quis|aceitou|liberou))\b|\b{_PARENTE}\b.{{0,400}}\bencostar (?:ela|ele)\b|"
+                            rf"\bprocessos?\b.{{0,30}}\bd[ao] {_PARENTE}\b")
+
+
+def caso_de_outra_pessoa(novas: list[str] | None) -> bool:
+    """Só no Auxílio-Acidente: fala do benefício negado de um parente, sem acidente nenhum na história."""
+    fala = _n(" ".join(map(str, novas or [])))
+    sem_negativa = re.sub(r"\bnao (?:e|foi|teve|tem|sofreu) (?:de |um |nenhum )?acidente(?: de trabalho)?\b", " ", fala)
+    return bool(_CASO_DE_OUTRO.search(fala)) and not re.search(r"\bacident\w*|\bca(?:iu|ir)\b|\bbat(?:eu|ida)\b|\bquebr\w*|\bfratur\w*|\bmachuc\w*|"
+        r"\btune\w*|\bcarpo\b|\btendinite\b|\bbursite\b|\besforco\b|\bhernia\w*|\bcoluna\b", sem_negativa)
+
+
+# --- "Tenho" aos gastos com o tratamento (Elson 22ec7536): foi dispensado por renda sem ninguém perguntar quanto gasta.
+_PERGUNTOU_DOS_GASTOS = re.compile(r"\b(?:tem|tem algum|ha|existe\w*)\b.{0,30}\b(?:gastos?|despesas?|custos?)\b")
+_SIM_TENHO = re.compile(r"^(?:(?:sim|ss?|tenho|temos|tem|muito|muitos|bastante|claro|e) ?)+$")
+
+
+def gasto_sem_valor(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> bool:
+    """O lead disse que tem gasto com o tratamento e nem ele falou o valor nem a casa perguntou depois disso."""
+    conversa = [*(historico or []), *({"autor": "lead", "texto": t} for t in novas or [])]
+    aberto, pediu = False, False
+    for m in conversa:
+        texto = str(m.get("texto") or "")
+        if m.get("autor") != "lead":
+            if perguntas := [_n(p) for p in re.findall(r"[^?.!\n]*\?", texto)]:
+                if aberto and re.search(r"\bquanto\b.{0,60}\b(?:gast\w*|despesa\w*|custa\w*|por mes)\b|\bvalor\b.{0,30}\bgast\w*", perguntas[-1]):
+                    aberto = False
+                pediu = bool(_PERGUNTOU_DOS_GASTOS.search(perguntas[-1]))
+        elif pediu:
+            aberto, pediu = bool(_SIM_TENHO.match(_n(texto))), False
+    return aberto
+
+
+LINHA_GASTO_SEM_VALOR = (
+    "(sistema) O lead disse que tem gastos com o tratamento e ainda não falou o valor. Esse valor muda a conta da renda: pergunte só "
+    "quanto gastam por mês, mais ou menos, e não encerre pela renda antes da resposta.")
+
+
+# --- Medo de perder o emprego (Cleyton cab8ca9d): "não vai mexer no meu trabalho não, né?" e a IA, e depois o lembrete, avisaram que a
+# empresa podia ficar sabendo. O lead sumiu.
+_MEDO_DO_EMPREGO = re.compile(r"\b(?:mex\w+|atrapalh\w+|prejudic\w+|afet\w+|perd\w+|interfer\w+)\b(?: \w+){0,4} (?:meu |o )?(?:trabalho|emprego|servico)\b")
+LINHA_MEDO_DO_EMPREGO = (
+    "(sistema) O lead perguntou se isso mexe com o trabalho dele. Responda SÓ isso: o pedido é feito ao INSS, não é contra a empresa, e o "
+    "auxílio-acidente é recebido junto com o salário. Não levante por conta própria que a empresa pode ficar sabendo; se ele perguntar isso, "
+    "diga a verdade. Pergunte se ficou mais tranquilo e só depois volte ao próximo dado.")
+
+
+def medo_do_emprego(novas: list[str] | None) -> bool:
+    return any("?" in str(t) and len(_n(t).split()) <= 40 and _MEDO_DO_EMPREGO.search(_n(t)) and not re.search(r"\b(?:perdi|perdeu|me mandaram)\b", _n(t)) for t in novas or [])
+
+
+# --- Pendência que é da casa: o lembrete não cobra o lead enquanto a equipe não responde (Viana a50bb16d, Sousa & Costa c91bd5f0).
+_SO_COM_IDENTIDADE = re.compile(r"\bsem saber com quem\b")
+
+
+def pendencia_da_casa(historico: list[dict[str, Any]] | None) -> str:
+    """"oab" (pediu a OAB ou o advogado responsável) ou "contrato" (a equipe prometeu e não mandou); "" se não há."""
+    falas, respondeu = 0, False
+    for m in reversed(historico or []):
+        texto = str(m.get("texto") or "")
+        if m.get("autor") == "atendente":
+            return "contrato" if equipe_vai_fazer_o_contrato(texto) else ""
+        if m.get("autor") in _IA:
+            if re.search(r"(?i)https?://\S*(?:sign|assin|contrat)", texto):
+                return ""
+            respondeu = respondeu or bool(re.search(r"\boab\b[^\d\n]{0,20}\d", normalizar(texto)))
+        falas += m.get("autor") == "lead"
+        # Só as últimas falas dele: quem perguntou da OAB e depois foi para outro assunto segue na cadência (219f84ef).
+        if m.get("autor") == "lead" and falas <= 4 and not respondeu and len(_n(texto).split()) <= 45 and (_PEDE_OAB.search(_n(texto)) or _SO_COM_IDENTIDADE.search(_n(texto))):
+            return "oab"
+    return ""

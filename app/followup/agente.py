@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.cerebro import situacoes
 from app.followup import estrategia, regras
 
 ADIAR_MIN_H = 1
@@ -297,6 +298,10 @@ _AMANHA_NAO_E_PEDIDO = re.compile(r"\bnao (?:vou|quero|vamos|posso|da (?:pra|par
                                   r"internacao|faz|fazem|completa)\b")
 
 
+# 25/12: "Vamos Deicha pra 2027" teve a pausa recusada e recebeu o áudio dos honorários.
+_DEIXA_PARA_O_ANO = re.compile(r"\bdei(?:x|ch)[ae]\w* (?:\w+ ){0,3}?(?:pra|para) (?:o ano de )?20[2-9]\d\b")
+
+
 def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
     """A fala em que o lead pede para continuar num dia que ele diz ("segunda a gente conversa", "segunda feira")."""
     lista = [falas] if isinstance(falas, str) else list(falas or [])
@@ -307,6 +312,8 @@ def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
         if regras.periodo_de_sossego(fala):              # "não me incomoda no meu final de semana" (6d9055fb)
             return str(fala)
         t = _limpo(fala)
+        if len(t) <= 200 and _DEIXA_PARA_O_ANO.search(t):
+            return str(fala)
         if t and len(t) <= 200 and not _NAO_E_PEDIDO.search(t) and (achado := _PEDE_OUTRO_DIA.search(t)):
             if "amanha" in achado.group(0) and _AMANHA_NAO_E_PEDIDO.search(t):
                 continue
@@ -329,7 +336,7 @@ def quando_pediu(falas: list[str] | str | None, agora: Any) -> Any | None:
         return livre if dito is None else (agora + timedelta(days=(dito - agora.weekday()) % 7 or 7)).replace(
             hour=9, minute=0, second=0, microsecond=0)
     t = _normal(fala)
-    if _FIM_DO_ANO.search(t) or re.search(r"\bvirada (?:de|do) ano\b", t):
+    if _DEIXA_PARA_O_ANO.search(t) or _FIM_DO_ANO.search(t) or re.search(r"\bvirada (?:de|do) ano\b", t):
         return agora.replace(year=agora.year + (1 if agora.month >= 2 else 0), month=1, day=5, hour=9, minute=0, second=0,
                              microsecond=0)
     hora = next((h for p, h in _PERIODO if re.search(rf"\b{p}\b", t)), 9)
@@ -447,6 +454,26 @@ _LESAO_DO_TRABALHO = re.compile(r"\besforco|\brepetitiv|\bbursite|\btendinite|\b
                                 r"\bpor causa do (?:trabalho|servico)|\bcarreg\w+ peso|\bpeso\b|"
                                 r"\bno (?:servico|trabalho)\b|\bfoi (?:trabalhando|no servico)\b|\btrabalhando q\w*|\btrabalh\w* em pe\b|"
                                 r"\bsofri um acidente\b")
+
+
+def _como_no_atendimento(historico: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """O histórico do banco com os nomes que o atendimento usa (a equipe é "atendente")."""
+    nomes = {"ia": "você", "automacao": "automacao", "humano": "atendente"}
+    return [{"autor": nomes.get(str(m.get("autor")), m.get("autor")), "texto": m.get("texto")} for m in historico or []]
+
+
+def recusou_seguir(historico: list[dict[str, Any]] | None) -> str:
+    """25/12: a mesma leitura de recusa do atendimento, na última vez em que o lead falou."""
+    conversa = _como_no_atendimento(historico)
+    fim = max((i for i, m in enumerate(conversa) if m["autor"] == "lead"), default=-1) + 1
+    comeco = fim
+    while comeco and conversa[comeco - 1]["autor"] == "lead":
+        comeco -= 1
+    return situacoes.recusou_seguir(conversa[:comeco], [str(m["texto"] or "") for m in conversa[comeco:fim]]) if fim else ""
+
+
+def pendencia_da_casa(historico: list[dict[str, Any]] | None) -> str:
+    return situacoes.pendencia_da_casa(_como_no_atendimento(historico))
 
 
 def nao_quer_contato(historico: list[dict[str, Any]]) -> bool:
@@ -1894,6 +1921,10 @@ def cobra_documento(normal: str, historico: list[dict[str, Any]]) -> bool:
     return not any(_PROMETEU_O_PAPEL.search(f) for f in falas)
 
 
+# 25/12 (Cleyton cab8ca9d): "Não posso afirmar que a empresa não ficará sabendo" no lembrete, e o lead desistiu.
+_ASSUSTA_COM_A_EMPRESA = re.compile(r"\b(?:empresa|patrao|chefe)\b.{0,40}\b(?:sabendo|saber|descobr\w*|avisad\w*|comunicad\w*)\b")
+
+
 def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sistema: str, toque: Toque) -> str | None:
     """Por que esta versão não pode sair, em palavras que servem para pedir a reescrita. None = pode."""
     junto = "\n".join(textos)
@@ -1912,6 +1943,8 @@ def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sis
     com_ponto = re.sub(r"[^\w$%?.! ]+", " ", _normal(junto))
     if (inicio or toque.etapa == "closer") and (achado := _PROGRESSO_FALSO.search(normal)):
         return f"finge progresso (\"{achado.group(0)}\"): tire"
+    if _ASSUSTA_COM_A_EMPRESA.search(normal):
+        return "levanta o medo de a empresa ficar sabendo: não toque nesse assunto, fale do próximo passo"
     if _HONORARIO_ERRADO.search(normal):
         return "explica honorário de um jeito errado: diga só que é pago se o benefício for aprovado"
     if inicio and (achado := _DE_GRACA.search(normal)):

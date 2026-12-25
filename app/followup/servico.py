@@ -678,6 +678,17 @@ class Disparador:
             return await self._fechar(f, "cancelado", "lead_recusou_seguir", evento=(
                 "lead", "Retomada não enviada: na última mensagem o lead disse que não quer seguir. A cadência volta na "
                         "próxima resposta da IA."), gravidade="info")
+        if agente_fu.recusou_seguir(historico):
+            return await self._fechar(f, "cancelado", "lead_recusou_seguir", evento=(
+                "lead", "Retomada não enviada: o lead disse que não quer seguir. A cadência volta na próxima resposta da IA."),
+                gravidade="info")
+        if (falta := agente_fu.pendencia_da_casa(historico)) and not (
+                falta == "contrato" and await self._tem_link_do_contrato(f["id_lead"], historico)):
+            # 25/12 (Viana a50bb16d, Sousa & Costa c91bd5f0): a bola está com a casa; cobrar o lead só irrita.
+            return await self._fechar(f, "cancelado", "pendencia_da_casa", evento=(
+                "lead", "Retomada não enviada: " + (
+                    "o lead pediu a OAB ou o nome do advogado responsável e ainda não recebeu." if falta == "oab"
+                    else "a equipe prometeu enviar o contrato e ele ainda não foi enviado.") + " A equipe precisa responder."))
         if espera := agente_fu.esperar_ate(historico, dita_em, momento_local):
             # Dono, 19/12 e 20/12: quem pede um tempo é follow-up futuro, na hora que ele disse; vencida, sai agora.
             if await self._esperar(f, lead, config, *espera):
