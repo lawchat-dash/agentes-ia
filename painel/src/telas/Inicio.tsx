@@ -192,6 +192,9 @@ export function TelaInicio() {
   // Sem nenhum agente no ar: quem gere vê o cartão "Ative o seu primeiro agente" no lugar do painel normal.
   // Agente só em modo teste ainda não conta: segue a tela "Ative o seu primeiro agente" com o cartão "Testar e ligar".
   const emOnboarding = podeGerir && noAr(v) === 0;
+  // A cópia guardada no navegador pode ser de antes da ativação: "sem agente" só vale depois que o servidor confirmar
+  // (Veronica, 26/12: a tela pedia para ativar o primeiro agente com a Laura já no ar).
+  if (emOnboarding && !metricas.fresco && !metricas.erro) return <Carregando />;
   if (emOnboarding && !guia.dados && !guia.erro) return <Carregando />;
   // Guia não concluído: vai para o guia em tela cheia, uma vez por carregamento (quem saiu dele vê a faixa "Continuar o
   // guia"). A equipe LawChat olhando como LawChat não é jogada para o guia ao abrir a conta de um cliente.
@@ -205,7 +208,8 @@ export function TelaInicio() {
 
   /* ---------- alertas operacionais (topo) ---------- */
   const alertas: (AlertaOperacionalProps & { chave: string })[] = [];
-  const dadosInicio = inicio.dados;
+  // Alerta também só com o dado do servidor: a cópia guardada mostrava como pendente o que já foi resolvido (26/12).
+  const dadosInicio = inicio.fresco ? inicio.dados : null;
   if (inicio.erro && podeGerir) alertas.push({
     chave: "inicio-erro", tom: "atencao", icone: CloudOff, titulo: "Não foi possível checar as integrações agora",
     texto: "Os números abaixo estão em dia, mas não deu para conferir a ligação com a LawChat e o recebimento das mensagens. Tente de novo em instantes.",
