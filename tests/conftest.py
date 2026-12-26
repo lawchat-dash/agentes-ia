@@ -36,6 +36,17 @@ def opcoes_avaliacao(request):
 
 
 @pytest.fixture(autouse=True)
+def _salario_de_2026(monkeypatch):
+    """As contas dos testes são com o salário mínimo de 2026, mesmo rodando noutro ano."""
+    from datetime import date
+
+    from app.cerebro import salario_minimo
+
+    monkeypatch.setattr(salario_minimo, "_hoje", lambda: date(2026, 12, 20))
+    salario_minimo.usar_o_dia(None)
+
+
+@pytest.fixture(autouse=True)
 def _sem_cache_curto(monkeypatch):
     """Os apps dos testes montam só os routers (sem o middleware que apaga o cache curto ao escrever): sem cache aqui.
     tests/test_cache_curto.py liga de novo para testar o próprio cache."""

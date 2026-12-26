@@ -143,7 +143,9 @@ devolva o valor novo.
 
 
 def sistema_do_extrator(produto: "Produto") -> str:
-    return REGRAS_GERAIS.format(contexto=produto.contexto) + "\n" + produto.guia_do_extrator()
+    from app.cerebro import salario_minimo
+
+    return salario_minimo.atualizar(REGRAS_GERAIS.format(contexto=produto.contexto) + "\n" + produto.guia_do_extrator())
 
 
 def normalizar(texto: str) -> str:

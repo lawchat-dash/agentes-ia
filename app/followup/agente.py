@@ -848,8 +848,9 @@ def preencher(texto: str | None, vals: dict[str, str]) -> str:
     """{{ Nome do Escritório }} e companhia trocados; linha com variável sem valor sai (o modelo nunca vê "{{").
     Marcador de mídia [[audio:Nome]] sai sempre, sem virar a URL da mídia de hoje (áudios dinâmicos, migração 021): o
     follow-up nunca manda link, áudio nem vídeo (REGRAS_DA_MENSAGEM) e uma resposta com link é descartada."""
-    from app.cerebro import catalogo
-    return catalogo.preencher_variaveis(catalogo.sem_marcadores_de_midia(texto or ""), vals)[0].strip()
+    from app.cerebro import catalogo, salario_minimo
+    texto = salario_minimo.atualizar(texto or "")
+    return catalogo.preencher_variaveis(catalogo.sem_marcadores_de_midia(texto), vals)[0].strip()
 
 
 _LINHA_DE_FERRAMENTA = re.compile(r"(@\s*(agente|transfer|an[aá]lise|zapsign|buscar\s*cep)|acionar\s+(a\s+)?tool)", re.I)

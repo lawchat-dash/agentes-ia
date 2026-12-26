@@ -115,7 +115,9 @@ def configuracao(config_agente: dict[str, Any] | None, config_zapsign: dict[str,
     if str(agente.get("prompt") or "").strip():
         prompt, origem = str(agente["prompt"]).strip(), "agente"
     no_aviso = agente.get("no_aviso") if agente.get("no_aviso") is not None else escritorio.get("no_aviso", True)
-    return {"ativo": bool(ativo), "prompt": prompt, "modelo": MODELO_PADRAO,
+    from app.cerebro import salario_minimo
+
+    return {"ativo": bool(ativo), "prompt": salario_minimo.atualizar(prompt), "modelo": MODELO_PADRAO,
             "no_aviso": bool(no_aviso), "origem": origem}
 
 

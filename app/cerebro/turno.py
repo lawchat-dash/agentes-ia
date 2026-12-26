@@ -18,7 +18,8 @@ from datetime import datetime
 from typing import Any
 
 from app import supervisor, tempos
-from app.cerebro import agente, auditor, base_conhecimento, comando, contexto, extrator, formatador, resposta_curta, situacoes, travas
+from app.cerebro import agente, auditor, base_conhecimento, comando, contexto, extrator, formatador, resposta_curta, salario_minimo
+from app.cerebro import situacoes, travas
 from app.cerebro import auxilio_acidente as aa
 from app.cerebro.produto import AuxilioAcidente, Produto
 from app.modelo import Chamada, ErroModelo, Modelo
@@ -425,7 +426,7 @@ def _conserta_o_ditado(entrada: Entrada) -> Entrada:
 async def processar(modelo: Modelo, entrada: Entrada) -> Saida:
     """Roda o turno. Erro inesperado (fora de ErroModelo) sobe com as chamadas já pagas em `erro.chamadas`, para o
     pipeline gravar o custo antes de fechar o turno como erro."""
-    entrada = _conserta_o_ditado(entrada)
+    entrada = salario_minimo.na_entrada(_conserta_o_ditado(entrada))
     saida = Saida(etapa_antes=entrada.etapa, etapa_depois=entrada.etapa, fatos_depois=dict(entrada.fatos))
     try:
         return await _processar(modelo, entrada, saida)
@@ -7414,7 +7415,10 @@ def _faltam_dados_do_escritorio(textos: list[str], conhecimento: dict[str, Any] 
 
 # Salário mínimo de referência das faixas do BPC (roteiros: até R$ 810,50 por pessoa qualifica; até R$ 1.000 depende
 # dos gastos). Lote 1 do teste real (28/11): 3 de 6 conversas do BPC Autismo foram para a equipe com renda que qualificava.
-BPC_FAIXA_QUALIFICA = 810.50
+def _faixa_que_qualifica() -> float:
+    return float(salario_minimo.atual() / 2)          # 2026: 810,50; 2027: 871,50
+
+
 BPC_FAIXA_GASTOS = 1000.00
 
 
@@ -7435,7 +7439,8 @@ def _renda_por_pessoa_bpc(produto: Any, fatos: dict[str, Any]) -> float | None:
     return renda / pessoas if pessoas > 0 else None
 
 
-SALARIO_MINIMO_REAIS = 1621
+def _minimo() -> int:
+    return int(salario_minimo.atual())
 # Fala da IA sobre limite, faixa ou conta da renda: nunca vai ao lead (a conta é interna do sistema).
 _FALA_DE_LIMITE = re.compile(
     r"\b(?:acima|abaixo|passa|passou|ultrapass\w*|fora|dentro|perto) (?:do|de|desse|deste|da|dessa) "
@@ -7490,9 +7495,9 @@ def valor_da_renda(texto: str) -> int | None:
     if achado := re.fullmatch(r"(?:(\w+) )?salarios?(?: minimos?)?", palavras):
         quantos = achado.group(1)
         if quantos == "meio":
-            return SALARIO_MINIMO_REAIS // 2
+            return _minimo() // 2
         if quantos is None or quantos in _QUANTOS:
-            return SALARIO_MINIMO_REAIS * _QUANTOS.get(quantos or "um", 1)
+            return _minimo() * _QUANTOS.get(quantos or "um", 1)
         return None
     if achado := re.fullmatch(r"(?:(um|dois|tres) )?mil(?: e (\w+))?", palavras):
         centena = achado.group(2)
@@ -9659,7 +9664,7 @@ def _valor_da_parte(parte: str) -> float | None:
     salarios = _SALARIOS_DITOS.findall(normal)
     if salarios and not valores and len(salarios) == 1:
         quantos = next((q for q in salarios[0] if q), "um")
-        return SALARIO_MINIMO_REAIS / 2 if quantos == "meio" else SALARIO_MINIMO_REAIS * _QUANTOS.get(quantos, 1)
+        return _minimo() / 2 if quantos == "meio" else _minimo() * _QUANTOS.get(quantos, 1)
     if len(valores) == 1 and not salarios:
         return valores[0]
     return None
@@ -10346,7 +10351,7 @@ def _faixa_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:
     por_pessoa = _renda_por_pessoa_bpc(produto, fatos)
     if por_pessoa is None:
         return None
-    return "qualifica" if por_pessoa <= BPC_FAIXA_QUALIFICA else "gastos" if por_pessoa <= BPC_FAIXA_GASTOS else "acima"
+    return "qualifica" if por_pessoa <= _faixa_que_qualifica() else "gastos" if por_pessoa <= BPC_FAIXA_GASTOS else "acima"
 
 
 # Interino (BPC P06/P05, conversas reais), até o dono decidir a regra única: com aposentadoria ou pensão de outro
@@ -12298,7 +12303,7 @@ def _renda_nao_desqualifica(entrada: Entrada, produto: Any, saida: Saida, destin
     por_pessoa = _renda_por_pessoa_bpc(produto, fatos)
     if por_pessoa is None:
         return ORIENTACAO_RENDA_SEM_CONTA
-    if por_pessoa <= BPC_FAIXA_QUALIFICA or (por_pessoa <= BPC_FAIXA_GASTOS and not _gastos_perguntados(entrada, fatos)):
+    if por_pessoa <= _faixa_que_qualifica() or (por_pessoa <= BPC_FAIXA_GASTOS and not _gastos_perguntados(entrada, fatos)):
         valor = f"{por_pessoa:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
         return ORIENTACAO_RENDA_DENTRO.format(valor=valor, renda=fatos.get("renda_total_reais"),
                                               pessoas=fatos.get("pessoas_na_casa"))

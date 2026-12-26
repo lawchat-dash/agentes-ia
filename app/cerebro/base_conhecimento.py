@@ -12,6 +12,7 @@ import logging
 from typing import Any
 
 from app import conhecimento as base
+from app.cerebro import salario_minimo
 
 log = logging.getLogger("agentesia")
 
@@ -48,7 +49,7 @@ async def resolver(entrada: Any) -> Any | None:
 def bloco(busca: Any) -> str:
     if busca is None:
         return ""
-    return base.montar_bloco(list(busca.trechos), consultou=bool(busca.consultou))
+    return base.montar_bloco(salario_minimo.atualizar_tudo(list(busca.trechos)), consultou=bool(busca.consultou))
 
 
 def com_base(esquema: dict[str, Any], conhecimento: dict[str, Any] | None) -> dict[str, Any]:
@@ -96,7 +97,7 @@ def registrar(saida: Any, entrada: Any, dados_base: Any, papel: str | None) -> N
 
 def textos_da_base(entrada: Any) -> list[str]:
     busca = (getattr(entrada, "conhecimento", None) or {}).get("_busca")
-    return [t.texto for t in getattr(busca, "trechos", []) or []]
+    return [salario_minimo.atualizar(t.texto) for t in getattr(busca, "trechos", []) or []]
 
 
 # No SDR e no Período de Graça o card de honorários não é fonte (SM P06): os números só entram do Closer em diante.

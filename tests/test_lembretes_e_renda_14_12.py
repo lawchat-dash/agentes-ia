@@ -99,15 +99,15 @@ async def test_ofensa_fora_da_assinatura_segue_a_regra_de_antes():
 def test_mesma_renda_dita_duas_vezes_conta_uma():
     fala = ("Um salário minimo do meu esposo\nEle trabalhou por 30 anos para receber um salário mínimo. É uma "
             "injustiça, né? Nossa, meu Deus do céu.")
-    assert turno.renda_listada(fala) == turno.SALARIO_MINIMO_REAIS
+    assert turno.renda_listada(fala) == 1621
     pergunta = {"autor": "você", "texto": "Quanto, em média, vocês recebem por mês na casa?"}
     saida = turno.Saida()
     turno._renda_listada_pela_fala(_entrada(fala.split("\n"), [pergunta], {"pessoas_na_casa": 2}), _ProdutoBpc(), saida)
-    assert saida.fatos_depois["renda_total_reais"] == turno.SALARIO_MINIMO_REAIS          # 1.621 para 2 = 810,50
+    assert saida.fatos_depois["renda_total_reais"] == 1621          # 1.621 para 2 = 810,50
 
 
 @pytest.mark.parametrize("fala, esperado", [
-    ("Meu marido recebe um salário. Ela recebe um salário também", 2 * turno.SALARIO_MINIMO_REAIS),   # outra pessoa
+    ("Meu marido recebe um salário. Ela recebe um salário também", 2 * 1621),   # outra pessoa
     ("Meu marido ganha 1500. Ele ganha 1200", None),                  # a mesma pessoa com dois valores: não soma
 ])
 def test_pronome_com_outro_valor_ou_tambem(fala, esperado):
