@@ -891,7 +891,12 @@ class RepositorioPostgres:
                       et.codigo as etapa,
                       (select row(k.situacao, k.versao, k.link, k.gerado_em, coalesce(k.lead_assinou_em, k.assinado_em))
                         from agentesia_contratos k where k.id_lead = l.id
-                        and k.situacao in ('gerado', 'assinado') order by (k.situacao = 'assinado') desc, k.versao desc limit 1) as contrato
+                        and k.situacao in ('gerado', 'assinado') order by (k.situacao = 'assinado') desc, k.versao desc limit 1) as contrato,
+                      exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'erro'
+                        and coalesce(k.causa_erro, '') not in ('email_recusado', 'pedido_mais_novo', 'fora_do_ar')
+                        and k.criado_em = (select max(x.criado_em) from agentesia_contratos x where x.id_lead = l.id)
+                        and not exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'humano'
+                                          and m.enviada_em > k.criado_em)) as contrato_falhou
                from agentesia_leads l join agentesia_contatos ct on ct.id = l.id_contato
                left join agentesia_agente_etapas et on et.id = l.id_etapa
                where l.id = $1::uuid""", id_lead), self._ultima_linha_da_assinatura(id_lead))
@@ -903,6 +908,9 @@ class RepositorioPostgres:
         # Como no n8n: assinado diz quando; gerado e não assinado leva o link vigente; sem contrato, vale a etapa.
         situacao = texto_do_contrato(contrato[0], versao=contrato[1], link=contrato[2], gerado_em=contrato[3],
                                      assinado_em=contrato[4]) if contrato is not None else contrato_pela_etapa(linha["etapa"])
+        if contrato is None and linha["contrato_falhou"]:
+            from app.cerebro.situacoes import CONTRATO_COM_A_EQUIPE
+            situacao = CONTRATO_COM_A_EQUIPE
         fatos = {"nome no WhatsApp": f"{linha['nome']} (pode não ser o nome completo)" if linha["nome"] else None,
                  "telefone": formatar_telefone(linha["telefone_normalizado"]),
                  "primeiro contato": linha["criado_em"].astimezone(fuso()).strftime("%d/%m/%Y %H:%M"), "contrato": situacao}

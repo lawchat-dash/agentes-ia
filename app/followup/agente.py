@@ -287,6 +287,10 @@ _ACAO_DEPOIS = (r"(?:falo|falar|falamos|fala|falaremos|converso|conversa|convers
                 r"respondo|responder|retomo|retomar|retorno|retornar|ligar|liga|ligo|marcar|marcamos|deixar|deixa|vejo|"
                 r"assino|assinar|aguardar|aguasdar|esperar|espero|passar|entro em contato|te mando|mandar)")
 _PEDE_OUTRO_DIA = re.compile(rf"\b{_ACAO_DEPOIS}\b.{{0,45}}\b(?:{_DIA_PEDIDO})|\b(?:{_DIA_PEDIDO}).{{0,45}}\b{_ACAO_DEPOIS}\b")
+# 26/12: "na segunda é melhor" recebeu os honorários um minuto depois.
+_DIA_E_MELHOR = re.compile(rf"\b(?:{_DIA_PEDIDO})(?: (?:e|eh|fica|seria|acho que e|pra mim e))? melhor\b|\bmelhor (?:na |no |pra |para |so |ser |la )+(?:{_DIA_PEDIDO})")
+# "Depois da virada do ano": volta em janeiro.
+_DEPOIS_DA_VIRADA = re.compile(r"\b(?:a?pois|depois|passa\w*|so)(?: \w+){0,2}? (?:virada|ano novo|reveillon|festas|fim de ano)\b")
 _SO_O_DIA = re.compile(rf"^(?:(?:pode ser|so|na|ate|talvez|agora so) )*(?:{_DIA_PEDIDO})"
                        r"(?: (?:de|a|pela|na) (?:manha|tarde|noite))?(?: (?:ok|ta|tudo bem|blz|pode ser|obrigad[oa]))*$")
 _NAO_E_PEDIDO = re.compile(r"\b(?:fui|falei|conversei|liguei|foi|era|estava|aconteceu|cai|trabalh\w*|toda|todo|desde|"
@@ -314,7 +318,9 @@ def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
         t = _limpo(fala)
         if len(t) <= 200 and _DEIXA_PARA_O_ANO.search(t):
             return str(fala)
-        if t and len(t) <= 200 and not _NAO_E_PEDIDO.search(t) and (achado := _PEDE_OUTRO_DIA.search(t)):
+        if t and len(t) <= 120 and _DEPOIS_DA_VIRADA.search(t) and not re.search(r"\binformac|\besperava\b", t) and not _NAO_E_PEDIDO.search(t):
+            return str(fala)
+        if t and len(t) <= 200 and not _NAO_E_PEDIDO.search(t) and (achado := _PEDE_OUTRO_DIA.search(t) or _DIA_E_MELHOR.search(t)):
             if "amanha" in achado.group(0) and _AMANHA_NAO_E_PEDIDO.search(t):
                 continue
             return str(fala)
@@ -336,7 +342,8 @@ def quando_pediu(falas: list[str] | str | None, agora: Any) -> Any | None:
         return livre if dito is None else (agora + timedelta(days=(dito - agora.weekday()) % 7 or 7)).replace(
             hour=9, minute=0, second=0, microsecond=0)
     t = _normal(fala)
-    if _DEIXA_PARA_O_ANO.search(t) or _FIM_DO_ANO.search(t) or re.search(r"\bvirada (?:de|do) ano\b", t):
+    if _DEIXA_PARA_O_ANO.search(t) or _FIM_DO_ANO.search(t) or _DEPOIS_DA_VIRADA.search(t) \
+            or re.search(r"\bvirada (?:de|do) ano\b", t):
         return agora.replace(year=agora.year + (1 if agora.month >= 2 else 0), month=1, day=5, hour=9, minute=0, second=0,
                              microsecond=0)
     hora = next((h for p, h in _PERIODO if re.search(rf"\b{p}\b", t)), 9)
@@ -1939,6 +1946,8 @@ def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sis
     if cobra_documento(normal, historico):
         return ("cobra laudo, documento, perícia ou cadastro como se isso travasse o caso: diga que dá para seguir sem "
                 "isso agora e faça a pergunta que ficou parada")
+    if situacoes.disse_que_nao_tem_papel(historico) and any(situacoes.pede_papel(t) for t in textos):
+        return "pede documento a quem já disse que não tem: diga que dá para seguir sem ele e convide a continuar"
     inicio = (toque.etapa or "sdr") in ("sdr", "periododegraca")
     com_ponto = re.sub(r"[^\w$%?.! ]+", " ", _normal(junto))
     if (inicio or toque.etapa == "closer") and (achado := _PROGRESSO_FALSO.search(normal)):
@@ -2061,6 +2070,10 @@ def _pedidos_do_toque(textos: list[str]) -> list[str]:
     return [p for p in pedidos if not _PERGUNTA_DO_EMPREGO_ANTERIOR.search(_normal(p))]
 
 
+_SO_O_MES_DO_ACIDENTE = re.compile(r"^(?!.*\b(?:saiu|saida|emprego|carteira|nasc\w*|benefici\w*|cirurgia)\b).*(?:\bmes\b.{0,40}\b(?:acidente|aconteceu|foi|ocorreu)\b|"
+                                   r"\b(?:acidente|aconteceu|foi)\b.{0,40}\b(?:mes|comeco,? (?:no )?meio|inicio,? (?:no )?meio)\b)")
+
+
 def pergunta_o_que_ja_sabe(textos: list[str], fatos: dict[str, Any] | None) -> str | None:
     """A retomada pergunta um dado que o lead já deu (e está anotado). Devolve qual. 19/12: todos os dados que a conversa
     já confere (nome, data, sequela, idade, grupo, gravidez...), não só três."""
@@ -2071,6 +2084,11 @@ def pergunta_o_que_ja_sabe(textos: list[str], fatos: dict[str, Any] | None) -> s
             {c: v for c, v in (fatos or {}).items() if (c, str(v)) != ("tem_advogado_no_caso", "sim")}):
         return sabidos[0]
     perguntas = [_normal(q) for q in _pedidos_do_toque(textos)]
+    # 26/12: o lead disse o ano, a IA perguntou o mês uma vez e dois lembretes insistiram nele. O ano basta; o mês só
+    # conta para quem não estava registrado (Período de Graça).
+    if (fatos or {}).get("acidente_ano") not in (None, "", "nao_sabe") and str((fatos or {}).get("vinculo_na_data") or "") in ("", "clt") \
+            and any(_SO_O_MES_DO_ACIDENTE.search(q) for q in perguntas):
+        return "o ano do acidente, que já basta: não peça o mês"
     return next((rotulo for padrao, rotulo in fatos_ja_ditos(fatos) if any(padrao.search(q) for q in perguntas)), None)
 
 

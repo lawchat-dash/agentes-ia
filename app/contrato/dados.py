@@ -168,7 +168,7 @@ TEXTOS = {
     "nova_versao": "Contrato atualizado. Segue o novo link para assinatura:\n{link}",
     "mesmo_link": "Segue novamente o link do seu contrato:\n{link}",
     "imprevisto": "Tive um imprevisto para gerar seu contrato agora. Vou tentar novamente em instantes, tudo bem?",
-    "equipe_envia": "Seu contrato será finalizado pela nossa equipe, que vai te enviar o link por aqui em breve.",
+    "equipe_envia": "Recebi todos os seus dados. A nossa equipe já foi avisada e vai cuidar do seu contrato por aqui.",
     "limite": "Seu contrato já foi atualizado algumas vezes. Para essa nova alteração, nossa equipe vai falar com você por aqui.",
     "ja_assinado": "Seu contrato já está assinado. Está tudo certo por aqui!",
     "pos_assinatura": ("✅ Assinatura confirmada!\n\nAcabamos de verificar e seu contrato foi assinado com sucesso. "
@@ -383,8 +383,9 @@ def _validar(brutos: dict[str, Any], telefone_da_conversa: str | None,
             telefone = telefone[2:]
     d["telefone"] = telefone if len(telefone) in (10, 11) else ""
     if d.get("email"):
-        d["email"] = d["email"].lower().replace(" ", "")
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", d["email"]):
+        # 24/12: o corretor do celular pôs acento no e-mail, e o assinador recusou o contrato.
+        d["email"] = _sem_acento(d["email"].lower().replace(" ", "")).strip(".,;:")
+        if not re.fullmatch(r"[a-z0-9._%+'-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}", d["email"]) or ".." in d["email"]:
             if "email" in obrigatorios:
                 erro("email")
             else:
@@ -501,10 +502,17 @@ _DESEMPREGADO = re.compile(
     r"|(?:trabalho (?:de|com|fazendo) )?bicos?(?: .*)?)$")
 
 
+_LOCAL_DO_TRABALHO = re.compile(r"\b(?:empresa|escala|turno|banco|firma|\d+x\d+)\b")
+
+
 def normalizar_profissao(valor: Any) -> str:
     texto = _texto(valor)
     if not texto:
         return ""
+    # 25/12: a empresa, o local e a escala do lead iam junto da profissão para o contrato.
+    partes = re.split(r"\s*,\s*", texto)
+    if len(partes) > 1 and _LOCAL_DO_TRABALHO.search(_sem_acento(" ".join(partes[1:]))):
+        texto = partes[0]
     return "Desempregado" if _DESEMPREGADO.match(_sem_acento(texto)) else texto
 
 

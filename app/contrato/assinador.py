@@ -56,4 +56,5 @@ def falar(texto: str, config_ou_provedor: Any) -> str:
     if nome(config_ou_provedor) != "TramitaSign":
         return texto
     texto = re.sub(r"\b([dn]?)a ZapSign", r"\1o TramitaSign", texto)
+    texto = re.sub(r"\bNA ZAPSIGN", "NO TRAMITASIGN", texto).replace("ZAPSIGN", "TRAMITASIGN")      # título do aviso
     return re.sub(r"\bA ZapSign", "O TramitaSign", texto).replace("ZapSign", "TramitaSign")

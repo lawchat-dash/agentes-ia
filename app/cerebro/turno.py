@@ -545,7 +545,11 @@ def _silencio_por_ruido(entrada: Entrada, limpeza: Any, saida: Saida) -> bool:
 _PALAVRA_DE_DESPEDIDA = (r"(?:ok\w*|ta|bom|bem|certo|certinho|combinado|blz|beleza|muito|muita|obrigad\w+|obg|brigad\w+|amem|gratidao|tudo|"
                          r"valeu|vlw|de|nada|igualmente|boa|noite|tarde|dia|deus|abencoe|te|lhe|a|o|voce|vc|vcs|voces|senhora?|"
                          r"doutora?|dra?|por|e|sua|toda|familia|que|continue|entendi|perfeito|show|joia|jesus|em|nome|pra|para|"
-                         r"tambem|tbm|fica|fique|com|tchau|ate|mais|logo|amanha|abraco|um|tenha|otim[oa]|feliz|natal)")
+                         r"tambem|tbm|fica|fique|com|tchau|ate|mais|logo|amanha|abraco|um|tenha|otim[oa]|feliz|natal|"
+                         # 26/12: "Ok fico no aguardo" depois de "Te chamo na segunda" trouxe o roteiro de volta
+                         r"fico|no|aguardo|aguardando|boas|festas|ano|novo|segunda|terca|quarta|quinta|sexta|feira|la|entao|p|"
+                         r"viu|queridas?)")
+_FIGURINHA = re.compile(r"(?i)^\s*\[o lead enviou uma figurinha\b[^\]]*\]\s*$")
 _SO_DESPEDIDA_DO_LEAD = re.compile(rf"^{_PALAVRA_DE_DESPEDIDA}(?: {_PALAVRA_DE_DESPEDIDA})*$")
 _SO_EMOJI_DE_DESPEDIDA = re.compile(r"^[\s\U0001F44D\U0001F64F\U0001F44F\U0001F91D\U0001F60A\U0001F970\U0001F618\U0001F917\u2764\ufe0f"
                                     r"\U0001F49B\U0001F49A\U0001F499\U0001F3FB-\U0001F3FF]+$")
@@ -558,6 +562,8 @@ _CASA_SE_DESPEDIU = re.compile(
 
 def _fala_de_despedida(texto: Any) -> bool:
     bruto = str(texto or "").strip()
+    if _FIGURINHA.match(bruto):
+        return True                               # 26/12: a figurinha depois do "fico no aguardo" trouxe "podemos iniciar a coleta?"
     if not bruto or "?" in bruto or len(bruto) > 90:
         return False
     return bool(_SO_EMOJI_DE_DESPEDIDA.match(bruto) or _SO_DESPEDIDA_DO_LEAD.match(
@@ -582,13 +588,36 @@ def _despedida_ja_dada(entrada: Entrada) -> bool:
         [{"tipo": "texto", "texto": texto}])
 
 
+_CASA_COMBINOU_O_DIA = re.compile(r"\b(?:te chamo (?:n[ao]\b|amanha|daqui|depois)|volto a te chamar|(?:retomamos|voltamos|seguimos|continuamos) (?:a conversa |a falar )?"
+                                  r"(?:n[ao]|amanha|quando|depois|assim que)\b|falamos (?:n[ao]|amanha|quando|depois)\b)")
+
+
+def _horas_do_combinado(entrada: Entrada) -> int:
+    """Até o dia que o lead pediu nas últimas falas dele ("segunda", "depois da virada do ano"); sem dia dito, 20 h."""
+    from app.followup import agente as agente_fu
+
+    momento = contexto.agora_em_brasilia(entrada.agora)
+    for m in reversed([m for m in entrada.historico or [] if m.get("autor") == "lead"][-8:]):
+        if (quando := agente_fu.quando_pediu([str(m.get("texto") or "")], momento)) is not None:
+            return max(20, round((quando - momento).total_seconds() / 3600))
+    return 20
+
+
+def _ok_ao_dia_combinado(entrada: Entrada) -> bool:
+    """A casa acabou de combinar a volta, sem pergunta, e o lead só agradeceu, mandou figurinha ou "fico no aguardo"."""
+    bloco = " ".join(_ultimo_bloco_sem_o_lead(entrada.historico))
+    novas = [t for t in entrada.novas or [] if str(t or "").strip()]
+    return bool(novas) and "?" not in bloco and bool(_CASA_COMBINOU_O_DIA.search(normalizar_texto(bloco))) \
+        and all(_fala_de_despedida(t) or _SO_ACEITA.match(normalizar_texto(str(t))) for t in novas)
+
+
 def _silencio_da_despedida(entrada: Entrada, saida: Saida) -> bool:
     """A despedida já foi respondida uma vez: o lead fica com a última palavra. O follow-up segue marcado (pipeline)."""
     if not (comando.duro("despedida_ja_dada") and _despedida_ja_dada(entrada)):
         return False
     saida.situacao, saida.motivo, saida.mensagens = "silencio", "despedida_ja_dada", []
     saida.contexto["despedida_ja_dada"] = True
-    saida.contexto["pausa_temporaria"] = {"horas": 20}
+    saida.contexto["pausa_temporaria"] = {"horas": _horas_do_combinado(entrada)}
     saida.eventos.append(_evento("despedida_ja_dada", "info", "lead",
                                  "Os dois já tinham se despedido e o lead só agradeceu de novo: a IA não respondeu."))
     return True
@@ -1691,6 +1720,19 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # 25/12 (Alves 719faaab): "não lembro" três vezes à mesma data, e a IA pedia de novo.
         linhas.append("\n" + LINHA_SAIDA_NAO_LEMBRADA)
         saida.contexto["saida_nao_lembrada"] = True
+    elif etapa == "periododegraca" and _familia(produto) == "auxilio_acidente" and not _ano(saida.fatos_depois.get("demissao_ano")) \
+            and situacoes.vezes_sem_lembrar_da_saida(
+            entrada.historico, entrada.novas) > situacoes.vezes_sem_lembrar_da_saida(entrada.historico, []) \
+            and not _dispensa_a_conta(entrada, saida):
+        linhas.append("\n" + LINHA_SAIDA_MAIS_FACIL)
+        saida.contexto["saida_mais_facil"] = True
+    if contrato_com_a_equipe := str(entrada.fatos_sistema.get("contrato") or "") == situacoes.CONTRATO_COM_A_EQUIPE:
+        linhas.append("\n" + situacoes.LINHA_CONTRATO_COM_A_EQUIPE)
+    so_o_emprego = etapa == "contratos" and situacoes.so_conta_do_emprego(
+        entrada.novas, str(saida.fatos_depois.get("profissao") or "") + " " + str(entrada.fatos.get("profissao") or "")) and any(
+        m.get("autor") in ("você", "ia") and _RESUMO_DO_CONTRATO.search(str(m.get("texto") or "")) for m in entrada.historico or [])
+    if so_o_emprego:
+        linhas.append("\n" + situacoes.LINHA_SO_O_EMPREGO)
     if saida.contexto.get("tempo_ate_hoje"):
         linhas.append("\n" + saida.contexto["tempo_ate_hoje"])
     if por_aqui_nao := situacoes.nao_quer_por_aqui(entrada.historico, entrada.novas):
@@ -1721,10 +1763,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("pausa_temporaria", "info", "lead",
                                      f"O lead pediu um tempo: o follow-up fica {prazo} para depois e a conversa segue "
                                      "aberta.", horas=horas))
-    if etapa in ("sdr", "closer", "periododegraca") and _so_agradeceu_a_espera(entrada):
+    if etapa in ("sdr", "closer", "periododegraca") and (_so_agradeceu_a_espera(entrada) or _ok_ao_dia_combinado(entrada)):
         linhas.append("\n" + LINHA_DESPEDIDA_DA_ESPERA)
         saida.contexto["so_despedida"] = True
-        saida.contexto.setdefault("pausa_temporaria", {"horas": 20})
+        saida.contexto.setdefault("pausa_temporaria", {"horas": _horas_do_combinado(entrada)})
     if etapa == "closer" and _dispensou_a_explicacao(entrada):
         linhas.append("\n" + LINHA_JA_SABE_COMO_FUNCIONA)
     so_texto = bool(saida.fatos_depois.get(MARCA_SO_TEXTO))
@@ -2316,6 +2358,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if saida.contexto.get("saida_nao_lembrada") and destino != "desqualificado" \
                 and resposta.get("notificacao") != "analise_humana":
             guardas.append(_Guarda("saida_nao_lembrada", LINHA_SAIDA_NAO_LEMBRADA))
+        if saida.contexto.get("saida_mais_facil") and any(
+                re.search(r"\b(?:que|qual|em que) (?:mes|ano)\b|\bmes e (?:o )?ano\b|\bultima vez\b|\bquando\b.{0,30}\bsaiu\b", normalizar_texto(q))
+                and "menos de um ano" not in normalizar_texto(q) for t in textos_ditos for q in _PERGUNTA.findall(t)):
+            guardas.append(_Guarda("saida_mais_facil", LINHA_SAIDA_MAIS_FACIL))
+        if contrato_com_a_equipe and situacoes.promete_o_contrato(textos_ditos):
+            guardas.append(_Guarda("contrato_com_a_equipe", situacoes.LINHA_CONTRATO_COM_A_EQUIPE))
+        if so_o_emprego and any(_RESUMO_DO_CONTRATO.search(str(t)) for t in textos_ditos):
+            guardas.append(_Guarda("resumo_pelo_emprego", situacoes.LINHA_SO_O_EMPREGO))
         textos_turno = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
         if desconfia and _faltam_dados_do_escritorio(textos_turno, entrada.conhecimento):
             guardas.append(_Guarda("objecao_sem_dados_do_escritorio",
@@ -4428,9 +4478,9 @@ def _vai_procurar(novas: list[str]) -> bool:
 # 14/12 (Alves, assinatura): "Até  atarde te dou uma resposta" e "assim q tiver uma folga vou olhar com calma" não
 # eram pausa e a IA perguntou "Conseguiu acessar o contrato?" 2 min depois.
 _QUANDO_VOLTA = (r"(?:depois|mais tarde|(?:no|na) (?:horario|hora) d[oe] almoco|no almoco|a ?noite|de noite|a ?tarde|"
-                 r"amanha|quando (?:eu )?(?:sair|chegar|voltar|puder|tiver tempo|tiver (?:uma )?folga|largar)|"
+                 r"amanha|quan[dt]o (?:eu )?(?:sair|chegar|volta[r]?|estiver|puder|tiver tempo|tiver (?:uma )?folga|largar)|"
                  r"assim (?:que|q) (?:eu )?(?:puder|der|tiver (?:um |uma )?(?:tempo|tempinho|folga)))")
-_VOLTO_A_FALAR = (r"(?:falo|converso|respondo|te chamo|te respondo|volto|te retorno|te dou (?:uma )?resposta|"
+_VOLTO_A_FALAR = (r"(?:falo|converso|falamos|conversamos|voltamos|respondo|te chamo|te respondo|volto|te retorno|te dou (?:uma )?resposta|"
                   r"dou (?:uma )?resposta|te dou (?:um )?retorno|te aviso|vou olhar|vou ver|olho|vejo|vou abrir|abro|"
                   r"vou assinar|assino)")
 _FALO_DEPOIS = re.compile(
@@ -4494,7 +4544,7 @@ def ofensa_na_assinatura(novas: list[str]) -> str | None:
 
 
 def _sai_e_volta_depois(novas: list[str]) -> bool:
-    fala = normalizar_texto(" ".join(str(t or "") for t in novas))
+    fala = re.sub(r"[.,;!]+\s*", " ", normalizar_texto(" ".join(str(t or "") for t in novas)))
     return bool(fala) and len(fala) <= 160 and "?" not in " ".join(str(t or "") for t in novas) \
         and bool(_FALO_DEPOIS.search(fala) or _OCUPADO_AGORA.search(fala))
 
@@ -16174,6 +16224,11 @@ LINHA_SAIDA_NAO_LEMBRADA = (
     "ou não tem direito: diga que tudo bem, que a equipe vai olhar o caso, e use a notificação analise_humana, com transferir_para vazio.")
 
 
+LINHA_SAIDA_MAIS_FACIL = (
+    "(sistema) O lead não lembra quando saiu do emprego. NÃO peça mês nem ano de novo. Diga que tudo bem e faça só esta pergunta, mais fácil: "
+    "\"Quando você sofreu o acidente, fazia menos de um ano que tinha saído do emprego de carteira?\". Ele pode responder sim, não ou não sei.")
+
+
 def _porque_nao_segue(produto: Any, fatos: dict[str, Any]) -> str:
     """25/12 (Sousa & Costa e62d46a0): saiu só "não vamos conseguir seguir". O motivo já anotado vai no pedido de refazer."""
     from app.cerebro import catalogo
@@ -16873,7 +16928,7 @@ def _resumo_sem_correcao_depois(historico: list[dict[str, Any]]) -> str:
         return ""
     for autor, texto in blocos[ultimo + 1:]:
         fala = normalizar_texto(texto)
-        if autor == "lead" and "lead enviou" not in fala and (re.search(r"\d|@", fala) or _NAO_CONFIRMA.search(fala)):
+        if autor == "lead" and "lead enviou" not in fala and not situacoes.so_conta_do_emprego(texto.split("\n"), blocos[ultimo][1]) and (re.search(r"\d|@", fala) or _NAO_CONFIRMA.search(fala)):
             return ""
     return blocos[ultimo][1]
 

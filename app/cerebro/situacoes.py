@@ -461,10 +461,26 @@ def linha_recusa(trecho: str) -> str | None:
 _PEDE_A_SAIDA = re.compile(r"\bultim[ao] (?:vez|emprego)\b.{0,60}\bcarteira\b|\b(?:quando|que mes|que ano|mes e (?:o )?ano|menos de um ano)\b.{0,60}"
                            r"\b(?:saiu|saida|emprego)\b|\bsaiu do emprego\b")
 _NAO_LEMBRA = re.compile(r"^(?:(?:eu|ja|disse|falei|que|olha|mas|moca|doutora?) )*nao (?:me )?(?:lembro|sei|recordo|estou lembrad[oa]|to lembrad[oa])\b")
+# 26/12: o "não lembro" no meio da frase ou num áudio longo não
+# contava, e a mesma data era pedida de novo.
+_NAO_LEMBRA_NO_MEIO = re.compile(r"\bnao (?:me )?(?:lembro|recordo)\b|\bnao sei (?:(?:te |lhe )?(?:dizer|informar|falar)|(?:o |a |qual |que |em que )?"
+                                 r"(?:mes|ano|data)|quando|certo|ao certo|mesmo)\b|\bvou (?:descobrir|procurar saber)\b")
+_DISSE_QUANDO = re.compile(r"\b(?:19|20)\d\d\b|\bano passado\b|\b(?:faz|fazia|ha|tem|tinha) (?:uns |umas )?\w+ (?:mes|meses|anos?|semanas?)\b")
+
+
+def _nao_lembrou(texto: Any) -> bool:
+    fala = _n(texto)
+    if _NAO_LEMBRA.search(fala) and len(fala.split()) <= 12:
+        return True
+    return len(fala.split()) <= 90 and bool(_NAO_LEMBRA_NO_MEIO.search(fala)) and not _DISSE_QUANDO.search(fala)
 
 
 def nao_lembra_da_saida(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> bool:
     """Duas vezes a data da saída do emprego foi pedida e duas vezes o lead disse que não lembra."""
+    return vezes_sem_lembrar_da_saida(historico, novas) >= 2
+
+
+def vezes_sem_lembrar_da_saida(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> int:
     vezes, pediu = 0, False
     conversa = [*(historico or []), *({"autor": "lead", "texto": t} for t in novas or [])]
     for m in conversa:
@@ -472,9 +488,79 @@ def nao_lembra_da_saida(historico: list[dict[str, Any]] | None, novas: list[str]
             perguntas = [_n(p) for p in re.findall(r"[^?.!\n]*\?", str(m.get("texto") or ""))]
             if perguntas:
                 pediu = bool(_PEDE_A_SAIDA.search(_n(m.get("texto"))))
-        elif pediu and _NAO_LEMBRA.search(_n(m.get("texto"))) and len(_n(m.get("texto")).split()) <= 12:
+        elif pediu and _nao_lembrou(m.get("texto")):
             vezes, pediu = vezes + 1, False
-    return vezes >= 2
+    return vezes
+
+
+# --- Papel que o lead não tem: ele disse que não tem o documento e a casa pediu papel mais quatro vezes, três em lembrete.
+_PEDE_PAPEL = re.compile(r"\b(?:tem|possui|teria|ha|existe|guard\w+|conseg\w+)\b.{0,60}\b(?:documentos?|papel|papeis|registros?|comprovantes?|declaracao|"
+                         r"bloco de produtor|notas? de venda|certidao|laudos?|atestados?|exames?|relatorio)\b")
+_NAO_TENHO = re.compile(r"^(?:(?:eu|infelizmente|entao|olha|moca|acho que|ainda|no momento|mais|mas) )*(?:nao(?: (?:eu )?(?:tenho|possuo|tem|guardei|achei|encontrei|"
+                        r"consegui)\b.{0,60})?|tenho nao|tem nao|possuo nao|nenhum\w*|nada|perdi\b.{0,40}|joguei\b.{0,40}|n)$")
+
+
+def pede_papel(texto: Any) -> bool:
+    return any(_PEDE_PAPEL.search(_n(p)) for p in re.findall(r"[^?.!\n]*\?", str(texto or "")))
+
+
+def disse_que_nao_tem_papel(historico: list[dict[str, Any]] | None) -> bool:
+    """A casa perguntou de um documento e a resposta foi que não tem; se depois ele mandou ou achou algum, não vale mais."""
+    pediu = nao_tem = False
+    for m in historico or []:
+        texto = str(m.get("texto") or "")
+        if m.get("autor") != "lead":
+            if "?" in texto:
+                pediu = pede_papel(texto)
+            continue
+        fala = _n(texto)
+        if pediu and _NAO_TENHO.match(fala):
+            nao_tem = True
+        elif "lead enviou" in normalizar(texto) and "figurinha" not in texto or re.search(r"\b(?:tenho|achei|encontrei|vou (?:pegar|procurar|ver)) (?:\w+ ){0,3}"
+                                                                                        r"(?:documento|laudo|papel|papeis|exame|atestado|comprovante)", fala):
+            nao_tem = False
+        pediu = False
+    return nao_tem
+
+
+# --- Emprego contado depois do resumo do contrato (25/12): razão social, posto e escala não são correção, e cada uma
+# trazia o resumo inteiro de volta. Cinco resumos e nenhum contrato.
+_FALA_DO_EMPREGO = re.compile(r"\b(?:empresa|firma|razao social|escala|turno|posto|trabalho (?:atualmente |hoje |agora )?(?:n[oa]|em|para|pra)|banco|patrao|registrad[oa])\b")
+_DADO_DO_CONTRATO = re.compile(r"\b(?:nome|cpf|rg|cep|rua|avenida|numero|bairro|cidade|endereco|complemento|casad[oa]|solteir[oa]|divorciad[oa]|viuv[oa]|"
+                               r"estado civil|e ?mail|errad\w*|corrig\w*|mud(?:a|e|ar|ei) (?:o|a|meu|minha)|troc\w*|falta\w*|profissao|nao)\b|\d{5}")
+
+
+_DIZ_O_QUE_FAZ = re.compile(r"\b(?:sou|como|faco|trabalho (?:de|com))\b((?: \w+){1,3})")
+
+
+def so_conta_do_emprego(novas: list[str] | None, resumo: str = "") -> bool:
+    """Empresa, local ou escala. Profissão diferente da que está no resumo é correção de verdade ("hoje sou manutenção")."""
+    falas = [f for f in (_n(t) for t in novas or []) if f]
+    if any("lead enviou" in normalizar(str(t)) for t in novas or []) or any(
+            not set(a.split()) & (set(_n(resumo).split()) - {"de", "da", "do", "o", "a", "e"}) for f in falas for a in _DIZ_O_QUE_FAZ.findall(f)):
+        return False
+    return bool(falas) and any(_FALA_DO_EMPREGO.search(f) for f in falas) and not any(
+        "?" in str(t) or _DADO_DO_CONTRATO.search(_n(t)) or "@" in str(t) for t in novas or [])
+
+
+LINHA_SO_O_EMPREGO = ("(sistema) O lead só contou mais sobre o emprego (empresa, local, escala): isso não muda nenhum dado do contrato. NÃO mande o "
+                      "resumo de novo e não troque a profissão: agradeça em poucas palavras e pergunte só \"Posso gerar o seu contrato?\".")
+
+
+# --- Contrato que deu erro e ficou com a equipe (23 e 24/12): a IA seguia dizendo "o documento segue em
+# finalização" e "recebeu as orientações para assinar?".
+CONTRATO_COM_A_EQUIPE = "NÃO FOI GERADO (erro no sistema): a equipe foi avisada e vai cuidar do contrato."
+LINHA_CONTRATO_COM_A_EQUIPE = (
+    "(sistema) O contrato deste lead NÃO foi gerado: deu erro no sistema e a equipe já foi avisada. Não diga que está em finalização, pronto ou enviado, "
+    "não prometa link nem prazo, não fale de assinatura e não peça os dados de novo. Responda em 1 frase ao que ele escreveu; se ele "
+    "perguntar do contrato, diga que a equipe está cuidando disso e fala com ele por aqui. Sem pergunta no fim e com ferramenta vazia.")
+_PROMETE_O_CONTRATO = re.compile(
+    r"\b(?:contrato|documento|documentacao|link)\b.{0,50}\b(?:finaliz\w+|pront[oa]|enviad[oa]|a caminho|em breve|em instantes|sendo (?:gerad|preparad)[oa]|gerando|preparando)\b|"
+    r"\b(?:finaliz\w+|gerando|preparando|envi(?:o|ar|aremos|amos)|mand(?:o|ar|aremos))\b.{0,30}\b(?:contrato|documento|link)\b|\bassin(?:ar|atura|ou|e)\b")
+
+
+def promete_o_contrato(textos: list[str]) -> bool:
+    return any(_PROMETE_O_CONTRATO.search(_n(t)) for t in textos)
 
 
 # --- Advogado que cuida da aposentadoria (Renata 988466af): contrato assinado "era para o auxílio ou para a aposentadoria?" / "Aposentadoria".

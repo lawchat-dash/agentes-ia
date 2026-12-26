@@ -772,6 +772,8 @@ class Executor:
             sinais=dados.get("sinais"), motivo=dados.get("motivo"))
         resumo_no_aviso = None
         modelo_aviso = aviso["modelo_mensagem"]
+        if dados["evento"] == "contrato_falhou":            # quem usa o TramitaSign lia "erro na ZapSign" (24/12)
+            modelo_aviso = assinador.falar(str(modelo_aviso or ""), (await self._assinador(contexto))[1])
         if dados["evento"] in ("contrato_assinado", "etapa:contrato_assinado"):
             # Modelo do escritório vazio ou o genérico: o aviso do n8n (cliente, telefone, link do chat, caso, resumo e
             # "Vamos pra cima"). {{resumo}}/{{caso}} no modelo próprio, ou o resumo no fim quando "resumo no aviso".

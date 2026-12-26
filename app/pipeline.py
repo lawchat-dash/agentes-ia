@@ -2216,6 +2216,9 @@ class Atendimento:
     FORMATO_QUEBRADO = ("saida_invalida", "saida_cortada", "recusa_do_modelo")
     # Trocas de etapa feitas pela IA por lead em 24 h; a seguinte é segurada e a conversa vai para a equipe.
     LIMITE_TROCAS_IA_24H = 4
+    # 26/12: o lead disse "sim" à ficha e a 5ª troca do dia o mandou para a equipe. Seguir para o contrato não é
+    # vai e volta: ali o limite é o dobro.
+    TROCAS_PARA_O_CONTRATO = (("closer", "contratos"), ("contratos", "assinatura"))
     # Eventos de passagem para humano: a nota deles leva a ficha do caso e o detalhe ganha o campo "ficha".
     PASSAGENS = ("pediu_humano", "trava_persistente", "pedido_repetido", "analise_manual", "contrato_correcao_repetida",
                  "formato_invalido", "trocas_demais", "fora_do_tema_repetido")
@@ -2254,7 +2257,8 @@ class Atendimento:
         except Exception:                                    # a contagem nunca derruba o turno
             log.exception("falha ao contar as trocas de etapa do lead %s", lead.id)
             return
-        if feitas < self.LIMITE_TROCAS_IA_24H:
+        fechando = (saida.etapa_antes, saida.etapa_depois) in self.TROCAS_PARA_O_CONTRATO
+        if feitas < self.LIMITE_TROCAS_IA_24H * (2 if fechando else 1):
             return
         destino = saida.etapa_depois
         saida.etapa_depois = saida.etapa_antes

@@ -73,5 +73,14 @@ async def test_vigia_avisa_do_modelo_excluido_uma_vez_e_o_motivo_vai_no_aviso():
         await executor._contrato_falhou(contexto, await executor._lead_completo(str(c.lead)), f"{c.lead}:contrato:abc", "modelo_excluido")
         dados = json.loads(await pool.fetchval("select dados::text from agentesia_acoes where id_lead = $1 and tipo = 'preparar_aviso'", c.lead))
         assert dados["evento"] == "contrato_falhou" and dados["motivo"].startswith("O modelo de contrato que a IA usa foi excluído")
+
+        # 26/12: a IA fica sabendo que o contrato deu erro e está com a equipe; quando a equipe fala, some.
+        from app.cerebro.situacoes import CONTRATO_COM_A_EQUIPE
+
+        await pool.execute("""insert into agentesia_contratos (id_escritorio, id_lead, versao, situacao, causa_erro, dados_hash, dados)
+                              values ($1, $2, 1, 'erro', 'modelo_excluido', 'h', '{}'::jsonb)""", c.esc, c.lead)
+        assert (await repo.fatos_do_sistema(str(c.lead)))["contrato"] == CONTRATO_COM_A_EQUIPE
+        await pool.execute("update agentesia_contratos set causa_erro = 'email_recusado' where id_lead = $1", c.lead)
+        assert (await repo.fatos_do_sistema(str(c.lead)))["contrato"] != CONTRATO_COM_A_EQUIPE
     finally:
         await repo.fechar()
