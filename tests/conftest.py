@@ -67,3 +67,11 @@ def _perguntas_antes_do_closer(monkeypatch, request):
         from app.cerebro import turno
         monkeypatch.setattr(turno, "_falta_antes_do_closer_aa", lambda *_: [])
         monkeypatch.setattr(turno, "_renda_nunca_perguntada_bpc", lambda *_: None)      # BPC: a renda da casa
+
+
+@pytest.fixture(autouse=True)
+def _lembrete_a_qualquer_hora(monkeypatch, request):
+    """O lembrete do contrato só sai das 8h às 20h: os testes do envio não podem depender da hora em que rodam."""
+    if "auditoria_26_12" not in request.node.nodeid:
+        from app import acoes
+        monkeypatch.setattr(acoes, "minutos_ate_o_horario", lambda agora: 0)

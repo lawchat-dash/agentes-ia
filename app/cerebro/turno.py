@@ -945,7 +945,10 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             _bpc_proprio_pela_fala(entrada, saida)
             _clt_pelo_sim(entrada, saida)
             _sequela_pela_fala(entrada, saida)
+            _tempo_ate_hoje(entrada, saida)
+            _saida_pelo_periodo(entrada, saida)
         _nome_que_e_mes(entrada, saida)
+        _nome_que_e_a_rua(entrada, saida)
         _nome_completo_pelo_nome(saida)
     _cep_do_endereco_antigo(entrada, saida)
     if entrada.enriquecer is not None:
@@ -1688,8 +1691,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # 25/12 (Alves 719faaab): "não lembro" três vezes à mesma data, e a IA pedia de novo.
         linhas.append("\n" + LINHA_SAIDA_NAO_LEMBRADA)
         saida.contexto["saida_nao_lembrada"] = True
-    if etapa in ("sdr", "periododegraca", "closer", "contratos") and not saida.contexto.get("combinou_outro_dia") \
-            and (recusa_agora := situacoes.recusou_seguir(entrada.historico, entrada.novas)):
+    if saida.contexto.get("tempo_ate_hoje"):
+        linhas.append("\n" + saida.contexto["tempo_ate_hoje"])
+    if por_aqui_nao := situacoes.nao_quer_por_aqui(entrada.historico, entrada.novas):
+        linhas.append("\n" + situacoes.LINHA_NAO_POR_AQUI.format(fala=" ".join(por_aqui_nao.split())))
+        saida.contexto["nao_quer_por_aqui"] = True
+        saida.eventos.append(_evento("nao_quer_por_mensagem", "info", "lead", "O lead não quer seguir por mensagem: a IA foi orientada a "
+                                     "passar para a equipe.", trecho=por_aqui_nao))
+    recusa_agora = "" if por_aqui_nao or saida.contexto.get("combinou_outro_dia") else situacoes.recusou_seguir(
+        entrada.historico, entrada.novas) or _recusa_pela_leitura(entrada, saida)
+    if recusa_agora and etapa in ("sdr", "periododegraca", "closer", "contratos", "assinatura"):
         # 25/12: recusa ou despedida clara encerra a cobrança; se o lead voltar com assunto, a conversa segue normal.
         linhas.append("\n" + str(situacoes.linha_recusa(recusa_agora)))
         saida.contexto["recusou_seguir"] = True
@@ -2290,6 +2301,18 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if saida.contexto.get("recusou_seguir") and destino != "desqualificado" and (
                 destino or any("?" in str(t) for t in textos_ditos) or any(m.get("tipo") == "midia" for m in mensagens)):
             guardas.append(_Guarda("recusou_e_insistiu", ORIENTACAO_RECUSOU_E_INSISTIU))
+        if saida.contexto.get("nao_quer_por_aqui") and resposta.get("notificacao") not in notificacoes \
+                and any("?" in str(t) for t in textos_ditos):
+            guardas.append(_Guarda("nao_quer_por_aqui", situacoes.LINHA_NAO_POR_AQUI.format(fala=" ".join(map(str, entrada.novas or []))[:120])))
+        if destino == "desqualificado" and _familia(produto) == "auxilio_acidente" and situacoes.falta_o_outro_acidente(entrada.historico) \
+                and not any(str(saida.fatos_depois.get(c) or "") == "sim" for c in (
+                    "aposentado", "tem_advogado_no_caso", "ja_recebe_auxilio_acidente", "recebe_bpc", "aposentadoria_pedida")):
+            guardas.append(_Guarda("falta_o_outro_acidente", situacoes.LINHA_FALTA_O_OUTRO))
+        if antiga := situacoes.recusa_de_assunto_antigo(textos_ditos, entrada.historico, entrada.novas):
+            guardas.append(_Guarda("assunto_antigo", f"\"{antiga}\" responde a um pedido antigo, que já foi respondido. Tire essa parte e "
+                                   "responda só à mensagem nova do lead."))
+        if etapa in ("closer", "contratos") and not destino and situacoes.pede_licenca_de_novo(textos_ditos, saida.fatos_depois):
+            guardas.append(_Guarda("ficha_ja_comecou", situacoes.ORIENTACAO_FICHA_JA_COMECOU))
         if saida.contexto.get("saida_nao_lembrada") and destino != "desqualificado" \
                 and resposta.get("notificacao") != "analise_humana":
             guardas.append(_Guarda("saida_nao_lembrada", LINHA_SAIDA_NAO_LEMBRADA))
@@ -5832,7 +5855,7 @@ _FALA_DO_ACIDENTE = re.compile(r"\b(?:acident\w*|sofri|machuq\w*|machuc\w*|quebr
 
 def _acidente_de_crianca(novas: list[str]) -> bool:
     """O lead conta que quem sofreu o acidente era criança (menos de 14 anos, idade mínima de aprendiz)."""
-    texto = normalizar_texto(" ".join(novas or []))
+    texto = situacoes.idade_em_numero(normalizar_texto(" ".join(novas or [])))
     for m in _CRIANCA.finditer(texto):
         idades = [int(g) for g in m.groups() if g]
         if idades and idades[0] >= 14:
@@ -5869,7 +5892,7 @@ _IDADE_DO_LEAD = re.compile(
 
 def _idade_do_lead_no_acidente(novas: list[str]) -> int | None:
     """Idade do próprio lead no acidente, quando ele conta ("quando eu tinha 14 anos", "aos 12 anos sofri")."""
-    texto = normalizar_texto(" ".join(novas or []))
+    texto = situacoes.idade_em_numero(normalizar_texto(" ".join(novas or [])))
     for m in _IDADE_DO_LEAD.finditer(texto):
         if _PARENTE_COM_IDADE.search(texto[max(0, m.start() - 40):m.start()]):
             continue                                     # "meu filho... quando tinha 7 anos": é o acidente de outro
@@ -6436,8 +6459,11 @@ _ENGANO_EXPLICITO = re.compile(
     r"^\W*(?:ops |opa |oi |desculp\w* )*engano\b(?:\W+\w+){0,3}\W*$|^\W*(?:ops |oi |desculp\w* )*foi (?:sem querer|err?ad[oau])\W*$|"
     r"\b(?:bati|esbarrei)\s+err?ad[oau]\b(?!\s+(?:o|a|no|na|com|de)\b)|"
     r"\b(?:apert(?:ei|ou|ar)|digit(?:ei|ou)|clic(?:ou|ar)|esbarrei|tecla|botao)\b.{0,60}\bsem querer\b|"
-    r"\bnao (?:procurei|chamei|pedi nada|solicitei|entrei em contato|mandei mensagem)\b")
-_ENGANO_FORTE = re.compile(_ENGANO_EXPLICITO.pattern.split(r"|\bnao (?:procurei")[0])
+    r"\bnao (?:procurei|chamei|pedi nada|solicitei|entrei em contato|mandei mensagem)\b|"
+    # 26/12 (Renata 73ab394f): "Não fui eu que mandei a mensagem, você entrou aqui sem pedir licença" recebeu lembrete no dia seguinte.
+    r"^\W*(?:\w+ ){0,3}nao fui eu (?:que |quem )?(?:te |lhe )?(?:mand|cham|envi|escrev|cliq)\w*|\bnao quero nada\b.{0,20}\bapert\w+ (?:e )?errad[oa]\b")
+_ENGANO_FORTE = re.compile(_ENGANO_EXPLICITO.pattern.split(r"|\bnao (?:procurei")[0] + r"|^\W*(?:\w+ ){0,3}nao fui eu (?:que |quem )?(?:te |lhe )?"
+                           r"(?:mand|cham|envi|escrev|cliq)\w*|\bnao quero nada\b.{0,20}\bapert\w+ (?:e )?errad[oa]\b")
 _MACHUCOU_SEM_QUERER = re.compile(r"\b(?:apert\w+|bati|esbarrei)\b.{0,20}\b(?:dedos?|mao|braco|pe|joelho|perna|prensa|maquina|cabeca)\b")
 _ENGANO_NEGADO = re.compile(r"\bnao (?:foi|e|era)\s+(?:um\s+)?(?:por\s+)?engano\b")
 
@@ -6543,6 +6569,8 @@ def reabre_depois_do_engano(historico: list[tuple[str, str]], novas: list[str]) 
 _NAO_E_DESCONFIANCA = re.compile(
     r"\b(?:nao|se nao|nunca) (?:me |e |era |to |estou |esteja |estiver )*engan(?:o|ad[oa])\b|\b(?:em|passo|piso) falso\b|"
     # 20/12 (Elson f2be48cb): "acredito que ele foi enganado" (o amigo, pela empresa) levou o áudio de golpe e o CNPJ.
+    # 26/12 (Sousa c8bf1001): "eu fiquei enganada lá na roça, mais de 10 dias" é o relato da queda.
+    r"\bfiquei (?:\w+ )?enganad[oa] (?:la|ali|aqui|n[oa]s?|por|com|mais)\b|"
     r"\b(?:ele|ela|amig[oa]|irma[o]?|marido|esposa|mae|pai) (?:ja |tambem )?(?:foi|e|era|esta sendo) (?:muito )?enganad[oa]\b|"
     r"\b(?:doenca|falso|falsa) (?:falsa|tempero|positivo|negativo|alarme)\b|\bcadeia de roda\w*|"
     r"\bgolpe (?:militar|de (?:ar|sorte|faca|facao|machado|(?:19|20)\d\d|estado)|n[oa]s? (?:cabeca|mao|dedo|perna|joelho|"
@@ -8332,6 +8360,17 @@ ORIENTACAO_OUTRO_ACIDENTE = (
     f"Deixe transferir_para vazio e pergunte só isso: \"{PERGUNTA_OUTRO_ACIDENTE}\"")
 
 
+def _recusa_pela_leitura(entrada: Entrada, saida: Saida) -> str:
+    """26/12: a recusa que a leitura da mensagem marcou (intenção "recusou"), sem depender da frase. Pergunta, "não" seco (responde a uma
+    pergunta), dificuldade para assinar e pausa não são recusa."""
+    novas = [str(t).strip() for t in entrada.novas or [] if str(t).strip()]
+    fala = normalizar_texto(" ".join(novas))
+    if not saida.intencoes.get("recusou") or "?" in " ".join(novas) or not 2 <= len(fala.split()) <= 40 or fala.startswith("nao tenho ") \
+            or saida.intencoes.get("pausa_temporaria") or "dificuldade_assinatura" in (saida.sinais or []) or _traz_assunto(entrada.novas):
+        return ""
+    return " ".join(novas)[:160]
+
+
 def _outro_acidente_em_aberto(produto: Any, saida: Saida) -> bool:
     from app.cerebro import catalogo
 
@@ -9053,11 +9092,19 @@ _EXAME_DO_CASO = re.compile(r"\b(?:laudos?|exames?|papel|papeis|documentos?)\b")
 
 
 def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
-    if saida.fatos_depois.get("tem_advogado_no_caso") not in (None, ""):
-        return
     perguntou = any(_PERGUNTA_DO_ADVOGADO.search(normalizar_texto(q)) for t in _ultimo_bloco_sem_o_lead(entrada.historico)
                     for q in _PERGUNTA.findall(str(t or "")))
     lote = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])
+    # 26/12 (Viana 664b611c, Sousa e88a34c9): "não tenho mais advogado" e "tava com um ali" viravam "nunca teve".
+    if (perguntou or str(entrada.fatos.get("tem_advogado_no_caso") or "") == "sim") and not _ADVOGADO_DE_OUTRA_COISA.search(lote) \
+            and (dito := next((t for t in entrada.novas or [] if situacoes.ja_teve_advogado(t, perguntou)), None)):
+        if str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "sim":
+            saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "tem_advogado_no_caso"]
+            saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "sim", "trecho": str(dito).strip()[:200], "fonte": "extrator"})
+            saida.fatos_depois["tem_advogado_no_caso"] = "sim"
+        return
+    if saida.fatos_depois.get("tem_advogado_no_caso") not in (None, ""):
+        return
     for texto in entrada.novas or []:
         fala = _so_a_fala_do_lead(texto)
         if (_ADVOGADO_NA_FALA.search(fala) and not _SEM_ADVOGADO.search(fala)) or (
@@ -9262,6 +9309,42 @@ def _sequela_so_da_fratura(entrada: Entrada, saida: Saida) -> None:
 
 
 _NOME_E_MES = frozenset("janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro".split())
+
+
+def _nome_que_e_a_rua(entrada: Entrada, saida: Saida) -> None:
+    """26/12 (Cleyton 96074cda): pedido o CEP, a rua com nome de pessoa virou o nome do lead."""
+    for chave in ("nome", "nome_completo"):
+        novo = next((f for f in saida.fatos_novos if f.get("chave") == chave and f.get("fonte") != "sistema"), None)
+        antes = entrada.fatos.get(chave) or entrada.fatos.get("nome")
+        if novo is not None and situacoes.nome_veio_do_endereco(novo.get("valor"), antes, entrada.historico, entrada.novas):
+            _desfaz_do_lead(entrada, saida, chave)
+            saida.eventos.append(_evento("nome_era_da_rua", "info", "lawchat", "O nome da rua não virou o nome do lead.", campo=chave))
+
+
+def _saida_pelo_periodo(entrada: Entrada, saida: Saida) -> None:
+    """26/12 (Fabrício 7bb75495): "trabalhei de 90 a 99" diz a saída antes do acidente de 2002."""
+    fatos = saida.fatos_depois
+    acidente, demissao = _ano(fatos.get("acidente_ano")), _ano(fatos.get("demissao_ano"))
+    if not acidente or str(fatos.get("vinculo_na_data") or "") == "clt" or (demissao and demissao <= acidente) \
+            or fatos.get("demissao_meses_antes_do_acidente") not in (None, ""):
+        return
+    falas = [_do_proprio_lead([m.get("texto")]) for m in entrada.historico or [] if m.get("autor") == "lead"]
+    achado = situacoes.saida_pelo_periodo([*falas, *[_do_proprio_lead([t]) for t in entrada.novas or []]], acidente)
+    if achado:
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") not in ("demissao_ano", "demissao_mes")]
+        saida.fatos_novos.append({"chave": "demissao_ano", "valor": achado[0], "trecho": achado[1], "fonte": "extrator"})
+        fatos["demissao_ano"] = achado[0]
+
+
+def _tempo_ate_hoje(entrada: Entrada, saida: Saida) -> None:
+    """26/12 (Sousa 150a94e7): "Faz 3 meses", com o acidente há 20 anos, virou "saiu 3 meses antes do acidente"."""
+    ano = _ano(saida.fatos_depois.get("acidente_ano"))
+    novo = next((f for f in saida.fatos_novos if f.get("chave") == "demissao_meses_antes_do_acidente" and f.get("fonte") != "sistema"), None)
+    hoje = (entrada.agora or datetime.now()).year
+    if novo is None or not (fala := next((t for t in entrada.novas or [] if situacoes.tempo_ate_hoje(t, ano, hoje)), None)):
+        return
+    _desfaz_do_lead(entrada, saida, "demissao_meses_antes_do_acidente")
+    saida.contexto["tempo_ate_hoje"] = situacoes.LINHA_TEMPO_ATE_HOJE.format(fala=" ".join(str(fala).split())[:60], ano=ano)
 
 
 def _nome_que_e_mes(entrada: Entrada, saida: Saida) -> None:
@@ -11934,7 +12017,8 @@ _MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junh
           "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
 _DATA_NA_PERGUNTA = re.compile(r"\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|"
                                r"dezembro) de (19\d\d|20\d\d)\b")
-_PEDE_CONFIRMACAO = re.compile(r"\b(?:e isso|isso mesmo|certo|correto|confere|foi isso|e mesmo)\b")
+# 26/12 (Sousa 52507b8b): "Só pra confirmar: você saiu..., em agosto de 2024?" + "Sim" era descartado e a pergunta voltou.
+_PEDE_CONFIRMACAO = re.compile(r"\b(?:so (?:pra|para) (?:eu )?(?:confirmar|conferir)|ainda em \w+ de \d{4}|e isso|isso mesmo|certo|correto|confere|foi isso|e mesmo)\b")
 
 
 def _data_confirmada_pela_pergunta(entrada: Entrada, saida: Saida) -> None:
@@ -11945,6 +12029,9 @@ def _data_confirmada_pela_pergunta(entrada: Entrada, saida: Saida) -> None:
     if len(datas) != 1 or not _PEDE_CONFIRMACAO.search(pergunta):
         return
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+    curtas = {normalizar_texto(str(t or "")) for t in entrada.novas or []}
+    if "sim" in curtas and "nao" not in curtas:
+        fala = "sim"                                    # o "Sim" veio junto de um relato
     if (resposta_curta.sim_nao(fala, fala) or ("",))[0] != "sim":
         return
     if re.search(r"\b(?:sai\w*|demiss\w*|demitid\w*|deslig\w*|mandad\w* embora|ultimo dia|terminou)\b", pergunta):
@@ -12025,6 +12112,9 @@ def _ja_recebe_aa_pela_fala(entrada: Entrada, saida: Saida) -> None:
                                           "trecho": trecho.strip()[:200], "fonte": "extrator"})
                 saida.fatos_depois["ja_recebe_auxilio_acidente"] = "sim"
                 return
+    if trecho := situacoes.recebe_aa_pela_conversa(entrada.historico, entrada.novas):       # 26/12, Sousa 1e0277b1
+        saida.fatos_novos.append({"chave": "ja_recebe_auxilio_acidente", "valor": "sim", "trecho": trecho, "fonte": "extrator"})
+        saida.fatos_depois["ja_recebe_auxilio_acidente"] = "sim"
 
 
 def _ja_recebe_era_auxilio_doenca(entrada: Entrada, saida: Saida) -> None:
@@ -18428,14 +18518,14 @@ def _sem_retroativo_de_auxilio_doenca(saida: Saida, mensagens: list[dict[str, An
 # mandou os honorários de novo. "Ok" ao combinado (resposta da IA sem pergunta, com o convite para chamar) é só ciência.
 _SO_CIENCIA = re.compile(r"^(?:\s|ok|okay|ta|ta bom|ta bem|ta certo|tabom|blz|beleza|certo|combinado|entendi|entendido|"
                          r"obrigad[oa]|obg|valeu|vlw|joia|show|tudo bem|pode deixar|fechado|beleza entao|sim|amem|"
-                         r"deus abencoe|tmj)+$")
+                         r"deus abencoe|tmj|ate|ate (?:amanha|logo|mais|la|depois)|boa noite)+$")
 # Só o combinado de o lead voltar depois ("quando conseguir, é só me chamar"); "se algo estiver errado, é só me avisar"
 # (resumo do contrato) fica de fora: ali o "ok" confirma.
-_VOLTA_QUANDO_PUDER = re.compile(r"\b(?:e so me chamar|me chama(?:r)? aqui|quando (?:voce )?(?:conseguir|puder|tiver|"
+_VOLTA_QUANDO_PUDER = re.compile(r"\b(?:te chamo (?:amanha|depois|n[ao] \w+|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b|e so me chamar|me chama(?:r)? aqui|quando (?:voce )?(?:conseguir|puder|tiver|"
                                  r"estiver|achar|encontrar)\b.{0,80}\b(?:me chama\w*|me avis\w*|me mand\w*|seguimos|"
                                  r"a gente continua|continuamos))")
-LINHA_OK_AO_COMBINADO = ("(sistema) O lead só confirmou o combinado da sua última mensagem (ele vai te chamar quando "
-                         "puder): não é aceite nem resposta a pergunta. Responda só \"Combinado! Fico no aguardo por "
+LINHA_OK_AO_COMBINADO = ("(sistema) O lead só confirmou o combinado da sua última mensagem (a conversa continua no "
+                         "dia ou na hora combinados): não é aceite nem resposta a pergunta. Responda só \"Combinado! Fico no aguardo por "
                          "aqui 😊\", sem pergunta, sem avançar o roteiro e sem passar de etapa.")
 
 

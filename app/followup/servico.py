@@ -678,7 +678,7 @@ class Disparador:
             return await self._fechar(f, "cancelado", "lead_recusou_seguir", evento=(
                 "lead", "Retomada não enviada: na última mensagem o lead disse que não quer seguir. A cadência volta na "
                         "próxima resposta da IA."), gravidade="info")
-        if agente_fu.recusou_seguir(historico):
+        if agente_fu.recusou_seguir(historico) or await self._recusou_no_atendimento(f["id_lead"]):
             return await self._fechar(f, "cancelado", "lead_recusou_seguir", evento=(
                 "lead", "Retomada não enviada: o lead disse que não quer seguir. A cadência volta na próxima resposta da IA."),
                 gravidade="info")
@@ -869,6 +869,13 @@ class Disparador:
             return True
         return bool(await self._pool.fetchval(
             "select 1 from agentesia_contratos where id_lead = $1 and coalesce(link, '') <> '' limit 1", id_lead))
+
+    async def _recusou_no_atendimento(self, id_lead: Any) -> bool:
+        """26/12: o atendimento leu que o lead não quer seguir (evento lead_recusou_seguir do turno) e ele não falou depois disso."""
+        return bool(await self._pool.fetchval(
+            """select exists (select 1 from agentesia_eventos e where e.id_lead = $1::uuid and e.tipo = 'lead_recusou_seguir'
+                 and not exists (select 1 from agentesia_mensagens m where m.id_lead = e.id_lead and m.autor = 'lead'
+                                 and m.enviada_em > e.criado_em))""", str(id_lead)))
 
     async def _planejar(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config, total: int,
                         historico: list[dict[str, Any]]) -> agente_fu.Toque:

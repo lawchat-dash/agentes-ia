@@ -137,7 +137,9 @@ _CARTEIRA_ANTES = _re(rf"\b(?:(?:tinha|havia) trabalhado|chegou a (?:trabalhar|t
 _SOBRE_O_ACIDENTE = (r"\b(?:na|naquela) (?:epoca|data|ocasiao)\b|\bno (?:dia|momento)\b|"
                      r"\bquando (?:(?:voce|ele|ela|o|seu|esse|isso|se|sofreu|teve|foi|um) ){0,4}(?:acident\w*|aconteceu|machucou|caiu)\b|"
                      r"\b(?:onde|em que) (?:(?:voce|ele|ela|o|seu|esse|se|sofreu|teve|foi|aconteceu) ){0,4}(?:acident\w*|machucou|caiu)\b")
-_CARTEIRA_SEM_RESPOSTA_CURTA = _re(r"\bultima (?:vez|carteira)\b|\bou\b.{0,60}\bantes\b|"
+# 26/12 (Renata 6b5ecc9d): "Esse trabalho em São Paulo era de carteira assinada?" é outro emprego, não o da data do acidente.
+_CARTEIRA_SEM_RESPOSTA_CURTA = _re(rf"^(?!.*(?:{_SOBRE_O_ACIDENTE})).*\b(?:ess[ea]|aquel[ea]) (?:trabalho|emprego|servico|empresa|firma) (?:em|n[oa]|de|d[oa]|la)\b|"
+                                   r"\bultima (?:vez|carteira)\b|\bou\b.{0,60}\bantes\b|"
                                    rf"^(?!.*(?:{_SOBRE_O_ACIDENTE})).*\bultimo emprego\b")
 # "Um pouco antes do acidente", "nos 12 meses antes": o "não" é só desse período, não é "nunca teve carteira".
 _CARTEIRA_PERTO = _re(r"\b(?:pouco|logo) antes\b|\b(?:\d+|doze) meses\b|\bultim[oa]s\b")

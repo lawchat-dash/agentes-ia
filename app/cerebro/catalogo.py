@@ -35,7 +35,8 @@ TOOLS_DE_PAPEL = {"sdr": "sdr", "closer": "closer", "coletadedados": "contratos"
 TOOLS_DE_ACAO = {"buscarcep": "buscar_cep", "buscarocep": "buscar_cep", "zapsign": "zapsign", "desenvolverdocumento": "zapsign"}
 # pausa_temporaria (BPC P18 / Autismo P38): o lead pede um tempo e volta depois; a descrição vem de
 # DESCRICAO_INTENCOES_BASE (o turno responde uma vez e adia o follow-up, sem encerrar).
-INTENCOES = INTENCOES_BASE + ("pausa_temporaria", "diz_que_assinou", "pediu_link", "confirmou_dados")
+# 26/12: "recusou" estava no guia antigo e nunca no do catálogo; a recusa só era vista pela frase.
+INTENCOES = INTENCOES_BASE + ("pausa_temporaria", "recusou", "diz_que_assinou", "pediu_link", "confirmou_dados")
 _URL_MIDIA = re.compile(r"^https?://\S+\.(?:ogg|oga|opus|mp3|wav|m4a|aac|flac|mp4|webm|mov|jpe?g|png|webp)(?:\?\S*)?$", re.I)
 _URL_NOSSA = re.compile(r"^https?://\S+/midia/[0-9a-f-]{36}/(?:audio|video|imagem)/\S+$", re.I)
 
@@ -971,6 +972,9 @@ class ProdutoCatalogo:
         linhas.append(sinais_catalogo.guia_do_extrator(self.beneficio, descricoes_dos_sinais(self.config)))
         linhas.append("Intenções:")
         linhas += [f"- {n}: {d}" for n, d in DESCRICAO_INTENCOES_BASE.items()]
+        linhas.append("- recusou: diz de forma clara que não quer seguir com este atendimento (\"não quero nada\", \"deixa quieto\", "
+                      "\"não vou fazer isso\", \"vou ficar com outro escritório\"). NÃO é: \"não\" respondendo a uma pergunta do caso, "
+                      "não ter um documento, dúvida, medo de golpe, \"vou pensar\", \"depois eu vejo\" nem dificuldade para assinar.")
         linhas.append("- diz_que_assinou: diz que já assinou o contrato.")
         # 20/12 (lead dac3e249): "Você enviou?", "Não recebi" não viravam pedido e o link prometido não era mandado.
         linhas.append("- pediu_link: pede o link do contrato de novo ou diz que ele não chegou (\"não recebi\", \"você "

@@ -332,7 +332,7 @@ def linha_renda_por_semana(historico: list[dict[str, Any]] | None, novas: list[s
 
 
 # --- OAB ou advogado responsável fora do cadastro (Viana a50bb16d): "esse detalhe o escritório explica" e o lead parou.
-_PEDE_OAB = re.compile(r"\boab\b|\baob\b|\b(?:qual|quem|nome d[oe])\b.{0,20}\badvogad[oa]s? (?:\w+ )?responsave(?:l|is)\b|"
+_PEDE_OAB = re.compile(r"\boab\b|\baob\b|\b(?:registro|inscricao|numero|carteira) (?:na|da|de) ordem\b|\b(?:qual|quem|nome d[oe])\b.{0,20}\badvogad[oa]s? (?:\w+ )?responsave(?:l|is)\b|"
                        r"\b(?:nome|quem e) (?:d[oa] |[oa] )?(?:seu |sua )?advogad[oa]\b")
 
 
@@ -397,11 +397,16 @@ LINHA_MOTIVO_DA_COBERTURA = (
 # "Não quero" a "posso te explicar?" e o áudio dos honorários saiu; "vamos pegar outro advogado mais próximo".
 _RECUSA_CLARA = re.compile(
     r"\bnao quero mais (?:assunto|conversa|saber|nada)\b|\bnao tenho (?:mais )?interesse\b|\bnao ativ(?:e|em|a) mais\b|"
-    r"^(?:so |por favor |entao )*(?:me|mi) deix[ae](?: em paz)?$|\b(?:vou|vamos) (?:pegar|arrumar|contratar) (?:um |uma )?outr[oa] advogad\w*|"
-    r"^(?:entao |ta |ok )*(?:esquece|deixa (?:pra|para) la)(?: (?:obrigad[oa]|isso|ta|ok))*$|\bdeixa eu sumir\b|\bfoi (?:bom|um prazer) (?:te|ti) conhecer\b")
+    r"^(?:desculp\w* |nao )*(?:eu )?nao quero nada\b|\bgolpe\b.{0,20}\bdeixa quiet[oa]\b|^(?:so |por favor |entao )*(?:me|mi) deix[ae](?: em paz)?$|\b(?:vou|vamos) (?:pegar|arrumar|contratar) (?:um |uma )?outr[oa] advogad\w*|"
+    r"^(?:entao |ta |ok )*(?:deixa quiet[oa]|esquece|deixa (?:pra|para) la)(?: (?:obrigad[oa]|isso|ta|ok))*$|\bdeixa eu sumir\b|\bfoi (?:bom|um prazer) (?:te|ti) conhecer\b")
 _NAO_SECO = re.compile(r"^(?:nao )*(?:eu )?nao quero(?: (?:nao|obrigad[oa]))*$")
 _CONVITE_PARA_SEGUIR = re.compile(r"\bposso (?:te |lhe )?(?:explicar|mostrar|comecar|seguir|iniciar)\b|\bpodemos (?:iniciar|comecar|seguir|continuar)\b|"
                                   r"\bquer (?:seguir|continuar|que (?:eu |a gente )?(?:sig|segu|continu))")
+# 26/12 (Viana 7a32131d): "Quer que a gente continue com seu caso: sim ou não?" + "Não" e a IA fez outra pergunta.
+_QUER_CONTINUAR = re.compile(r"\b(?:quer|deseja|gostaria de|prefere|vamos|podemos)(?: que (?:a gente|eu))? (?:continu\w+|segu\w+|sig[ao]|prossegu\w+)\b")
+_NAO_SOZINHO = re.compile(r"^(?:nao|n|nao nao|nao obrigad[oa]|nao quero(?: (?:mais|nao|obrigad[oa]))*)$")
+# 25/12 (Sousa 36667d04): "Eu não te conheço" duas vezes, a IA insistiu e a pessoa xingou.
+_NAO_TE_CONHECO = re.compile(r"^(?:mas |oi |eu |ja falei |ja disse |que )*nao (?:te|ti|lhe|conheco) (?:conheco|voce|vc|voces|vcs)\b(?: \w+){0,8}$")
 _CORTESIA = re.compile(r"^(?:ok|okay|ta|bom|bem|certo|sim|beleza|blz|obrigad[oa]|obg|obgd|valeu|amem|feliz|natal|ano|novo|para|pra|voce|voces|vcs|"
                        r"tambem|igualmente|deus|abencoe|te|bom|boa|dia|tarde|noite|de|nada|com|fica|fique| )*$")
 
@@ -421,11 +426,18 @@ def recusou_seguir(historico: list[dict[str, Any]] | None, novas: list[str] | No
         return len(fala.split()) <= 25 and bool(_RECUSA_CLARA.search(fala)) and "?" not in str(texto)
 
     for texto in novas or []:
-        if recusa(texto):
+        # "Deixa quieto / Tenho 61 anos": ele seguiu respondendo.
+        if recusa(texto) and not ("deixa quiet" in _n(texto) and any(re.search(r"\d", _n(t)) for t in novas or [])):
             return str(texto).strip()[:160]
     if perguntas := [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]:
         if _CONVITE_PARA_SEGUIR.search(perguntas[-1]) and any(_NAO_SECO.match(_n(t)) for t in novas or []):
             return " ".join(map(str, novas or [])).strip()[:160]
+        if _QUER_CONTINUAR.search(perguntas[-1]) and not re.search(r"\bou (?!nao\b)", perguntas[-1]) \
+                and (falas := [_n(t) for t in novas or [] if _n(t)]) and all(_NAO_SOZINHO.match(f) for f in falas):
+            return " ".join(map(str, novas or [])).strip()[:160]
+    if (de_novo := next((t for t in novas or [] if _NAO_TE_CONHECO.match(_n(t))), "")) and any(
+            m.get("autor") == "lead" and _NAO_TE_CONHECO.match(_n(m.get("texto"))) for m in historico or []):
+        return str(de_novo).strip()[:160]
     if not all(_so_foi_educado(t) for t in novas or []):
         return ""
     for m in reversed(historico or []):
@@ -550,3 +562,172 @@ def pendencia_da_casa(historico: list[dict[str, Any]] | None) -> str:
         if m.get("autor") == "lead" and falas <= 4 and not respondeu and len(_n(texto).split()) <= 45 and (_PEDE_OAB.search(_n(texto)) or _SO_COM_IDENTIDADE.search(_n(texto))):
             return "oab"
     return ""
+
+
+# ============================================================ auditoria de 24 a 26/12 (851 leads lidos): causas novas
+# --- Número por extenso: "Eu tinha dez anos agora tenho 25" (Fabrício d1571eb4) não era lido como acidente na infância.
+_NUMEROS = {"um": 1, "dois": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10, "onze": 11,
+            "doze": 12, "treze": 13, "quatorze": 14, "catorze": 14, "quinze": 15, "dezesseis": 16, "dezessete": 17}
+# "Estava com oito anos, mais ou menos, carteira assinada" é tempo de emprego: só "tinha" e "aos", sem trabalho logo adiante.
+_IDADE_POR_EXTENSO = re.compile(r"\b(tinha|aos) (" + "|".join(_NUMEROS) + r") (anos)\b(?!.{0,40}\b(?:empresa|casa|servico|trabalh\w*|carteira|"
+                                r"registr\w*|firma|contribu\w*|inss)\b)")
+
+
+def idade_em_numero(texto_normalizado: str) -> str:
+    return _IDADE_POR_EXTENSO.sub(lambda m: f"{m[1]} {_NUMEROS[m[2]]} {m[3]}", texto_normalizado)
+
+
+# --- Já recebe o auxílio-acidente (Sousa 1e0277b1): "aí mudou pra auxílio acidente" e, à pergunta "você ainda recebe hoje o
+# auxílio-acidente?", "Sim, segundo informações é pro resto da vida". Nada foi anotado e a triagem seguiu por 1h30.
+_AA = r"auxilio (?:de |do )?acidente"
+_VIROU_AA = re.compile(rf"\b(?:mud\w+|vir(?:ou|aram)|pass(?:ou|aram)|troc\w+|transform\w+|convert\w+) (?:para|pra|pro|em|no|a|ao|o|um)(?: o| um)? {_AA}\b")
+_PERGUNTOU_SE_RECEBE_AA = re.compile(rf"\bvoce (?:\w+ ){{0,2}}(?:recebe|esta recebendo)\b.{{0,40}}\b{_AA}\b")
+_NAO_E_SIM = re.compile(r"\b(?:nao|nunca|auxilio (?:por )?(?:doenca|incapa\w*)|afastad\w*|encostad\w*|recebi|recebia|parou|cortad\w*|pedi|negad\w*|acho)\b")
+
+
+def recebe_aa_pela_conversa(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    """O trecho em que o lead diz que o benefício dele virou auxílio-acidente ou confirma que recebe hoje; "" se não."""
+    for texto in novas or []:
+        fala = _n(texto)
+        if (achado := _VIROU_AA.search(fala)) and "?" not in str(texto) and not re.search(
+                r"\b(?:nao|nunca|se|pode|poderia|consigo|quero|queria|tem como)\b(?: \w+){0,3} $", fala[:achado.start()]):
+            return str(texto).strip()[:200]
+    perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
+    if perguntas and _PERGUNTOU_SE_RECEBE_AA.search(perguntas[-1]) and not re.search(r"\b(?:ou|para receber|pra receber)\b", perguntas[-1]):
+        for texto in novas or []:
+            if re.match(r"(?:sim|recebo)\b", _n(texto)) and not _NAO_E_SIM.search(_n(texto)) and "?" not in str(texto):
+                return str(texto).strip()[:200]
+    return ""
+
+
+# --- "Tava com um ali mas tô achando devagar" (Sousa e88a34c9) e "Não tenho mais advogado cuidando" (Viana 664b611c): já teve
+# advogado neste caso. O dono (19/12) manda encerrar; o roteiro confirma uma vez antes.
+_ESTAVA_COM_UM = re.compile(r"^(?:eu |entao |bom |olha |sim |ja )*(?:es)?tava com (?:um|uma)\b")
+_NAO_TENHO_MAIS = re.compile(r"\bnao (?:tenho|to com|estou com) mais (?:o |a |um |uma |nenhum |nenhuma )?advogad\w*")
+
+
+def ja_teve_advogado(fala: Any, perguntou: bool) -> bool:
+    fala = _n(fala)
+    return bool(_NAO_TENHO_MAIS.search(fala) or (perguntou and _ESTAVA_COM_UM.search(fala)))
+
+
+# --- "Faz 3 meses" à pergunta da saída do emprego antes de um acidente de 20 anos atrás (Sousa 150a94e7): são 3 meses de HOJE,
+# e virou "saiu 3 meses antes do acidente"; a conta disse que ele estava coberto.
+_FAZ_TANTO = re.compile(r"^(?:ja |eu |sai |tem |ha |faz )*(?:faz|ha|tem) (?:uns |umas |mais ou menos |cerca de )?(\d{1,2}|"
+                        + "|".join(_NUMEROS) + r") (mes(?:es)?|anos?|semanas?|dias?)(?: (?:atras|ja|que (?:eu )?sai))?$")
+
+
+def tempo_ate_hoje(fala: Any, ano_do_acidente: int | None, ano_atual: int) -> bool:
+    """A fala conta o tempo até hoje e cai depois do acidente: não é o tempo entre a saída e o acidente."""
+    achado = _FAZ_TANTO.match(_n(fala))
+    if not achado or not ano_do_acidente:
+        return False
+    n = _NUMEROS.get(achado[1]) or int(achado[1])
+    anos = n if achado[2].startswith("ano") else 1
+    return ano_atual - anos > ano_do_acidente
+
+
+LINHA_TEMPO_ATE_HOJE = ("(sistema) O lead disse há quanto tempo saiu do emprego contando de HOJE (\"{fala}\"), e isso é DEPOIS do acidente de "
+                        "{ano}. Não serve para saber se ele estava coberto: não diga que estava protegido. Pergunte uma vez, com o ano do "
+                        "acidente na frase, em que ano ele tinha saído do emprego de carteira ANTES do acidente.")
+
+
+# --- Período de carteira dito inteiro (Fabrício 7bb75495): "trabalhei de 90 a 99 na empresa, aí fiquei sem registro". A saída antes do
+# acidente de 2002 é 1999, mas ficou gravada a de 2020 e a pergunta repetiu.
+_DE_ANO_A_ANO = re.compile(r"\b(?:trabalh\w+|registrad\w+|fichad\w+|carteira)\b(?: (?!sem\b)\w+){0,4}? d[eo] ((?:19|20)?\d\d) (?:a|ate|ate o ano de) ((?:19|20)?\d\d)\b")
+
+
+def saida_pelo_periodo(falas: list[Any] | None, ano_do_acidente: int | None) -> tuple[int, str] | None:
+    """(ano, trecho) do fim do último emprego de carteira terminado antes do acidente, dito como "de 1990 a 1999"."""
+    def ano(v: str) -> int:
+        n = int(v)
+        return n if n > 99 else (1900 + n if n > 30 else 2000 + n)
+
+    if not ano_do_acidente:
+        return None
+    melhor: tuple[int, str] | None = None
+    for texto in falas or []:
+        for trecho in re.split(r"[.;!?\n]+|,(?= *(?:a[ií]|depois|e depois)\b)", str(texto or "")):
+            fala = _n(trecho)
+            for m in _DE_ANO_A_ANO.finditer(fala):
+                de, ate = ano(m[1]), ano(m[2])
+                if not de < ate or re.search(r"\b(?:sem (?:registro|carteira)|autonom\w*|bico|mei|conta propria|roca)\b", fala):
+                    continue
+                if de <= ano_do_acidente <= ate:
+                    return None                                  # no acidente ele estava nesse emprego
+                if ate < ano_do_acidente and (melhor is None or ate > melhor[0]):
+                    melhor = (ate, trecho.strip()[:200])
+    return melhor
+
+
+# --- "Você topa seguir por aqui?" + "Não, é ruim de explicar" (Sousa bd33a7f7): foi lido como aceite e a triagem voltou.
+_SEGUIR_POR_AQUI = re.compile(r"\b(?:topa|pode ser|prefere)\b.{0,40}\b(?:por aqui|por mensagem|pelo whatsapp|pelo celular)\b")
+LINHA_NAO_POR_AQUI = ("(sistema) O lead NÃO quer seguir por mensagem (\"{fala}\"). Não volte ao roteiro nem repita pergunta: reconheça em 1 frase "
+                      "e diga que a equipe vai combinar com ele o melhor jeito de conversar; marque notificacao \"analise_humana\", se houver "
+                      "essa opção.")
+
+
+def nao_quer_por_aqui(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
+    fala = _n(" ".join(map(str, novas or [])))
+    if perguntas and _SEGUIR_POR_AQUI.search(perguntas[-1]) and re.match(r"nao\b(?! (?:tem problema|vejo problema|ha problema|me importo|sei))", fala) \
+            and not re.search(r"\b(?:sim|pode ser|pode|tudo bem|vamos|topo)\b", fala):
+        return " ".join(map(str, novas or [])).strip()[:160]
+    return ""
+
+
+# --- Dois acidentes contados e a dispensa olhou só um (Sousa 301689a7): o outro era com carteira assinada.
+_ESCOLHEU_UM = re.compile(r"\bqual d[oe]s (?:dois |tres )?acidentes\b|\bvou seguir (?:pelo|com o) acidente\b")
+LINHA_FALTA_O_OUTRO = ("O lead contou mais de um acidente e a conversa só olhou um. Antes de encerrar, deixe transferir_para vazio, diga em 1 frase que "
+                       "por esse acidente não deu e pergunte se no OUTRO acidente ele trabalhava de carteira assinada.")
+
+
+def falta_o_outro_acidente(historico: list[dict[str, Any]] | None) -> bool:
+    """A IA escolheu um entre os acidentes contados e nunca perguntou do outro."""
+    falas = [_n(m.get("texto")) for m in historico or [] if m.get("autor") in _IA]
+    onde = [i for i, f in enumerate(falas) if _ESCOLHEU_UM.search(f)]
+    return bool(onde) and not any(re.search(r"\b(?:outro|segundo|primeiro) acidente\b", f) for f in falas[onde[-1] + 1:])
+
+
+# --- A resposta de um pedido antigo voltou (Sousa fe529c0b): o lead deu a data do acidente e a IA recusou a vaquinha de 3 dias antes.
+_RECUSA_DA_IA = re.compile(r"\bnao (?:consigo|posso|podemos|conseguimos) (?!(?:pros)?segu|continu|confirm|garant|afirm|avali|diz|dar|aceit|inform|ass?egur|analis|abrir|acess)(\w+(?: \w+){1,12})")
+
+
+def recusa_de_assunto_antigo(textos: list[str] | None, historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    """A frase em que a IA nega de novo algo que já negou, sem o lead ter falado disso agora; "" se não houve."""
+    antigas = [set(m[1].split()) for h in historico or [] if h.get("autor") in _IA for m in _RECUSA_DA_IA.finditer(_n(h.get("texto")))]
+    agora = set(_n(" ".join(map(str, novas or []))).split())
+    for texto in textos or []:
+        for frase in re.split(r"(?<=[.!?])\s+", str(texto)):
+            for m in _RECUSA_DA_IA.finditer(_n(frase)):
+                palavras = {p for p in m[1].split() if len(p) > 4}
+                if len(palavras) >= 2 and not palavras & agora and any(len(palavras & a) >= max(2, 0.6 * len(palavras)) for a in antigas):
+                    return frase.strip()[:160]
+    return ""
+
+
+# --- "Posso começar a sua ficha?" três vezes a quem já tinha mandado CPF e endereço (Paloma 35e2d21d).
+_PEDE_LICENCA_DA_FICHA = re.compile(r"\b(?:posso|podemos|vamos|tudo bem)\b.{0,25}\b(?:comec\w*|inici\w*)\b.{0,15}\bficha\b.{0,15}\?|"
+                                    r"\bficha\b.{0,80}\b(?:posso|podemos|tudo bem) (?:\w+ )?(?:comec\w*|inici\w*)\b", re.IGNORECASE)
+ORIENTACAO_FICHA_JA_COMECOU = ("O lead já autorizou e já mandou dados da ficha (veja DADOS JÁ INFORMADOS). Não peça licença para começar: peça só o próximo "
+                               "dado que falta ou, se não falta nenhum, mostre os dados para ele conferir. Se ainda está no Closer, passe para o contrato (transferir_para \"contratos\").")
+
+
+def pede_licenca_de_novo(textos: list[str] | None, fatos: dict[str, Any]) -> bool:
+    return bool(fatos.get("cpf") and (fatos.get("endereco") or fatos.get("cep"))) and any(
+        _PEDE_LICENCA_DA_FICHA.search(" ".join(normalizar(p).split()) + "?") for t in textos or [] for p in re.findall(r"[^?!\n]*\?", str(t)))
+
+
+# --- O nome da rua virou o nome do lead (Cleyton 96074cda): pedido o CEP, a rua veio sem a palavra "rua" ("Marília Pereira Souza 47").
+def nome_veio_do_endereco(nome: Any, antes: Any, historico: list[dict[str, Any]] | None, novas: list[str] | None) -> bool:
+    """Nome novo sem nenhuma palavra do nome já dito, na resposta ao pedido do endereço ou colado ao número da casa."""
+    novo, velho = _n(nome), _n(antes)
+    if not novo or not velho or set(novo.split()) & set(velho.split()):
+        return False
+    fala = _n(" ".join(map(str, novas or [])))
+    if re.search(r"\b(?:meu nome|me chamo|nome (?:completo|e|dele|dela)|sou (?:o|a) )", fala):
+        return False
+    if re.search(rf"\b{re.escape(novo)} (?:n |numero |no )?\d{{1,5}}\b|\b(?:rua|r|avenida|av|estrada|travessa|alameda|rodovia) (?:\w+ )?{re.escape(novo)}\b", fala):
+        return True
+    pedido = _n(" ".join(ultimo_bloco_da_ia(historico)))
+    return bool(re.search(r"\b(?:cep|endereco|rua|bairro)\b", pedido)) and not re.search(r"\bnome\b", pedido)

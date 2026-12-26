@@ -11,6 +11,7 @@ import asyncio
 import json
 import re
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import asyncpg
@@ -2353,6 +2354,11 @@ class Executor:
             # 14/12 (Alves, 4e003cd7): o lead pediu um tempo e o lembrete da ZapSign saiu mesmo assim. A pausa que segura
             # o follow-up da IA segura este também (os lembretes seguintes, se a pausa acabar, saem normalmente).
             return {"lembrete": "pausa_do_lead", "pausa_ate": pausa_ate.isoformat()}
+        # 26/12 (Cleyton 96074cda): o lembrete de 2 h saiu às 3h22. Fora das 8h às 20h, espera a próxima manhã.
+        if espera := minutos_ate_o_horario(datetime.now(timezone.utc)):
+            await self._enfileirar(contexto, "lembrar_assinatura", f"{dados.get('_id_acao')}:lembrete-horario",
+                                   {**{k: v for k, v in dados.items() if k != "_id_acao"}}, minutos=espera)
+            return {"lembrete": "fora_do_horario", "sai_em_min": espera}
         zapsign, config = await self._assinador(contexto, contrato["provedor"])
         if zapsign is None:
             return {"lembrete": "sem_zapsign"}
@@ -2391,6 +2397,21 @@ def _pdf_guardado(url: str | None) -> bool:
     """O arquivo_assinado já é o nosso (bucket ou /midia), não o link de 60 min da ZapSign."""
     return bool(url) and "/contratos/" in str(url) and "zapsign" not in str(url).lower()
 # Ações que mandam mensagem a alguém: envio sem confirmação (timeout de leitura) não é repetido.
+HORARIO_DO_LEMBRETE = (8, 20)                        # de Brasília, o mesmo do follow-up; todos os dias
+
+
+def minutos_ate_o_horario(agora: datetime) -> int:
+    """0 se o lembrete pode sair agora; senão, os minutos até as 8h."""
+    from app.notificacoes import fuso
+
+    local = agora.astimezone(fuso())
+    inicio, fim = HORARIO_DO_LEMBRETE
+    if inicio <= local.hour < fim:
+        return 0
+    abre = (local + timedelta(days=1 if local.hour >= fim else 0)).replace(hour=inicio, minute=5, second=0, microsecond=0)
+    return max(1, int((abre - local).total_seconds() // 60))
+
+
 ENVIAM_MENSAGEM = {"enviar_mensagem", "reenviar_link", "lembrar_assinatura", "notificar", "alertar_lawchat", "alertar_dono"}
 AVISOS_DA_EQUIPE = {"notificar", "alertar_lawchat", "alertar_dono"}
 VEZES_DO_AVISO_INCERTO = 3             # aviso à equipe sem confirmação de entrega: quantas vezes tenta

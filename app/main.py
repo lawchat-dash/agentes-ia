@@ -6,6 +6,7 @@ Rodar:  .venv/Scripts/python -m uvicorn app.main:app --port 8000
 from __future__ import annotations
 
 import asyncio
+import functools
 import hmac
 import logging
 import os
@@ -340,6 +341,13 @@ if MIDIA_LOCAL:
 app.include_router(entrada_helena)
 
 
+@functools.lru_cache(maxsize=1)
+def versao_do_codigo() -> str:
+    """Impressão do código que está rodando (todos os .py do app): muda a cada publicação. `python -m app.versao` dá a do seu código."""
+    from app.versao import do_codigo
+    return do_codigo()
+
+
 @app.get("/saude")
 async def saude() -> Any:
     """Saúde para o HEALTHCHECK, SEM ir ao banco: processo vivo, tarefas de fundo vivas e o "banco ok" guardado da
@@ -350,7 +358,7 @@ async def saude() -> Any:
     from fastapi.responses import JSONResponse
 
     atendimento = app.state.atendimento
-    corpo: dict[str, Any] = {"ok": True, "atendimento": atendimento is not None, "modelo": app.state.cfg.modelo_padrao,
+    corpo: dict[str, Any] = {"ok": True, "versao": versao_do_codigo(), "atendimento": atendimento is not None, "modelo": app.state.cfg.modelo_padrao,
                              "visao": bool(getattr(app.state, "visao", False))}
     if atendimento is None:
         return corpo
