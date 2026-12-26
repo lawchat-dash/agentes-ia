@@ -9,9 +9,11 @@ da LawChat: vale para canal oficial e não oficial (a Helena não manda bem em g
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -199,10 +201,42 @@ async def vincular(pool: Any, id_escritorio: str, id_grupo: str, *, nome_escrito
     return {"id_grupo": id_grupo, "nome": nome, "link": link, "passos": feito}
 
 
+class ListandoGrupos(Exception):
+    """A lista ainda está sendo buscada no WhatsApp."""
+
+
+GRUPOS_VALEM_S = 180
+ESPERA_DOS_GRUPOS_S = 12
+_busca_dos_grupos: asyncio.Task[Any] | None = None
+_grupos_guardados: tuple[float, list[dict[str, str]]] | None = None
+
+
+async def _grupos_do_numero(pool: Any, http: httpx.AsyncClient | None = None) -> list[dict[str, str]]:
+    global _busca_dos_grupos, _grupos_guardados
+    if _grupos_guardados and time.monotonic() - _grupos_guardados[0] < GRUPOS_VALEM_S:
+        return _grupos_guardados[1]
+    if _busca_dos_grupos is None:
+        zapi = await cliente(pool, http)
+        if _busca_dos_grupos is None:                    # outro pedido pode ter começado enquanto lia a chave
+            _busca_dos_grupos = asyncio.create_task(zapi.grupos())
+    busca = _busca_dos_grupos
+    prontos, _ = await asyncio.wait({busca}, timeout=ESPERA_DOS_GRUPOS_S)
+    if not prontos:
+        raise ListandoGrupos
+    if _busca_dos_grupos is busca:
+        _busca_dos_grupos = None
+    grupos = busca.result()                              # ErroZapi sobe para quem pediu; a próxima vez busca de novo
+    _grupos_guardados = (time.monotonic(), grupos)
+    return grupos
+
+
 async def grupos_da_lawchat(pool: Any, http: httpx.AsyncClient | None = None) -> list[dict[str, str]]:
-    """Os grupos em que o número da LawChat está (lidos na hora da Z-API), com o escritório que já usa cada um."""
-    zapi = await cliente(pool, http)
-    grupos = await zapi.grupos()
+    """Os grupos em que o número da LawChat está, com o escritório que já usa cada um.
+
+    26/12: a lista leva mais de 20 s na Evolution e a tela desistia (502). A busca roda por trás, uma só por vez, e fica
+    guardada por GRUPOS_VALEM_S; quem pede espera até ESPERA_DOS_GRUPOS_S e, sem resposta, recebe ListandoGrupos (a tela
+    pergunta de novo)."""
+    grupos = await _grupos_do_numero(pool, http)
     usados = {r["id_grupo"]: r["nome"] for r in await pool.fetch(
         """select g.id_grupo, e.nome from agentesia_grupo_alerta g join agentesia_escritorios e on e.id = g.id_escritorio""")}
     return [{**g, "usado_por": usados.get(g["id"])} for g in grupos]

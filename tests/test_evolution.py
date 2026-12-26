@@ -153,3 +153,33 @@ async def test_troca_pela_tela_e_o_grupo_de_alerta_sai_pela_evolution(ambiente):
         await rd.HTTP_DE_TESTE.aclose()
         rd.HTTP_DE_TESTE = None
         await pool.execute("update agentesia_zapi set provedor = 'zapi' where id = 1")
+
+
+async def test_lista_de_grupos_demorada_nao_derruba_a_tela(monkeypatch):
+    """26/12: a Evolution leva mais de 20 s para listar os grupos; a busca segue por trás e a tela pergunta de novo."""
+    import asyncio
+
+    from app import grupo_alerta
+
+    solta, buscas = asyncio.Event(), []
+
+    class Lenta:
+        async def grupos(self):
+            buscas.append(1)
+            await solta.wait()
+            return [{"id": "1-group", "nome": "Alerta"}]
+
+    async def cliente(_pool, _http=None):
+        return Lenta()
+
+    monkeypatch.setattr(grupo_alerta, "cliente", cliente)
+    monkeypatch.setattr(grupo_alerta, "ESPERA_DOS_GRUPOS_S", 0.02)
+    monkeypatch.setattr(grupo_alerta, "_busca_dos_grupos", None)
+    monkeypatch.setattr(grupo_alerta, "_grupos_guardados", None)
+    for _ in range(2):
+        with pytest.raises(grupo_alerta.ListandoGrupos):
+            await grupo_alerta._grupos_do_numero(None)
+    solta.set()
+    assert (await grupo_alerta._grupos_do_numero(None))[0]["nome"] == "Alerta"
+    assert (await grupo_alerta._grupos_do_numero(None))[0]["nome"] == "Alerta"
+    assert len(buscas) == 1                       # uma busca só no WhatsApp para todos os pedidos

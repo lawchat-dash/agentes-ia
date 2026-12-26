@@ -545,10 +545,12 @@ async def grupos_existentes(pedido: Request, ctx: Contexto = Depends(ADMIN)) -> 
     from app.gestao.relatorio_diario import ErroZapi
     try:
         return await grupo_alerta.grupos_da_lawchat(_repo(pedido).pool)
+    except grupo_alerta.ListandoGrupos as erro:
+        raise HTTPException(425, "O WhatsApp ainda está listando os grupos. Tente de novo em um minuto.") from erro
     except grupo_alerta.SemZapi as erro:
         raise HTTPException(503, f"O número da LawChat não está conectado ({erro}).") from erro
     except ErroZapi as erro:
-        raise HTTPException(502, f"A Z-API não listou os grupos: {erro}") from erro
+        raise HTTPException(502, f"O WhatsApp não listou os grupos: {erro}") from erro
 
 
 class Vinculo(BaseModel):

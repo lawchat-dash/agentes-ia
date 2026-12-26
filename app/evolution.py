@@ -48,6 +48,8 @@ def _so_base64(imagem: str) -> str:
     return imagem.split(",", 1)[1] if imagem.startswith("data:") and "," in imagem else imagem
 
 
+PRAZO_DOS_GRUPOS_S = 240
+
 _DESCONECTADO = re.compile(r"connection closed|not connected|disconnected|instance.*(not|does not) exist|\bclose\b", re.I)
 
 
@@ -99,7 +101,8 @@ class Evolution(ZApi):
         return [n for n in numeros if n and not (meu and (n == meu or n[-10:] == meu[-10:]))]
 
     async def grupos(self) -> list[dict[str, str]]:
-        dados = await self._pedir("GET", self._i("group/fetchAllGroups") + "?getParticipants=false")
+        # 26/12: com todos os grupos do número, a Evolution leva bem mais que os 20 s dos outros pedidos.
+        dados = await self._pedir("GET", self._i("group/fetchAllGroups") + "?getParticipants=false", timeout=PRAZO_DOS_GRUPOS_S)
         achados = {para_zapi(str(g.get("id"))): str(g.get("subject") or g.get("id"))
                    for g in (dados if isinstance(dados, list) else []) if isinstance(g, dict) and str(g.get("id", "")).endswith("@g.us")}
         return sorted(({"id": k, "nome": v} for k, v in achados.items()), key=lambda g: g["nome"].lower())

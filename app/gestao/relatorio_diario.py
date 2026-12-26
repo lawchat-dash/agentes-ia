@@ -77,8 +77,9 @@ class ZApi:
 
     async def _pedir(self, metodo: str, caminho: str, **kw: Any) -> Any:
         cliente = self.http or httpx.AsyncClient(timeout=20)
+        kw.setdefault("timeout", 20)
         try:
-            resposta = await cliente.request(metodo, self.base + caminho, headers=self.headers, timeout=20, **kw)
+            resposta = await cliente.request(metodo, self.base + caminho, headers=self.headers, **kw)
         except httpx.HTTPError as erro:
             falha = ErroZapi(f"a Z-API não respondeu ({type(erro).__name__})")
             falha.talvez_enviado = not isinstance(erro, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))

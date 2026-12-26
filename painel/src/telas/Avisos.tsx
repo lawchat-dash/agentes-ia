@@ -11,7 +11,7 @@ import {
   FileSearch, FileSignature, FileX, Hand, Handshake, Image, Link2, MapPinOff, MessageSquareWarning, Mic, PenOff, Pencil,
   PhoneCall, Plus, Printer, RefreshCw, RotateCcw, Scale, Search, Send, ShieldAlert, Shuffle, Trash2, UserPlus, UserRound, UserX, Users, Video, X,
 } from "lucide-react";
-import { api, enviar } from "../api";
+import { api, enviar, ErroApi } from "../api";
 import { Carregando, Modal, useAcao, useAvisar, useCarregar, useConfirmar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 import "../estilo-automacao.css";
@@ -316,7 +316,17 @@ function JanelaGrupo({ dados, aoFechar, aoSalvar }: { dados: Dados; aoFechar: ()
   const pode = modo === "novo" ? numeroOk(titular) && extrasValidos.every(numeroOk) : Boolean(escolhido) && (!titular.trim() || numeroOk(titular));
   const abrirExistentes = () => {
     setModo("existente");
-    if (!existentes) executar(async () => setExistentes(await api<GrupoExistente[]>("/admin/grupo-alerta/grupos")));
+    if (existentes || ocupado) return;
+    // A lista demora no WhatsApp: 425 = ainda buscando, pergunta de novo por até uns 4 minutos (26/12).
+    executar(async () => {
+      for (let vez = 0; ; vez++) {
+        try { setExistentes(await api<GrupoExistente[]>("/admin/grupo-alerta/grupos")); return; }
+        catch (e) {
+          if (!(e instanceof ErroApi) || e.status !== 425 || vez >= 15) throw e;
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+      }
+    });
   };
   const criar = () => modo === "novo" ? executar(async () => {
     await enviar("/avisos/grupo", { titular, extras: extrasValidos }, "POST");
@@ -349,7 +359,7 @@ function JanelaGrupo({ dados, aoFechar, aoSalvar }: { dados: Dados; aoFechar: ()
           <div className="field"><span className="lbl">Grupo em que o número da LawChat já está <span className="muted">(o nome, a foto e a descrição serão trocados pelo padrão)</span></span>
             <input placeholder="Buscar grupo…" value={busca} onChange={(e) => setBusca(e.target.value)} />
             <div className="av-opcoes" style={{ maxHeight: 240, overflow: "auto" }}>
-              {existentes === null ? <div className="av-opcao muted">Carregando os grupos…</div>
+              {existentes === null ? <div className="av-opcao muted">Buscando os grupos no WhatsApp… pode levar uns minutos.</div>
                 : lista.map((g) => (
                   <label key={g.id} className="av-opcao" style={g.usado_por ? { opacity: .5 } : undefined}>
                     <input type="radio" name="grupo-existente" disabled={Boolean(g.usado_por)} checked={escolhido === g.id} onChange={() => setEscolhido(g.id)} />
