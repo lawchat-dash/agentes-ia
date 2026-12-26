@@ -94,6 +94,7 @@ async def test_cliente_faz_o_que_a_zapi_fazia():
     enviado = await evo.enviar_texto(criado["phone"], "Olá, ação: contrato assinado ✅")
     [(_, corpo)] = falsa.de("message/sendText")
     assert corpo["number"] == JID and corpo["text"] == "Olá, ação: contrato assinado ✅" and 4000 <= corpo["delay"] <= 9000
+    assert corpo["linkPreview"] is False                       # o link do anúncio não vira cartão com foto no aviso
     assert enviado["messageId"] == "EVO-MSG-1"
 
 

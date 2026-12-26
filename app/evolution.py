@@ -178,7 +178,8 @@ class Evolution(ZApi):
     async def enviar_texto(self, destino: str, texto: str) -> dict[str, Any]:
         # "digitando…" por alguns segundos antes de sair, como na Z-API (cadência anti-banimento, dono 15/12)
         dados = await self._pedir("POST", self._i("message/sendText"),
-                                  json={"number": para_evolution(destino), "text": texto, "delay": random.randint(4, 9) * 1000})
+                                  json={"number": para_evolution(destino), "text": texto, "delay": random.randint(4, 9) * 1000,
+                                        "linkPreview": False})       # 26/12: o link do anúncio virava "Entrar no Facebook" no aviso
         chave = ((dados or {}).get("key") or {}).get("id") if isinstance(dados, dict) else None
         if not chave:
             raise ErroZapi(f"a Evolution não confirmou o envio ({str(dados)[:150]})")
