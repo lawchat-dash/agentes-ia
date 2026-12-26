@@ -48,6 +48,7 @@ DURO: dict[str, str] = {
     "resposta_identica_trocada": "resposta inteira igual à pergunta que o lead acabou de responder",
     "balao_repetido_retirado": "mensagem idêntica já enviada",
     "midia_repetida": "mídia idêntica já enviada",
+    "conta_de_honorario_errada": "valor em reais dos honorários que o sistema não calculou: vai a conta pronta (dono, 26/12)",
     # ---- contrato
     "resumo_repetido_retirado": "resumo do contrato idêntico ao já enviado",
     "proximo_passo_incluido": "coleta do contrato parada: pede o dado obrigatório que falta",
@@ -122,6 +123,7 @@ MECANICA: dict[str, str] = {
     "_pausa_sem_pergunta": "a IA sai agora: uma pergunta ficaria sem resposta",
     "outro_caminho_pela_saude": "aviso à equipe sobre outro benefício",
     "audio_para_lead_surdo": "o lead não pode ouvir: vai o texto do áudio",
+    "_com_exemplo_dos_honorarios": "a conta pronta vai logo depois do áudio de honorários (dono, 26/12)",
     "_audio_junto_do_texto": "o áudio não abriu antes: vai com o texto dele",
     "limitar_audios": "limite de áudios por resposta",
     "passagem_cancelada_pela_pausa": "a equipe assume agora: a frase da passagem que não vai acontecer não sai",

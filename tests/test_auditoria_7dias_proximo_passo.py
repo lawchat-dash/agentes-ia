@@ -137,7 +137,7 @@ def test_closer_anda_etapa_por_etapa_sem_repetir():
     explicou = [_ia(CONVITE_AA), _lead("sim"), _ia(AUDIO_EXPLICACAO), _ia("Conseguiu entender como o benefício funciona?")]
     assert _closer(["Sim"], explicou) == turno.PERGUNTA_DOS_HONORARIOS                      # Elson d81f7c19 e 9f621a52
     lista = [{"tipo": "texto", "texto": "✅ Pode ter retroativo de até 5 anos"}]
-    assert _closer(["Sim"], explicou, lista) == "Faz sentido pra você?"
+    assert _closer(["Sim"], explicou, lista) == turno.PERGUNTA_DOS_HONORARIOS      # 26/12 (dono): das vantagens direto ao preço
     assert _closer(["Pode"], explicou + [_ia(turno.PERGUNTA_DOS_HONORARIOS)], [honor]) == \
         turno.PERGUNTA_ENTENDEU_OS_HONORARIOS
     cobrou = explicou + [_ia(AUDIO_HONORARIOS), _ia(turno.PERGUNTA_ENTENDEU_OS_HONORARIOS)]

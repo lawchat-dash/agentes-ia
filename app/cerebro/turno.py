@@ -1409,6 +1409,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     regras_escritorio = _com_midias(entrada, (produto.config.get("catalogo") or {}).get("regras")) or None
     # Honorários do produto (transcrição do áudio): só em Closer, Contratos e Assinatura (montar_sistema decide).
     honorarios_texto = _com_midias(entrada, str((produto.config.get("conhecimento") or {}).get("honorarios") or ""))
+    if exemplo := _exemplo_dos_honorarios(entrada, produto):
+        honorarios_texto += "\n\n" + TITULO_EXEMPLO_DOS_HONORARIOS + "\n" + exemplo
     sistema = catalogo.montar_sistema(
         prompt=prompt, nome_agente=entrada.agente, escritorio=entrada.escritorio,
         conhecimento_texto=conhecimento_texto, regras=regras_escritorio, destinos=destinos, acoes=acoes,
@@ -1915,6 +1917,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("preco_segurado", ORIENTACAO_PRECO_SEGURADO))     # leve: refaz uma vez
         elif etapa in ("closer", "contratos", "assinatura") and _nao_ganhar_sem_resposta(entrada, textos_ditos):
             guardas.append(_Guarda("nao_ganhar_sem_resposta", ORIENTACAO_E_SE_NAO_GANHAR))     # conselho (21/12)
+        if etapa in catalogo.PAPEIS_COM_HONORARIOS_TEXTO and any(
+                _conta_de_honorario_errada(t, _valores_permitidos(entrada, produto, etapa)) for t in textos_ditos):
+            guardas.append(_Guarda("conta_de_honorario_errada", ORIENTACAO_CONTA_DE_HONORARIO))
         if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
@@ -2902,6 +2907,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("passagem_sem_entendimento", "aviso", "lawchat",
                                      "O lead disse que não entendeu e a IA quis seguir para a próxima etapa; a passagem "
                                      "não foi feita.", etapa=etapa))
+    if "conta_de_honorario_errada" in persistentes:
+        mensagens = _com_a_conta_certa(entrada, produto, etapa, mensagens)
+        saida.eventos.append(_evento("conta_de_honorario_errada", "aviso", "lawchat",
+                                     "A IA escreveu um valor de honorários que o sistema não calculou; foi a conta pronta no lugar.",
+                                     etapa=etapa))
     if destino == "contratos" and "honorarios_antes_de_contratos" in persistentes:
         # Reteste real (B2020 r16-r17): a IA insistiu em passar para Contratos sem apresentar os honorários. A passagem
         # não sai: o motor apresenta os honorários (o áudio do roteiro ou o card) e pergunta se pode seguir.
@@ -3465,6 +3475,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "Encerramento do Desqualificado concluído: a IA saiu da conversa. Se o lead voltar "
                                      "a escrever, a equipe responde."))
     _com_proximo_passo(entrada, saida, produto, etapa, ferramenta, acoes)
+    saida.mensagens = _com_exemplo_dos_honorarios(entrada, saida, produto, saida.mensagens)
     if etapa == "assinatura" and not saida.intencoes.get("diz_que_assinou"):
         if not saida.intencoes.get("pediu_link") and _prometeu_o_link(
                 [str(m.get("texto") or "") for m in saida.mensagens if m.get("tipo") == "texto"]):
@@ -18097,6 +18108,9 @@ def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,
     if any(re.search(_EXPLICACAO_NO_NOME, u) for u in midias):
         return PERGUNTA_ENTENDEU_O_BENEFICIO
     if re.search(r"[✅✔]", textos):
+        if _familia(produto) == "auxilio_acidente" and not ja(_PERGUNTOU_DOS_HONORARIOS) and not _a_casa_mostrou(
+                da_casa, r"honorari", _NUMEROS_DO_HONORARIO):
+            return PERGUNTA_DOS_HONORARIOS       # 26/12 (dono): vantagens numa mensagem só e, em seguida, o preço
         return "Faz sentido pra você?"
     antes = _a_casa_mostrou(da_casa, r"honorari", _NUMEROS_DO_HONORARIO)
     if antes or _a_casa_mostrou([textos], r"honorari", _NUMEROS_DO_HONORARIO):
@@ -18515,6 +18529,87 @@ def _closer_sem_honorarios(entrada: Entrada, produto: Any, etapa: str, destino: 
     if not (_urls_do_roteiro(entrada, permitidas, re.compile(_NOME_DOS_HONORARIOS)) or str(entrada.honorarios or "").strip()):
         return None
     return None if _honorarios_apresentados(entrada, mensagens) else ORIENTACAO_HONORARIOS_ANTES
+
+
+# 26/12 (dono): "sempre fazer a conta certa". A IA não calcula: o sistema lê a regra do cadastro, faz a conta e manda o
+# exemplo pronto depois do áudio de honorários. Valor em reais que não veio daí (nem do cadastro ou do lead) não sai.
+TITULO_EXEMPLO_DOS_HONORARIOS = (
+    "# EXEMPLO PRONTO DOS HONORÁRIOS (conta feita pelo sistema)\nO sistema já envia este exemplo logo depois do áudio de "
+    "honorários: junto com o áudio, não escreva conta nenhuma. Se o lead não puder ouvir, não entender ou perguntar quanto fica, "
+    "copie o exemplo igual. É a única conta permitida: nunca faça outra, nem com o valor que o lead disser.")
+ORIENTACAO_CONTA_DE_HONORARIO = (
+    "Você escreveu um valor de honorários em reais que o sistema não calculou. Tire essa conta. Se houver o EXEMPLO PRONTO DOS "
+    "HONORÁRIOS, copie igual, sem mudar nenhum número; se não houver, explique as condições sem valor em reais.")
+TEXTO_SEM_CONTA = "O valor exato só dá para saber quando o INSS aprovar o benefício."
+
+
+def _exemplo_dos_honorarios(entrada: Entrada, produto: Any) -> str | None:
+    from app.cerebro import catalogo, conta_honorarios
+
+    config = getattr(produto, "config", None) or {}
+    valores = catalogo.valores_das_variaveis(entrada.agente, entrada.escritorio, entrada.honorarios, config)
+    texto, faltam = catalogo.preencher_variaveis(str((config.get("conhecimento") or {}).get("honorarios") or ""), valores)
+    if faltam:
+        return None
+    card = catalogo.preencher_variaveis(str(entrada.honorarios or ""), valores)[0].strip()
+    if card and conta_honorarios.ler_regra(card) != conta_honorarios.ler_regra(texto):
+        return None                                  # dois cadastros que não batem: nenhuma conta
+    return conta_honorarios.exemplo(texto, _familia(produto), contexto.agora_em_brasilia(entrada.agora))
+
+
+def _valores_permitidos(entrada: Entrada, produto: Any, etapa: str) -> set[Any]:
+    from app.cerebro import conta_honorarios
+
+    config = getattr(produto, "config", None) or {}
+    fontes = [_exemplo_dos_honorarios(entrada, produto), entrada.honorarios, (config.get("conhecimento") or {}).get("honorarios"),
+              entrada.instrucoes.get(etapa), (config.get("catalogo") or {}).get("regras"),
+              agente.montar_conhecimento(entrada.conhecimento), *(entrada.novas or []),
+              *(m.get("texto") for m in entrada.historico or [] if m.get("autor") != "você")]
+    minimo = conta_honorarios.salario_minimo(contexto.agora_em_brasilia(entrada.agora))
+    return {v for f in fontes if f for v in conta_honorarios.valores_em_reais(str(f))} | ({minimo} if minimo else set())
+
+
+_ASSUNTO_HONORARIO = re.compile(r"\bhonorari\w*|\b(?:o|pro|para o) escritorio (?:fica|recebe|cobra|ganha)\b|\b(?:com|para|pro|do) (?:o )?escritorio\b(?! explica)|\bcobra(?:mos|m|nca)?\b|\batrasad\w*|\bretroativ\w*|\bparcela\w*|\bboletos?\b")
+
+
+def _conta_de_honorario_errada(texto: str, permitidos: set[Any]) -> bool:
+    from app.cerebro import conta_honorarios
+
+    return bool(_ASSUNTO_HONORARIO.search(normalizar_texto(texto))) and bool(conta_honorarios.valores_em_reais(texto) - permitidos)
+
+
+def _ja_mandou_o_exemplo(entrada: Entrada, mensagens: list[dict[str, Any]]) -> bool:
+    from app.cerebro import conta_honorarios
+
+    marca = normalizar_texto(conta_honorarios.ABERTURA)
+    return any(marca in normalizar_texto(str(m.get("texto") or "")) for m in [*(entrada.historico or []), *mensagens])
+
+
+def _com_a_conta_certa(entrada: Entrada, produto: Any, etapa: str, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A IA insistiu numa conta que não é do sistema: no lugar dela vai o exemplo pronto; a pergunta do balão fica."""
+    permitidos, exemplo = _valores_permitidos(entrada, produto, etapa), _exemplo_dos_honorarios(entrada, produto)
+    saem, trocou = [], False
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") != "texto" or not _conta_de_honorario_errada(texto, permitidos):
+            saem.append(m)
+            continue
+        if not trocou:
+            saem.append({**m, "texto": exemplo or TEXTO_SEM_CONTA})
+            trocou = True
+        saem += [{**m, "texto": q.strip()} for q in _PERGUNTA.findall(texto) if not _conta_de_honorario_errada(
+            "honorários " + q, permitidos)][-1:]
+    return saem
+
+
+def _com_exemplo_dos_honorarios(entrada: Entrada, saida: Saida, produto: Any,
+                                mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """O áudio de honorários sai com a conta pronta logo depois dele, uma vez por conversa."""
+    onde = next((i for i, m in enumerate(mensagens) if m.get("tipo") == "midia" and "honorari" in str(m.get("url") or "").lower()), None)
+    if onde is None or saida.estado_lead or _ja_mandou_o_exemplo(entrada, mensagens) \
+            or not (exemplo := _exemplo_dos_honorarios(entrada, produto)):
+        return mensagens
+    return [*mensagens[:onde + 1], {"tipo": "texto", "texto": exemplo, "espera_s": 2.0}, *mensagens[onde + 1:]]
 
 
 def _texto_dos_honorarios(entrada: Entrada, permitidas: set[str]) -> list[dict[str, Any]]:
