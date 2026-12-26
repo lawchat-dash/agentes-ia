@@ -427,6 +427,7 @@ class Executor:
             return []
         if not linha:
             return []
+        from app import ajustes
         from app.cerebro import catalogo
         from app.contrato import dados as cdados
         from app.gestao import midias_do_roteiro
@@ -442,6 +443,7 @@ class Executor:
         if id_produto and "[[" in instrucao.replace("\\[", "["):
             try:
                 mapa = await midias_do_roteiro.midias_do_roteiro(self._pool, linha["id_escritorio"], id_produto)
+                mapa = ajustes.midias(config, mapa)          # a mídia que o escritório trocou (Ajustes da conta)
                 instrucao = catalogo.com_midias_do_roteiro(instrucao, mapa)
             except Exception:
                 log.info("mídias do roteiro indisponíveis para a assinatura", exc_info=True)

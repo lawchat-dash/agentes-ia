@@ -247,6 +247,8 @@ async def _contexto_do_lead(conexao: Any, id_lead: str) -> dict[str, Any] | None
         if isinstance(lead.get(chave), str):
             lead[chave] = json.loads(lead[chave] or "{}")
         lead[chave] = lead.get(chave) or {}
+    from app import ajustes
+    lead["instrucao_etapa"] = ajustes.instrucao(lead["config_agente"], lead.get("etapa"), lead.get("instrucao_etapa"))
     return lead
 
 

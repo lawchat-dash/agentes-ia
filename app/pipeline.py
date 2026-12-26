@@ -24,7 +24,7 @@ from typing import Any
 from app.banco.tipos import MOTIVO_ARQUIVADO, Agente, Canal, Escritorio, Lead, Repositorio
 from app.canal import filtro
 from app.canal.helena import ClienteHelena, ErroHelena, Evento, _encaminhada, ler_webhook, normalizar_telefone
-from app import automacoes
+from app import ajustes, automacoes
 from app.followup import regras as followup_regras
 from app import ia_controle
 from app import tempos
@@ -3083,7 +3083,7 @@ class Atendimento:
             historico=falas(historico),
             conversa_inteira=falas(completo),
             conversa_cortada=len(lido) >= memoria.CONVERSA_INTEIRA,
-            instrucoes={e.codigo: e.instrucao for e in agente.etapas},
+            instrucoes={e.codigo: ajustes.instrucao(agente.config, e.codigo, e.instrucao) for e in agente.etapas},
             honorarios=agente.config.get("honorarios") or escritorio.config.get("honorarios"),
             midias={chave: m.get("descricao", "") for chave, m in agente.config.get("midias", {}).items()},
             produto=produto,
@@ -3107,7 +3107,7 @@ class Atendimento:
             modelo_etapa=(etapa_atual.modelo if etapa_atual and etapa_atual.modelo else None)
                          or modelos.get("etapa") or self.config.modelo_padrao,
             esforco_etapa=modelos.get("esforco", "medium"),
-            midias_roteiro=self._midias_do_roteiro(lidos.get("midias_roteiro", {})),
+            midias_roteiro=ajustes.midias(agente.config, self._midias_do_roteiro(lidos.get("midias_roteiro", {}))),
             # A origem de cada mensagem nova (AA P34): o nome dito só no áudio transcrito não vai para o cumprimento.
             novas_de_audio=[m.para_a_ia() for m in pendentes if m.tipo == "audio" and m.para_a_ia()],
             novas_antes_da_pergunta=self._novas_antes_da_pergunta(pendentes, historico),
