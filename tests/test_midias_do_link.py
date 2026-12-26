@@ -68,3 +68,35 @@ def test_marcador_do_roteiro_vira_a_midia_de_hoje(monkeypatch):
     assert asyncio.run(executor._midias_do_link({"id_agente": "00000000-0000-0000-0000-000000000001"})) == [
         "https://x.supabase.co/storage/v1/object/public/m/audio/a.ogg",
         "https://x.supabase.co/storage/v1/object/public/m/video/v.mp4"]
+
+
+def _espera(video):
+    """Segundos que o link espera, ou None quando sai agora."""
+    import asyncio
+    from app.acoes import EsperarDeNovo, Executor
+
+    class Pool:
+        async def fetchrow(self, sql, chave, id_acao):
+            assert (chave, id_acao) == ("l:contrato:v1:midia:1", 7)
+            return video
+
+    executor = Executor.__new__(Executor)
+    executor._pool = Pool()
+    try:
+        asyncio.run(executor._esperar_o_video("l:contrato:v1:midia:1", 7))
+    except EsperarDeNovo as espera:
+        return espera.segundos
+
+
+def test_link_conta_a_folga_desde_a_saida_do_video():
+    """Sousa & Costa, 26/12: fila atrasada, vídeo e link saíram com 1 s de diferença e o vídeo chegou embaixo."""
+    assert _espera({"situacao": "feita", "passou": 1.0, "idade": 129.0}) == 34
+    assert _espera({"situacao": "feita", "passou": 40.0, "idade": 60.0}) is None
+
+
+def test_link_nunca_fica_preso_no_video():
+    assert _espera({"situacao": "pendente", "passou": 3.0, "idade": 33.0}) == 5
+    assert _espera({"situacao": "executando", "passou": 3.0, "idade": 33.0}) == 5
+    assert _espera({"situacao": "pendente", "passou": 3.0, "idade": 200.0}) is None
+    assert _espera({"situacao": "falhou", "passou": 1.0, "idade": 33.0}) is None
+    assert _espera(None) is None

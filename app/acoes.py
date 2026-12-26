@@ -1204,7 +1204,24 @@ class Executor:
         return await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=texto, url_arquivo=url_arquivo,
                                                               id_canal=lead["id_canal_helena"])
 
+    async def _esperar_o_video(self, chave: str, id_acao: Any) -> None:
+        """26/12 (Sousa & Costa): "Assista o vídeo acima" chegava antes do vídeo. A folga contava desde o pedido: com a fila
+        atrasada, o link saía 1 s depois do vídeo, que leva até 30 s para chegar ao WhatsApp. Agora conta desde a saída do
+        vídeo. O link nunca fica preso: vídeo que falhou não segura, e vídeo que não sai segura no máximo TETO_DO_VIDEO_S."""
+        video = await self._pool.fetchrow(
+            """select v.situacao, extract(epoch from now() - v.atualizado_em)::float8 as passou,
+                      extract(epoch from now() - l.criado_em)::float8 as idade
+               from agentesia_acoes l join agentesia_acoes v on v.chave_unica = $1 where l.id = $2""", chave, id_acao)
+        if video is None:
+            return
+        if video["situacao"] == "feita" and video["passou"] < FOLGA_DO_VIDEO_S:
+            raise EsperarDeNovo(FOLGA_DO_VIDEO_S - video["passou"], {})
+        if video["situacao"] in ("pendente", "executando") and video["idade"] < TETO_DO_VIDEO_S:
+            raise EsperarDeNovo(5, {})
+
     async def _enviar_mensagem(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        if dados.get("depois_de"):
+            await self._esperar_o_video(str(dados["depois_de"]), dados["_id_acao"])
         lead = await self._lead_completo(contexto["lead"]["id"])
         if not lead.get("id_sessao_helena"):
             raise ErroDeCadastro("lead sem atendimento da Helena")
@@ -1391,15 +1408,18 @@ class Executor:
         midias = await self._midias_do_link(lead) if (reserva.versao or 1) == 1 and lead.get("id_sessao_helena") else []
         # Varredura de 07/12 (Coelho): o texto "Assista o vídeo acima" chegou antes do vídeo, que demora mais para
         # subir no WhatsApp. Depois de um vídeo, o próximo envio espera mais (0,5 min); depois de áudio, 3 s.
-        espera = 0.0
+        espera, depois_de = 0.0, None
         for i, url in enumerate(midias):
             await self._enfileirar(contexto, "enviar_mensagem", f"{chave_versao}:midia:{i}", {"url_arquivo": url},
                                    minutos=espera)
-            espera += 0.5 if re.search(r"\.(?:mp4|mov|webm|m4v|3gp)(?:\?|$)", url, re.I) else 0.05
+            video = re.search(r"\.(?:mp4|mov|webm|m4v|3gp)(?:\?|$)", url, re.I)
+            espera += 0.5 if video else 0.05
+            depois_de = f"{chave_versao}:midia:{i}" if video else depois_de
         chave_texto = "nova_versao" if (reserva.versao or 1) > 1 else ("link_com_midia" if midias and not cdados.mensagem_do_escritorio(config, "link") else "link")
         texto = cdados.texto(config, chave_texto, link=link)
         if lead.get("id_sessao_helena"):
-            await self._enfileirar(contexto, "enviar_mensagem", f"{chave_versao}:link", {"texto": texto},
+            await self._enfileirar(contexto, "enviar_mensagem", f"{chave_versao}:link",
+                                   {"texto": texto, **({"depois_de": depois_de} if depois_de else {})},
                                    minutos=espera)
         await self._nota_unica(contexto, lead, f"{chave_versao}:nota", "Acompanhar lead pois acabou de gerar um contrato."
                                + (f" (versão {reserva.versao})" if (reserva.versao or 1) > 1 else ""))
@@ -2419,6 +2439,10 @@ def minutos_ate_o_horario(agora: datetime) -> int:
 ENVIAM_MENSAGEM = {"enviar_mensagem", "reenviar_link", "lembrar_assinatura", "notificar", "alertar_lawchat", "alertar_dono"}
 AVISOS_DA_EQUIPE = {"notificar", "alertar_lawchat", "alertar_dono"}
 VEZES_DO_AVISO_INCERTO = 3             # aviso à equipe sem confirmação de entrega: quantas vezes tenta
+
+
+FOLGA_DO_VIDEO_S = 35                  # do envio do vídeo até o link (o vídeo leva até 30 s para chegar ao WhatsApp)
+TETO_DO_VIDEO_S = 180                  # vídeo que não sai: depois disso o link vai sozinho
 
 
 class EsperarDeNovo(Exception):

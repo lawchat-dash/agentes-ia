@@ -341,3 +341,23 @@ async def test_zapi_bloqueada_segura_o_aviso_ate_voltar(fila, monkeypatch):
     await pool.execute("update agentesia_acoes set proxima_em = now() where situacao = 'pendente'")
     await executor.rodar_uma_vez()
     assert (await ver(novo))["situacao"] == "feita"
+
+
+async def test_link_do_contrato_espera_o_video_que_saiu_agora(fila):
+    """Sousa & Costa, 26/12: vídeo e link vencidos juntos na fila saíam com 1 s de diferença."""
+    pool, _b, por, ver = fila
+    executor, pedidos = _executor(pool, _ok)
+    video = await por("enviar_mensagem", {"url_arquivo": "https://x/video.mp4"}, "-60 seconds")
+    link = await por("enviar_mensagem", {"texto": "assista o vídeo acima", "depois_de": (await ver(video))["chave_unica"]}, "-59 seconds")
+    await executor.rodar_uma_vez()
+    assert (await ver(video))["situacao"] == "feita" and (await ver(link))["situacao"] == "pendente"
+    assert 25 < await pool.fetchval("select extract(epoch from proxima_em - now())::float8 from agentesia_acoes where id = $1", link) <= 35
+    saidas = len(pedidos)
+    from app import acoes
+    await pool.execute("update agentesia_acoes set proxima_em = now() where id = $1", link)
+    folga, acoes.FOLGA_DO_VIDEO_S = acoes.FOLGA_DO_VIDEO_S, 0
+    try:
+        await executor.rodar_uma_vez()
+    finally:
+        acoes.FOLGA_DO_VIDEO_S = folga
+    assert (await ver(link))["situacao"] == "feita" and len(pedidos) > saidas
