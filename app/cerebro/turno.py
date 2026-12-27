@@ -2460,6 +2460,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if _tentativa == 0 and any(g.codigo == "nao_entendeu" for g in guardas):
             # Explicar de novo e perguntar o dado que falta eram ordens opostas: a dúvida vem antes.
             guardas = [g for g in guardas if g.codigo not in _PERGUNTAS_ANTES_DO_CLOSER]
+        if _despedida_da_ia_vale(entrada, saida, mensagens, destino):
+            guardas = [g for g in guardas if g.dura or g.codigo not in _TRAVAS_QUE_PUXAM_O_ROTEIRO]
         novas_marcas += [g.marca for g in guardas if g.marca and g.marca not in novas_marcas]
         saida.reprovacoes.append([{"codigo": "catalogo", "orientacao": e} for e in erros]
                                  + [{"codigo": g.codigo, "orientacao": g.orientacao} for g in guardas])
@@ -7280,7 +7282,9 @@ _FIM_DA_DESPEDIDA = (r"(?!(?:\s+\w+){0,2}\s+(?:tenho|tem|quero|queria|preciso|du
 _DESPEDIDA = re.compile(
     _ANTES_DA_DESPEDIDA + r"(?:fica com deus|fique com deus|vai com deus|deus (?:te |lhe )?abencoe|bom descanso|"
     r"ate (?:amanha|mais|logo|segunda|depois|breve)|tchau|um abraco|abracos?|beijos?|bjs)" + _FIM_DA_DESPEDIDA + "|"
-    + _ANTES_DA_DESPEDIDA + r"(?:obrigad\w*|ok|ta|combinado)\s+(?:boa noite|boa tarde|bom dia)" + _FIM_DA_DESPEDIDA)
+    + _ANTES_DA_DESPEDIDA + r"(?:obrigad\w*|ok|ta|combinado)\s+(?:boa noite|boa tarde|bom dia)" + _FIM_DA_DESPEDIDA + "|"
+    # 26/12 (Sousa 72052a3c): "Muito obrigado pela atenção e a Judá uma boa noite"
+    r"\bobrigad\w* pel[ao] (?:sua |vossa )?(?:atencao|atendimento|ajuda)\b(?: \w+){0,4} (?:boa noite|boa tarde|bom dia)" + _FIM_DA_DESPEDIDA)
 
 
 def _se_despediu(novas: list[str]) -> bool:
@@ -7289,6 +7293,25 @@ def _se_despediu(novas: list[str]) -> bool:
     if not textos or any("?" in t for t in textos):
         return False
     return bool(_DESPEDIDA.search(normalizar_texto(textos[-1])))
+
+
+# 26/12 (Sousa 72052a3c): "Obrigado não tenho interesse", a IA escreveu "Tudo bem, respeito sua decisão" e a trava da mídia
+# mandou refazer com o vídeo dos honorários. Estas travas puxam o lead para o roteiro: nenhuma vale sobre a despedida da IA.
+_TRAVAS_QUE_PUXAM_O_ROTEIRO = frozenset({
+    "midia_do_roteiro_faltando", "sem_pergunta_no_fim", "honorarios_antes_de_contratos", "apresentacao_faltando", "duvida_ignorada",
+    "ajuste_da_leitura", "objecao_sem_dados_do_escritorio", "emocao_ignorada", "pulou_a_pergunta_do_audio", "eco_sem_pergunta",
+    "eco_sozinho", "preco_segurado", "supervisor_em_duvida"})
+_ACEITOU_ANTES_DO_TCHAU = re.compile(r"^(?:sim|pode|quero|claro|aceito|vamos|entendi)\b")
+
+
+def _despedida_da_ia_vale(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], destino: str) -> bool:
+    """O lead recusou ou se despediu, e a IA só respondeu em texto, sem pergunta e sem passar de etapa."""
+    if destino or not mensagens or any(m.get("tipo") != "texto" or "?" in str(m.get("texto") or "") for m in mensagens):
+        return False
+    if saida.contexto.get("recusou_seguir"):
+        return True
+    novas = [str(t) for t in entrada.novas or [] if str(t or "").strip()]
+    return _se_despediu(novas) and not any(_ACEITOU_ANTES_DO_TCHAU.match(normalizar_texto(t).strip()) for t in novas)
 
 
 def _sem_pergunta_no_fim(mensagens: list[dict[str, Any]], etapa: str, destino: str, ferramenta: str,
@@ -12168,14 +12191,28 @@ _RECEBE_OUTRA_COISA = re.compile(r"\b(?:nao|nunca|auxilio doenca|bolsa|insalubri
                                  r"pensao|bpc|loas|ele|ela|meu pai|minha mae)\b")
 
 
+# 26/12 (Sousa 72052a3c): "Você já possui advogado?" "Não porque eu recebo meio salário" (o "não" é do advogado), e "Mais eu já
+# recebo" depois da explicação do auxílio-acidente. Nada foi anotado e os honorários saíram.
+_NAO_PORQUE = re.compile(r"^(?:nao|n) (?:porque|por que|pois|pq|ja que) ")
+_SO_JA_RECEBO = re.compile(r"^(?:mais |mas |so que |porque |pq |e que |sim |entao )*(?:eu )?ja (?:recebo|estou recebendo|to recebendo)"
+                           r"(?: (?:ele|esse|isso|esse beneficio|o beneficio|esse auxilio))?$")
+_FALOU_DO_AA = re.compile(r"\bcomo funciona o (?:beneficio|auxilio[ -]?acidente)\b|\bpedido de auxilio[ -]?acidente\b")
+
+
+def _disse_que_ja_recebe(entrada: Entrada, trecho: str) -> bool:
+    perguntas = [normalizar_texto(q) for t in _ultimo_bloco_sem_o_lead(entrada.historico) for q in _PERGUNTA.findall(str(t))]
+    return bool(perguntas and _FALOU_DO_AA.search(perguntas[-1])
+                and _SO_JA_RECEBO.match(re.sub(r"\W+", " ", normalizar_texto(trecho)).strip()))
+
+
 def _ja_recebe_aa_pela_fala(entrada: Entrada, saida: Saida) -> None:
     """Só anota: antes de encerrar, o motor confirma ("esse valor que você recebe todo mês do INSS é o auxílio-acidente?")."""
     if saida.fatos_depois.get("ja_recebe_auxilio_acidente") not in (None, ""):
         return
     for texto in entrada.novas or []:
         for trecho in re.split(r"[.!?;\n]+", str(texto or "")):
-            fala = _so_a_fala_do_lead(trecho.replace("%", " por cento "))
-            if _RECEBE_AA_SEM_O_NOME.search(fala) and not _RECEBE_OUTRA_COISA.search(fala):
+            fala = _NAO_PORQUE.sub("", _so_a_fala_do_lead(trecho.replace("%", " por cento ")).strip())
+            if _RECEBE_AA_SEM_O_NOME.search(fala) and not _RECEBE_OUTRA_COISA.search(fala) or _disse_que_ja_recebe(entrada, trecho):
                 saida.fatos_novos.append({"chave": "ja_recebe_auxilio_acidente", "valor": "sim",
                                           "trecho": trecho.strip()[:200], "fonte": "extrator"})
                 saida.fatos_depois["ja_recebe_auxilio_acidente"] = "sim"
