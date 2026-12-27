@@ -355,3 +355,42 @@ def test_variaveis_reais_do_cadastro_sao_reconhecidas():
     assert [n for n in nomes if not campo_do_cliente("cliente_" + n)] == []
     assert campo_do_cliente("cliente_cpf_cnpj", "CPF/CNPJ do cliente") == "cpf"
     assert campo_do_cliente("cliente_pis") is None
+
+
+async def test_telefone_sai_certo_no_contrato_mesmo_repetindo_a_acao():
+    """27/12: nos 5 contratos assinados saiu "(55) 21987-6543" no lugar de "(21) 98765-4321"."""
+    falso = TramitaFalso()
+    falso.fora_do_ar = {"v2/assinaturas/41/envio", "v1/documentos/500"}     # a 1ª tentativa grava o telefone e cai no envio
+    c = _cliente(falso)
+    for _ in range(2):
+        with pytest.raises(LinkPendente):
+            await _gerar(c)
+        falso.envelopes[41]["leituras"] = 0
+    for i in (500, 501):
+        assert falso.documentos[i]["content"] == "<p>Telefone: (11) 98888-7777, escritório (55) 99999-1234</p>"
+        assert falso.documentos[i]["lock_version"] == 1
+
+
+def test_so_troca_o_telefone_cortado():
+    from app.canal.tramitasign import com_o_telefone_certo as certo
+    assert certo("(55) 21987-6543,", "5521987654321") == "(21) 98765-4321,"
+    assert certo("(55) 21333-3444", "2133334444") == "(21) 3333-4444"          # fixo
+    assert certo("(55) 55991-2345", "55991234567") == "(55) 99123-4567"         # DDD 55 de verdade, cortado
+    for igual, tel in (("(21) 98765-4321", "21987654321"), ("(55) 99123-4567", "55991234567"), ("(55) 99999-1234", "21987654321"), ("(55) 21987-6543", None)):
+        assert certo(igual, tel) == igual
+
+
+async def test_acha_quem_assinou_pelo_link_que_a_equipe_mandou():
+    from app.contrato.links_da_equipe import links
+    falso = TramitaFalso()
+    c = _cliente(falso)
+    with pytest.raises(LinkPendente):
+        await _gerar(c)
+    codigo = "00000000-0000-4000-8000-000000000041"
+    assert links([f"Segue: https://tramitacaointeligente.com.br/assinar/{codigo}", None], "tramitasign") == [codigo]
+    assert links([f"https://planilha.tramitacaointeligente.com.br/assinar/{codigo.upper()}/documentos"], "tramitasign") == [codigo]
+    achado = await c.assinantes_dos_links({codigo, "de-outra-conta"})
+    assert list(achado) == [codigo] and achado[codigo].status != "signed" and achado[codigo].assinou_em is None
+    falso.assinar(41)
+    quem = (await c.assinantes_dos_links({codigo}))[codigo]
+    assert quem.status == "signed" and quem.assinou_em.isoformat() == "2026-12-24T15:49:03-03:00"

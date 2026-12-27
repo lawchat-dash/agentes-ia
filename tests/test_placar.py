@@ -751,6 +751,37 @@ async def test_conferencia_com_data_reabre_e_auditoria_entra_no_placar(ambiente)
     assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 1 and await assinados("hoje") == 0
     assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 0
 
+    # 27/12: link do TramitaSign mandado pela equipe também é conferido sozinho, uma leitura por escritório
+    await conferiu('{"assinou": false, "por": "zapsign"}', 0)
+    await pool.execute("delete from agentesia_mensagens where id_lead = $1::uuid and autor in ('lead', 'humano') and texto ~* 'assin'", a["lead"])
+    segredo = await pool.fetchval("select vault.create_secret('chave-tramita', $1)", f"ts-{uuid.uuid4().hex[:8]}")
+    await pool.execute("""insert into agentesia_integracoes (id_escritorio, tipo, id_segredo_vault, config)
+                          values ($1::uuid, 'tramitasign', $2, '{"ativo": true}'::jsonb)""", a["escritorio"], segredo)
+    await pool.execute("""insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em)
+                          values ($1::uuid, $2::uuid, 'humano', 'texto', $3, now() - interval '1 hour')""",
+                       a["escritorio"], a["lead"], f"Segue o contrato: https://tramitacaointeligente.com.br/assinar/{token}")
+    lidas = []
+
+    class TramitaFalsa:
+        def __init__(self, *_a):
+            pass
+
+        async def assinantes_dos_links(self, codigos):
+            lidas.append(codigos)
+            st = quem["status"]
+            return {token: Assinante(token="s", nome="Nina", status=st, telefone=None, link=None, assinou_em=ontem if st == "signed" else None)} if token in codigos else {}
+
+        async def fechar(self):
+            pass
+    rodada = {"zapsign_por_token": ZapSignFalsa, "tramita_por_token": TramitaFalsa}
+    assert await le.conferir(pool, **rodada) == 0 and await assinados("ontem") == 0          # só abriu o link
+    quem["status"] = "signed"
+    assert await le.conferir(pool, **rodada) == 1 and await assinados("ontem") == 1
+    assert await le.conferir(pool, **rodada) == 0 and lidas[-1] == {token}
+    assert await pool.fetchval("""select descricao from agentesia_eventos where id_lead = $1::uuid and tipo = 'contrato_conferido'
+                                  order by criado_em desc limit 1""", a["lead"]) == "Contrato da equipe conferido no TramitaSign: assinou."
+    await conferiu('{"assinou": true, "por": "zapsign", "assinado_em": "%s"}' % ontem.isoformat(), 0)
+
     hoje = datetime.now(pl._BRASILIA)
     quando = (await pool.fetchval("select max(enviada_em) from agentesia_mensagens where id_lead = $1::uuid and autor = 'ia'",
                                   a["lead"])).astimezone(pl._BRASILIA)

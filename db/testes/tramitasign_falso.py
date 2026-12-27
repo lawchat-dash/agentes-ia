@@ -41,6 +41,9 @@ class TramitaFalso:
         e = self.envelopes[int(ident)]
         e["signers"][0]["all_documents_signed"] = True
         e["status"] = "finalizado" if concluir else "finalizando"
+        if concluir:
+            for d in e["documents"]:
+                d["finished_at"] = "2026-12-24T15:49:03-03:00"
 
     # ------------------------------------------------------------------ pedidos
     def responder(self, metodo: str, url: str, cabecalhos: dict, corpo: bytes) -> tuple[int, dict | bytes]:
@@ -93,6 +96,13 @@ class TramitaFalso:
             return 200, {"customer": self.clientes[int(m[1])]}
         if caminho == "v1/documentos" and metodo == "GET":
             return 200, {"documents": [{"id": i, "title": m["title"]} for i, m in self.modelos.items()], "pagination": {"pages": 1}}
+        if (m := re.fullmatch(r"v1/documentos/(\d+)", caminho)) and int(m[1]) in self.documentos:
+            d = self.documentos[int(m[1])]
+            if metodo == "PATCH":
+                if dados["document"].get("lock_version") != d["lock_version"]:
+                    return 409, {"error": "O documento mudou", "lock_version": d["lock_version"]}
+                d.update(content=dados["document"]["content"], lock_version=d["lock_version"] + 1)
+            return 200, {"document": {"id": int(m[1]), "content": d["content"], "lock_version": d["lock_version"]}}
         if m := re.fullmatch(r"v1/documentos/(\d+)", caminho):
             modelo = self.modelos.get(int(m[1]))
             return (200, {"document": {"id": int(m[1]), "syntax_errors": [], **modelo}}) if modelo else (404, {"error": "Documento não encontrado"})
@@ -110,17 +120,20 @@ class TramitaFalso:
             campos = dict(_CLIENTE)
             branco = [v["name"] for v in modelo["variables"] if not v["free"] and not cliente.get(campos.get(v["name"], ""))]
             ident = 500 + len(self.documentos)
+            # O erro real deles (27/12): o 55 do país vira DDD e o fim do número some.
+            t = ("55" + cliente["phone_mobile"])[:11] if cliente.get("phone_mobile") else ""
+            d.update(content=f"<p>Telefone: {f'({t[:2]}) {t[2:7]}-{t[7:]}' if t else ''}, escritório (55) 99999-1234</p>", lock_version=0)
             self.documentos[ident] = d
-            return 201, {"document": {"id": ident, "title": modelo["title"]}, "template_usage": {"blank_variables": branco}}
+            return 201, {"document": {"id": ident, "title": modelo["title"], "content": d["content"], "lock_version": 0}, "template_usage": {"blank_variables": branco}}
         if caminho == "v2/assinaturas":
             if metodo == "GET":
-                return 200, {"envelopes": []}
+                return 200, {"envelopes": list(self.envelopes.values()), "pagination": {"pages": 1}}
             e = dados["envelope"]
             self.numero += 1
             cliente = self.clientes[e["signers"][0]["customer_id"]]
             self.envelopes[self.numero] = {
                 "id": self.numero, "name": e["name"], "status": "rascunho", "is_expired": False, "leituras": 0,
-                "signers": [{"id": f"signer_{self.numero}", "full_name": cliente["name"], "phone_number": cliente.get("phone_mobile"),
+                "signers": [{"id": f"signer_{self.numero}", "uuid": f"00000000-0000-4000-8000-{self.numero:012d}", "full_name": cliente["name"], "phone_number": cliente.get("phone_mobile"),
                              "all_documents_signed": False, "viewed_documents_count": 0, "last_viewed_documents_at": None, "signature_link": None}],
                 "documents": [{"id": "sigdoc_1", "order": 1, "block_id": e["block_id"], "failure_reason": None}]}
             return 201, {"envelope": self.envelopes[self.numero]}
