@@ -429,7 +429,9 @@ async def processar(modelo: Modelo, entrada: Entrada) -> Saida:
     entrada = salario_minimo.na_entrada(_conserta_o_ditado(entrada))
     saida = Saida(etapa_antes=entrada.etapa, etapa_depois=entrada.etapa, fatos_depois=dict(entrada.fatos))
     try:
-        return await _processar(modelo, entrada, saida)
+        saida = await _processar(modelo, entrada, saida)
+        saida.mensagens = salario_minimo.na_saida(saida.mensagens, entrada, saida.fatos_depois)
+        return saida
     except Exception as erro:
         try:
             proprias = [c for c in getattr(erro, "chamadas", None) or [] if c not in saida.chamadas]

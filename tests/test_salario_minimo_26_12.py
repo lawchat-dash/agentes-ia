@@ -85,3 +85,46 @@ def test_base_followup_e_resumo_do_contrato(monkeypatch):
     prompt = resumo.configuracao({}, {}, "BPC Autismo")["prompt"]
     assert "R$ 871,50" in prompt and "810,50" not in prompt
     assert "= 1743" in extrator.sistema_do_extrator(produto("bpc-loas-autismo"))
+
+
+# --------------------------------------------------------------------------- salário-maternidade: quando o total pode sair
+@pytest.mark.parametrize("fatos, quando, pode", [
+    ({"situacao": "gestante"}, ANO_NOVO, True), ({"situacao": "pos_parto", "evento_mes_ano": "01/2027"}, ANO_NOVO, True),
+    ({"situacao": "pos_parto", "evento_mes_ano": "12/2026"}, ANO_NOVO, False), ({"situacao": "pos_parto"}, ANO_NOVO, False),
+    ({}, ANO_NOVO, False), ({"situacao": "adocao", "evento_mes_ano": "10/2026"}, VESPERA, True),
+    ({"situacao": "pos_parto", "evento_mes_ano": "10/2025"}, VESPERA, False)])
+def test_quando_o_total_pode(fatos, quando, pode):
+    assert sm.pode_dizer_o_total(fatos, quando) is pode
+
+
+@pytest.mark.parametrize("texto", [
+    "Se for aprovado, o valor nunca é menor que 1 salário mínimo por mês, por 4 meses: no mínimo R$ 6.484 no total. O valor exato depende.",
+    "por 4 meses (120 dias). Em 2026: **no mínimo R$ 6.484 no total** (4 × R$ 1.621). Diga sempre", "se for aprovado, são no mínimo R$ 6.972 no total, referentes aos 4 meses de licença.",
+    "por 4 meses: **no mínimo R$ 6.484 no total** (não em aborto não criminoso)", "Você pode receber R$ 6.972,00.", "dá pelo menos R$ 6484"])
+def test_o_total_sai_e_a_frase_fica_inteira(texto):
+    saiu = sm.sem_o_total(texto)
+    assert "R$" not in saiu and "por 4 meses: nunca" not in saiu and ("salário mínimo" in saiu or "4 meses" in saiu)
+    assert sm.sem_o_total("Os honorários são R$ 6.480 e R$ 1.800") == "Os honorários são R$ 6.480 e R$ 1.800"
+
+
+async def _maternidade(fatos, quando, texto):
+    r = resposta(texto)
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": [r, r, r]})
+    e = replace(entrada(["quanto vou receber?"], prod=produto("salario-maternidade"), fatos=fatos), agora=quando,
+                instrucoes={"sdr": "Diga: por 4 meses: no mínimo R$ 6.484 no total."})
+    return await turno.processar(modelo, e), next(p for p in modelo.pedidos if p["papel"] == "etapa")["sistema"]
+
+
+async def test_parto_de_ano_anterior_nao_ouve_o_total_nem_se_a_ia_repetir():
+    saida, sistema = await _maternidade({"situacao": "pos_parto", "evento_mes_ano": "11/2026"}, ANO_NOVO, "Se for aprovado, são no mínimo R$ 6.972 no total.")
+    assert "6.972" not in sistema and "6.484" not in sistema
+    final = " ".join(str(m.get("texto")) for m in saida.mensagens)
+    assert "R$" not in final and sm.SEM_O_TOTAL in final
+
+
+async def test_gestante_ouve_o_total_do_ano():
+    saida, sistema = await _maternidade({"situacao": "gestante"}, ANO_NOVO, "Se for aprovado, são no mínimo R$ 6.972 no total.")
+    assert "R$ 6.972" in sistema and "R$ 6.972" in " ".join(str(m.get("texto")) for m in saida.mensagens)
+    await _maternidade({"situacao": "pos_parto"}, ANO_NOVO, "Certo.")
+    _, sistema = await _maternidade({"situacao": "gestante"}, VESPERA, "Certo.")
+    assert "R$ 6.484" in sistema                          # a marca de um lead não passa para o seguinte

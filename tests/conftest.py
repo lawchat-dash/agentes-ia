@@ -44,6 +44,7 @@ def _salario_de_2026(monkeypatch):
 
     monkeypatch.setattr(salario_minimo, "_hoje", lambda: date(2026, 12, 20))
     salario_minimo.usar_o_dia(None)
+    salario_minimo._sem_total.set(False)
 
 
 @pytest.fixture(autouse=True)

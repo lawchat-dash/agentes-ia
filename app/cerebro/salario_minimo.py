@@ -15,6 +15,10 @@ from app.cerebro.conta_honorarios import SALARIOS_MINIMOS, reais
 
 ANO_DOS_TEXTOS = 2026
 _dia: ContextVar[date | datetime | None] = ContextVar("dia_do_salario", default=None)
+# Salário-maternidade (dono, 26/12): "no mínimo R$ X no total" só para gestante ou parto deste ano. Parto de ano anterior (ou
+# sem data) pode ter parcela pelo salário antigo, e o total prometeria a mais: fica "1 salário mínimo por mês, por 4 meses".
+_sem_total: ContextVar[bool] = ContextVar("maternidade_sem_total", default=False)
+SEM_O_TOTAL = "nunca menos que 1 salário mínimo por mês, por 4 meses"
 
 
 def _hoje() -> date:
@@ -51,7 +55,32 @@ _ANO_DITO = re.compile(r"\b(em|de) 2026\b", re.I)
 _PERTO = 45
 
 
+_TOTAIS = r"R\$\s?(?:" + "|".join(re.escape(reais(v * 4)[3:]) + "|" + str(v * 4) for v in SALARIOS_MINIMOS.values()) + r")(?:,00)?(?![\d]|[.,]\d)"
+_RESTO = r"\**(?:,? no total)?\**(?: em \d{4})?(?: \(4 × R\$ [\d.]+\))?(?:,? (?:referentes a|pel)os 4 meses(?: de licença)?)?"
+_DEPOIS_DOS_4_MESES = re.compile(r"(4 meses\**(?: \(120 dias\))?)(?:: |, |\. Em \d{4}: |\. )(?:ou seja, )?\**(?:são )?(?:de )?(?:no mínimo|pelo menos) (?:de )?"
+                                 + _TOTAIS + _RESTO, re.I)
+_MINIMO_TOTAL = re.compile(r"(?:\bsão )?(?:\bde )?\b(?:no mínimo|pelo menos),? (?:de )?" + _TOTAIS + _RESTO, re.I)
+_TOTAL_SOLTO = re.compile(_TOTAIS + _RESTO, re.I)
+
+
+def sem_o_total(texto: str) -> str:
+    texto = _DEPOIS_DOS_4_MESES.sub(r"\1", texto or "")
+    return _TOTAL_SOLTO.sub("4 parcelas de pelo menos 1 salário mínimo", _MINIMO_TOTAL.sub(SEM_O_TOTAL, texto))
+
+
+def pode_dizer_o_total(fatos: dict[str, Any], quando: date | datetime | None = None) -> bool:
+    if str(fatos.get("situacao") or "") == "gestante":
+        return True
+    ano = re.search(r"(\d{4})$", str(fatos.get("evento_mes_ano") or ""))
+    return bool(ano) and int(ano[1]) >= _ano(quando)
+
+
 def atualizar(texto: str, quando: date | datetime | None = None) -> str:
+    texto = _no_ano(texto, quando)
+    return sem_o_total(texto) if texto and _sem_total.get() else texto
+
+
+def _no_ano(texto: str, quando: date | datetime | None = None) -> str:
     ano = _ano(quando)
     if not texto or ano == ANO_DOS_TEXTOS or not _VALOR.search(texto):
         return texto
@@ -85,11 +114,25 @@ def atualizar_tudo(valor: Any, quando: date | datetime | None = None) -> Any:
 
 def na_entrada(entrada: Any) -> Any:
     """A Entrada do turno com roteiro, regras e conhecimento no valor do dia."""
+    from app.cerebro import catalogo
+
     usar_o_dia(entrada.agora)
-    if _ano() == ANO_DOS_TEXTOS:
+    maternidade = catalogo.familia_do_produto(getattr(entrada.produto, "config", None) or {}) == "salario_maternidade"
+    _sem_total.set(maternidade and not pode_dizer_o_total(entrada.fatos))
+    if _ano() == ANO_DOS_TEXTOS and not _sem_total.get():
         return entrada
     produto = entrada.produto
     if is_dataclass(produto) and isinstance(getattr(produto, "config", None), dict):
         produto = replace(produto, config=atualizar_tudo(produto.config))
     return replace(entrada, instrucoes=atualizar_tudo(entrada.instrucoes), conhecimento=atualizar_tudo(entrada.conhecimento),
                    produto=produto)
+
+
+def na_saida(mensagens: list[dict[str, Any]], entrada: Any, fatos: dict[str, Any]) -> list[dict[str, Any]]:
+    """A resposta também: a IA pode repetir o total do histórico, ou a mãe contar a data do parto agora."""
+    from app.cerebro import catalogo
+
+    if catalogo.familia_do_produto(getattr(entrada.produto, "config", None) or {}) != "salario_maternidade" \
+            or pode_dizer_o_total(fatos):
+        return mensagens
+    return [{**m, "texto": sem_o_total(m["texto"])} if isinstance(m.get("texto"), str) else m for m in mensagens]
