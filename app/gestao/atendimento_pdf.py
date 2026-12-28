@@ -141,7 +141,7 @@ def _barras(n: dict[str, Any]) -> dict[str, Any]:
 def _numeros(dados: dict[str, Any]) -> dict[str, Any]:
     n, e, f, l = dados["numeros"], dados["numeros"]["equipe"], dados["numeros"]["fora_do_horario"], dados["numeros"]["lembretes"]
     razao = round(n["leads"] / n["contratos"]) if n["contratos"] else 0
-    titulo = f"Um contrato a cada {razao} leads" if n["contratos"] and razao > 1 else "A semana em números" if _semana(dados) else "O período em números"
+    titulo = f"Um contrato a cada {razao} leads" if n["contratos"] and 1 < razao <= 100 else "A semana em números" if _semana(dados) else "O período em números"
     lido = _data(dados["lido_em"])
     novos = sum(x["leads"] for x in n["dias"] if (lido.astimezone(calculo.BRASILIA).date() - date.fromisoformat(x["dia"])).days < 2)
     sub = "Do primeiro contato à assinatura, com a equipe e a IA juntas."
