@@ -9,6 +9,9 @@ import { useVerCreditos } from "../componentes/AvisoSaldo";
 import { IntegracaoZapSign } from "./IntegracaoZapSign";
 import { IntegracaoInlead, type DadosInlead } from "./IntegracaoInlead";
 import logoInlead from "../assets/inlead-logo.svg";
+import { WebhooksPopup, resumoWebhooks } from "./IntegracaoWebhooks";
+import type { DadosWebhooks } from "./webhooks/tipos";
+import logoWebhook from "../assets/webhook-logo.svg";
 import { SeloSaude, TestarConexao, TipoNumero, useSaudeNumeros, type SaudeCanal } from "../componentes/SaudeNumero";
 import logoLawChat from "../assets/lawchat-icone.svg";
 import fotoLawChat from "../assets/lawchat-perfil.jpg";
@@ -24,7 +27,7 @@ interface Empresa { nome?: string | null; razao_social?: string | null; document
 interface Dados { integracoes: Record<string, Integracao>; canais: Canal[]; url_webhook_configurada: boolean; url_webhook_zapsign: string | null; url_botao_ia: string | null;
   segredo_controle_ia?: string | null; conta_lawchat?: boolean; empresa?: Empresa; assinador?: Assinador }
 interface PainelCrm { id: string; titulo: string; tipo: string; etapas: { id: string; titulo: string }[] }
-type Aberto = "lawchat" | "crm" | "zapsign" | "tramitasign" | "inlead" | null;
+type Aberto = "lawchat" | "crm" | "zapsign" | "tramitasign" | "inlead" | "webhooks" | null;
 type Estado = "ok" | "atencao" | "erro" | "pendente" | "bloqueado";
 const ROTULO_ESTADO: Record<Estado, string> = { ok: "Conectada", atencao: "Atenção", erro: "Com erro", pendente: "Não configurada", bloqueado: "Depois da LawChat" };
 
@@ -38,12 +41,13 @@ function estadoDe(i?: Integracao): Estado {
 /** Integrações em caixas (dono, 12/12): cada integração numa caixa com a logo, o estado e o resumo; o clique abre a
  *  configuração dela num popup. No topo, a empresa como a LawChat conhece (nome, documento, contato), com a foto. */
 export function TelaIntegracoes() {
-  const { escritorio } = useSessao();
+  const { escritorio, visao } = useSessao();
   const verCreditos = useVerCreditos();
   const { dados, erro, recarregar } = useCarregar<Dados>("/integracoes", [escritorio]);
   const saude = useSaudeNumeros(escritorio);
   const [aberto, setAberto] = useState<Aberto>(null);
   const inlead = useCarregar<DadosInlead>("/integracoes/inlead", [escritorio]);
+  const webhooks = useCarregar<DadosWebhooks>("/integracoes/webhooks", [escritorio, visao]);
   if (!dados) return <Carregando erro={erro} />;
   const helena = dados.integracoes.helena;
   const crm = dados.integracoes.crm;
@@ -107,6 +111,8 @@ export function TelaIntegracoes() {
             [linksLigados.length ? `Agente: ${[...new Set(linksLigados.map((l) => l.nome_agente))].join(", ")}` : "", true],
             [inl?.recebidos.length ? `Último lead: ${quando(inl.recebidos[0].recebido_em)}` : "", true],
           ]} aoAbrir={estInlead === "bloqueado" ? undefined : () => setAberto("inlead")} />
+        {webhooks.dados?.liberada && <Caixa logo={logoWebhook} nome="Webhooks" desc="Contrato assinado, mudança de departamento e os outros avisos vão sozinhos para o sistema do escritório."
+          {...resumoWebhooks(webhooks.dados)} aoAbrir={() => setAberto("webhooks")} />}
         {verCreditos && <Caixa logo={logoAsaas} nome="Créditos da IA" desc="O consumo da IA sai do saldo do escritório. Recarga por Pix, cartão ou automática." estado="ok" rotuloEstado="Pelo Asaas"
           linhas={[["Ver saldo, consumo e recarregar", true]]} para="/consumo" />}
       </div>
@@ -126,6 +132,7 @@ export function TelaIntegracoes() {
           <IntegracaoInlead aoMudar={inlead.recarregar} />
         </Popup>
       )}
+      {aberto === "webhooks" && webhooks.dados?.liberada && <WebhooksPopup dados={webhooks.dados} recarregar={webhooks.recarregar} aoFechar={() => setAberto(null)} />}
       <GuiaTramitaSignPopup aberto={aberto === "tramitasign"} aoFechar={() => { setAberto(null); recarregar(); }} aoSalvo={() => { setAberto(null); recarregar(); }} />
       {aberto === "zapsign" && (
         <Popup titulo="ZapSign" logo={logoZapSign} largura={1040} aoFechar={() => setAberto(null)}>

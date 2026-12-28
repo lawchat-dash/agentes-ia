@@ -221,6 +221,23 @@ async def _alertas_numero(pool: Any, id_escritorio: str) -> list[dict[str, Any]]
     return saida
 
 
+async def _alertas_webhooks(pool: Any, id_escritorio: str) -> list[dict[str, Any]]:
+    """Webhook que o sistema desligou ou que está sem conseguir entregar há mais de uma hora (Integrações › Webhooks)."""
+    from app.webhooks import acesso
+    if not await acesso.liberada(pool, id_escritorio):
+        return []
+    linhas = await pool.fetch(
+        """select id::text as id, nome, ativo, coalesce(desligado_em, falhando_desde) as desde from agentesia_webhooks
+            where id_escritorio = $1::uuid and ((ativo and falhando_desde < now() - interval '1 hour')
+                  or (not ativo and motivo_desligado in ('falhas', 'endereco_desativado')))
+            order by desde desc""", id_escritorio)
+    return [{"id": f"webhook:{w['id']}:{'falhando' if w['ativo'] else 'desligado'}", "tipo": "webhook",
+             "titulo": f"Webhook “{w['nome']}”",
+             "detalhe": ("O sistema de vocês não está aceitando os envios. Continuamos tentando." if w["ativo"] else
+                         "Foi desligado porque o sistema de vocês parou de receber. Confira o endereço e ligue de novo."),
+             "momento": w["desde"].isoformat(), "acao": {"rotulo": "Ver webhook", "destino": "/integracoes"}} for w in linhas]
+
+
 _CACHE_ALERTAS = CacheCurto(60)
 
 
@@ -237,6 +254,10 @@ async def _alertas(pool: Any, id_escritorio: str, pode_gerir: bool) -> list[dict
     if pode_gerir:
         try:
             saida.extend(await _alertas_numero(pool, id_escritorio))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            saida.extend(await _alertas_webhooks(pool, id_escritorio))
         except Exception:  # noqa: BLE001
             pass
     return saida

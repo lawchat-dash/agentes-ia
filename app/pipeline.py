@@ -643,6 +643,8 @@ class Atendimento:
             acoes.append({"tipo": "nota", "chave_unica": f"{lead.id}:nota:lead_suspeito:{carimbo}",
                           "dados": {"texto": veredito.nota()}})
         await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=acoes)
+        from app.webhooks import registro as webhooks
+        await webhooks.da_suspeita(self.repo, escritorio.id, lead.id, suspeito.MOTIVO, carimbo)
 
     async def _marcar_midia_pendente(self, id_mensagem: str) -> None:
         """Marca no banco que a mídia desta mensagem está sendo lida (outro servidor ou um reinício enxergam)."""
@@ -2387,6 +2389,8 @@ class Atendimento:
             motivo_estado=saida.motivo_estado, situacao=saida.situacao, sinais=saida.sinais,
             intencoes=saida.intencoes,
         )
+        from app.webhooks import registro as webhooks          # 27/12: sistema do escritório (nunca levanta erro)
+        await webhooks.do_turno(self.repo, escritorio.id, agente, lead, id_turno, saida, gatilhos, modo)
         entrada_do_importado = modo == "producao" and await self._entrada_do_importado(lead, id_turno, saida)
         if not gatilhos and not entrada_do_importado:
             return

@@ -21,8 +21,8 @@ LIGADO = True
 _TODOS: list["CacheCurto"] = []
 _METODOS_QUE_ESCREVEM = {"POST", "PUT", "PATCH", "DELETE"}
 # POSTs que não mudam dado do painel (só geram o link de entrada na LawChat; a camada de telas da LawChat chama vários
-# ao abrir o painel). Mesma lista em painel/src/api.ts.
-_NAO_ALTERAM = {"/api/atendimento/entrar"}
+# ao abrir o painel; a prévia dos webhooks só monta um exemplo). Mesma lista em painel/src/api.ts.
+_NAO_ALTERAM = {"/api/atendimento/entrar", "/api/integracoes/webhooks/previa"}
 
 
 class CacheCurto:

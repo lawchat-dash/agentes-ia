@@ -1253,6 +1253,9 @@ class Disparador:
                    values ($1, $2, $3, $4, $5::jsonb) on conflict (chave_unica) do nothing""",
                 f["id_escritorio"], f["id_lead"], a["tipo"], a["chave_unica"], json.dumps(a["dados"], ensure_ascii=False))
         await self._fechar(f, "enviado", "desistencia")
+        from app.webhooks import registro as webhooks
+        await webhooks.dos_gatilhos(self._pool, f["id_escritorio"], {"id": f["id_lead"], "etapa": lead.get("etapa")},
+                                    ["followup_desistiu"], f"followup-{f['id']}")
 
     # ---------------------------------------------------------------- apoio
     async def _helena(self, lead: dict[str, Any]) -> HelenaConta | None:

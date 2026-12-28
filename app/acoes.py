@@ -432,6 +432,8 @@ class Executor:
                 continue
             extra = (no_aviso or {}) if a["tipo"] == "preparar_aviso" else {}     # ex.: por que o contrato não saiu
             await self._enfileirar(contexto, a["tipo"], a["chave_unica"], {**a["dados"], **extra})
+        from app.webhooks import registro as webhooks
+        await webhooks.dos_gatilhos(self._pool, contexto["id_escritorio"], lead, gatilhos, origem, motivo=(no_aviso or {}).get("motivo"))
 
     async def _midias_do_link(self, lead: dict[str, Any]) -> list[str]:
         """Áudio e vídeo de como assinar: os links da seção de mídias de assinatura do roteiro da etapa Assinatura do

@@ -176,7 +176,7 @@ export function assinarEsperas(f: () => void): () => void {
 // POSTs que não mudam dado nenhum das telas: não apagam o que está guardado. /atendimento/entrar só gera o link de
 // entrada na LawChat e a camada de telas da LawChat chama vários ao abrir o painel (mesma lista em
 // app/gestao/cache_curto.py).
-const NAO_ALTERAM = ["/atendimento/entrar", "/admin/logs/acesso-cliente"];
+const NAO_ALTERAM = ["/atendimento/entrar", "/admin/logs/acesso-cliente", "/integracoes/webhooks/previa"];
 
 // Um GET nunca fica pendurado: sem resposta em PRAZO_GET_MS ele é cortado (a tela mostra o erro em vez de ficar no
 // esqueleto para sempre). Queda de rede, prazo estourado ou servidor reiniciando (502/503/504, ex.: durante um deploy)

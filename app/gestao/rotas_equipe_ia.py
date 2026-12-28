@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import json
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -449,6 +450,9 @@ async def _desqualificar(pool: Any, lead: dict[str, Any]) -> bool:
                    values ($1, $2, 'etapa_trocada', 'info', 'cliente', $3, $4::jsonb)""",
                 lead["id_escritorio"], lead["id"], f"Etapa do lead: {de or '-'} → desqualificado (não tem direito, Placar).",
                 json.dumps({"de": de, "para": "desqualificado", "origem": "equipe_conferencia"}))
+            from app.webhooks import registro as webhooks
+            await webhooks.dos_gatilhos(pool, lead["id_escritorio"], {"id": lead["id"], "etapa": de}, ["etapa:desqualificado"],
+                                        f"equipe_conferencia-{uuid.uuid4().hex[:8]}", por="equipe")
         await _mover_card(pool, lead, "etapa:desqualificado", "conferido_sem_direito")
         return mudou
     except Exception:
