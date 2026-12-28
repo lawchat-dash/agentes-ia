@@ -104,8 +104,10 @@ def conversa(mensagens: list[dict[str, Any]]) -> str:
     return sem_numeros_pessoais("\n".join(linhas))[-40000:]
 
 
-def conteudo(caso: str, mensagens: list[dict[str, Any]]) -> str:
-    return f"BENEFÍCIO DO AGENTE: {caso or 'não informado'}\n\nCONVERSA (mais antiga primeiro):\n{conversa(mensagens)}"
+def conteudo(caso: str, mensagens: list[dict[str, Any]], regra: str = "") -> str:
+    """`regra`: a do escritório para este benefício, quando ele tem uma própria (app/cerebro/triagem_bpc.py)."""
+    return (f"BENEFÍCIO DO AGENTE: {caso or 'não informado'}\n\n" + (f"{regra}\n\n" if regra else "")
+            + f"CONVERSA (mais antiga primeiro):\n{conversa(mensagens)}")
 
 
 def aviso(*, escritorio: str, nome: str, telefone: str, veredito: dict[str, Any]) -> str:

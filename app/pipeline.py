@@ -32,7 +32,7 @@ from app import consumo
 from app import memoria
 from app import midia as midias
 from app import responder_de_novo
-from app.cerebro import formatador
+from app.cerebro import formatador, triagem_bpc
 from app.cerebro import turno as cerebro
 from app.cerebro import produto as produtos
 from app.config import Configuracao
@@ -496,7 +496,8 @@ class Atendimento:
                 await self._nota_de_problema(escritorio, lead, decisao.motivo, decisao.detalhe, inteiro=True)
             return {"feito": "gravado", "motivo": decisao.motivo, "id_lead": lead.id}
         sem_ia = self._ia_nao_atende(escritorio, agente, lead)
-        if sem_ia == "lead_encerrado" and lead.motivo_estado == "engano" and evento.tipo == "audio":
+        if sem_ia == "lead_encerrado" and ((lead.motivo_estado == "engano" and evento.tipo == "audio")
+                                           or self._dispensa_com_volta(agente, lead)):
             sem_ia = None                            # pode estar voltando com um assunto (_voltou_do_engano): precisa ser lido
         if self._precisa_ler_midia(evento) and not sem_ia:
             await self._marcar_midia_pendente(id_mensagem)
@@ -2733,12 +2734,21 @@ class Atendimento:
         ultima = max((m.enviada_em for m in pendentes if m.enviada_em), default=None)
         return ultima is not None and quando - ultima >= self.JANELA_OFICIAL
 
+    @staticmethod
+    def _dispensa_com_volta(agente: Agente | None, lead: Lead) -> bool:
+        """Dispensado num escritório com regra própria de BPC, que disse "quando tiver o laudo (ou 64 anos), me chama"."""
+        from app.cerebro import catalogo
+
+        return bool(agente and lead.motivo_estado == "desqualificado:fim" and catalogo.triagem_bpc(agente.config))
+
     async def _voltou_do_engano(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, pendentes: list[Any],
                                 historico: list[Any] | None) -> Lead:
         """20/12 (Paloma 1dd4dcea): "foi um engano", a IA disse "se precisar, é só chamar" e a dúvida que veio logo depois
         ficou em silêncio. O encerrado por engano que traz um assunto volta para a IA, uma vez."""
-        if lead.motivo_estado != "engano" or self._ia_nao_atende(escritorio, agente, lead) != "lead_encerrado" \
-                or not cerebro.reabre_depois_do_engano([(m.autor, m.para_a_ia() or "") for m in historico or []],
+        voltou = self._dispensa_com_volta(agente, lead) and triagem_bpc.voltou_com_novidade([m.para_a_ia() or "" for m in pendentes])
+        if self._ia_nao_atende(escritorio, agente, lead) != "lead_encerrado" or (not voltou and lead.motivo_estado != "engano"):
+            return lead
+        if not voltou and not cerebro.reabre_depois_do_engano([(m.autor, m.para_a_ia() or "") for m in historico or []],
                                                        [m.para_a_ia() or "" for m in pendentes]):
             return lead
         await self.repo.atualizar_lead(lead.id, estado="ativo", motivo_estado=None, pausado_ate=None)

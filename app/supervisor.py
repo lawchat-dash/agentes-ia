@@ -146,6 +146,14 @@ def conta_do_sistema(fatos: dict[str, Any] | None, regras: Any = None) -> str:
     return "CONTA DO SISTEMA (ficha do lead):\n" + "\n".join(linhas) if linhas else ""
 
 
+def regras_da_troca(config: Any, fatos: dict[str, Any] | None, regras_do_periodo: Any = None) -> str:
+    """O que vai antes do roteiro: a regra própria do escritório no BPC, se houver, e a conta do sistema."""
+    from app.cerebro import catalogo
+
+    regra = catalogo.triagem_bpc(config if isinstance(config, dict) else None)
+    return "\n\n".join(t for t in (regra.para_quem_confere(fatos) if regra else "", conta_do_sistema(fatos, regras_do_periodo)) if t)
+
+
 def conteudo(*, caso: str, de: str, para: str, roteiro: str | None, mensagens: list[dict[str, Any]], regras: str = "") -> str:
     """mensagens: [{autor: lead|ia|humano|você|atendente, texto}], mais antiga primeiro, até a resposta da troca."""
     normal = [{**m, "autor": {"você": "ia", "atendente": "humano"}.get(str(m.get("autor")), m.get("autor"))} for m in mensagens]

@@ -348,8 +348,9 @@ _DUVIDAS: tuple[tuple[str, str, str], ...] = (
 )
 
 
-def resposta_da_duvida(falas: str, etapa: str | None, familia: str) -> str:
-    """A resposta curta da dúvida que o lead deixou nas últimas falas (texto já sem acento); "" se não há uma conhecida."""
+def resposta_da_duvida(falas: str, etapa: str | None, familia: str, laudo_decide: bool = False) -> str:
+    """A resposta curta da dúvida que o lead deixou nas últimas falas (texto já sem acento); "" se não há uma conhecida.
+    `laudo_decide`: escritório que exige o laudo com CID de quem ainda não tem a idade (triagem_bpc)."""
     inicio = (etapa or "sdr") in ("sdr", "periododegraca")
     for padrao, tipo, resposta in _DUVIDAS:
         if not re.search(padrao, falas) or (tipo == "emprego" and familia != "auxilio_acidente"):
@@ -357,6 +358,9 @@ def resposta_da_duvida(falas: str, etapa: str | None, familia: str) -> str:
         if tipo == "preco":
             return ("o preço ela vê certinho logo depois de você entender o caso, antes de decidir qualquer coisa; sem número nem "
                     "condição" if inicio else "ela não tira nada do bolso para começar: os honorários só são pagos se o benefício for aprovado")
+        if tipo == "documento" and laudo_decide:
+            return ("o que conta agora é o laudo médico com o CID (se já tem ou não); não precisa mandar nada por aqui, e os "
+                    "outros documentos ficam para depois")
         return resposta
     return ""
 

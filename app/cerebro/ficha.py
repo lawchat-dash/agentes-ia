@@ -49,7 +49,7 @@ ROTULOS_FATO = {
     "beneficiario_idade": "Idade de quem vai receber", "crianca_mora_com": "Com quem a criança mora",
     "pessoas_na_casa": "Pessoas na casa", "renda_casa": "Renda da casa (por mês)",
     "renda_total_reais": "Renda total da casa (por mês)", "recebe_beneficio": "Já recebe algum benefício",
-    "cadunico": "CadÚnico",
+    "cadunico": "CadÚnico", "laudo_com_cid": "Laudo com CID",
     "guarda_com_quem_fala": "Quem fala tem a guarda da criança",
 }
 # Valor de cada fato do BPC em português, não o código interno.

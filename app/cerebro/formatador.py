@@ -87,7 +87,8 @@ def link_sem_espacos(texto: str) -> str:
     return texto
 
 
-def limpar(texto: str) -> str:
+def limpar(texto: str, idade_idoso: int = 65) -> str:
+    """`idade_idoso`: a do BPC neste escritório (triagem_bpc); só com os 65 da lei o "64 anos ou mais" é erro da IA."""
     # Quebra de linha escrita como texto ("\n", "\\n") que veio copiada do prompt (Desqualificado do Salário-Maternidade
     # v2, 28/11) vira quebra de verdade; barra solta no fim da linha some. O lead nunca recebe "\n".
     # Unicode conferido em todo texto que sai (pedido do dono, 30/11): caractere de controle e surrogate solto saem e o
@@ -114,13 +115,14 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"[ \t]*\[(?:enviando|envio|mandando|anexo|inserir|insira)\b[^\]\n]*\][ \t]*", " ", texto, flags=re.I)
     texto = re.sub(r"\[nome d[oa] (?:benefici[aá]ri[oa]|crian[cç]a|filh[oa]|idos[oa]|pessoa)\]", "quem vai receber", texto,
                    flags=re.I)
-    texto = re.sub(r"\b64 anos ou mais\b", "65 anos ou mais", texto)
-    # Auditoria 12/12 (Fernando): "Para pessoas com menos de 64 anos, é preciso ter uma condição de saúde".
-    texto = re.sub(r"\b((?:menos|abaixo) d[eo]s?\s+)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
-    # Varredura 12/12 (Fernando, 1ea79564): "a idade ainda não alcançou os 64 anos, e o BPC para idoso é a partir de 65".
-    texto = re.sub(r"\b((?:alcan[çc]\w*|complet\w*|atingi\w*|cheg\w* a(?:os)?)\s+(?:os\s+)?)64 anos\b", r"\g<1>65 anos",
-                   texto, flags=re.I)
-    texto = re.sub(r"\b(a partir d[eo]s? |idade m[ií]nima (?:é |de |e )?(?:de )?)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
+    if idade_idoso == 65:
+        texto = re.sub(r"\b64 anos ou mais\b", "65 anos ou mais", texto)
+        # Auditoria 12/12 (Fernando): "Para pessoas com menos de 64 anos, é preciso ter uma condição de saúde".
+        texto = re.sub(r"\b((?:menos|abaixo) d[eo]s?\s+)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
+        # Varredura 12/12 (Fernando, 1ea79564): "a idade ainda não alcançou os 64 anos, e o BPC para idoso é a partir de 65".
+        texto = re.sub(r"\b((?:alcan[çc]\w*|complet\w*|atingi\w*|cheg\w* a(?:os)?)\s+(?:os\s+)?)64 anos\b", r"\g<1>65 anos",
+                       texto, flags=re.I)
+        texto = re.sub(r"\b(a partir d[eo]s? |idade m[ií]nima (?:é |de |e )?(?:de )?)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
     texto = link_sem_espacos(texto)
     # 20/12 (Fernando 194ba0f9): "CNPJ:" vazio para quem temia golpe. Linha de cadastro sem valor sai (valor na linha de
     # baixo fica). Só CNPJ e OAB: "E-mail:" e "Telefone:" vazios são a lista do que o lead tem de mandar.
@@ -329,14 +331,14 @@ def isolar_frases(partes: list[dict[str, object]], frases: list[str]) -> list[di
     return saida
 
 
-def formatar(mensagens: list[dict[str, str]]) -> list[dict[str, object]]:
+def formatar(mensagens: list[dict[str, str]], idade_idoso: int = 65) -> list[dict[str, object]]:
     saida: list[dict[str, object]] = []
     for mensagem in mensagens:
         if mensagem["tipo"] == "midia":
             saida.append({"tipo": "midia", "chave": mensagem.get("chave", ""), "espera_s": 2.0,
                           **({"url": mensagem["url"]} if mensagem.get("url") else {})})
             continue
-        for parte in dividir(limpar(mensagem["texto"])):
+        for parte in dividir(limpar(mensagem["texto"], idade_idoso)):
             if not tem_conteudo(parte):
                 continue                                  # sobra sem nenhuma letra (só aspas, chaves): não vai
             saida.append({"tipo": "texto", "texto": parte, "espera_s": tempo_de_digitacao(parte)})

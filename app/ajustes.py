@@ -7,6 +7,9 @@ do produto não mudam: republicar o produto não apaga o ajuste, e tirar o ajust
     {"midias": {"<marcador normalizado>": {"id_midia", "url", "tipo", "nome", "frase_depois"}},
      "falas":  [{"etapa": "closer", "de": "<fala do roteiro>", "para": "<fala do escritório>"}]}
 
+`triagem_bpc` (27/12): a regra de qualificação do BPC do escritório (idade do idoso, renda por pessoa e laudo com CID); quem lê e
+explica é app/cerebro/triagem_bpc.py. Ela muda as contas do motor; o roteiro do agente tem de dizer a mesma coisa.
+
 O setor depois da assinatura já existia: config.contrato.id_equipe_assinado (app/acoes.py).
 Fala cujo texto original não está mais no roteiro não faz nada (conferir depois de republicar o produto).
 """
