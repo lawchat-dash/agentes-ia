@@ -1,0 +1,218 @@
+{
+ "slug": "auxilio-acidente-v2",
+ "agente": "Júlia",
+ "whatsapp": "5521988776655",
+ "contrato": {
+  "nome": "Wesley da Silva Moura",
+  "cpf": "16899535009",
+  "rg": "",
+  "estado_civil": "Casado",
+  "profissao": "Entregador",
+  "telefone": "21988776655",
+  "email": "wesley.moura@exemplo.com",
+  "endereco": "Rua Projetada B",
+  "numero": "12",
+  "complemento": "casa 3",
+  "bairro": "Campo Grande",
+  "cidade": "Rio de Janeiro",
+  "estado": "RJ",
+  "cep": "23000012"
+ },
+ "conversa": [
+  "C: boa tarde",
+  "C: sofri um acidente de moto e fiquei com sequela no joelho queria saber se tenho direito",
+  "A: Oi! Aqui é a Júlia. Em que mês e ano aconteceu o acidente? Se não lembrar certinho, pode ser aproximado.",
+  "C: maio de 2023",
+  "A: Antes de continuar, me diz seu nome?",
+  "C: Wesley",
+  "A: E qual era a sua profissão na época do acidente?",
+  "C: tava parado, tinha saido da transportadora fazia uns 4 meses. la eu era conferente",
+  "A: Como aconteceu o acidente?",
+  "C: tava indo buscar minha filha na escola de moto, um onibus me fechou e eu cai. rompi o ligamento do joelho e quebrei a tibia",
+  "A: Você recebeu auxílio-doença na época do acidente?",
+  "C: sim 6 meses, NB 6412345678",
+  "A: O acidente gerou alguma sequela ou limitação, mesmo que leve?",
+  "C(áudio): olha o joelho direito ficou frouxo né o médico falou que é instabilidade, eu não consigo ficar muito tempo em pé nem agachar, e subir escada dói, eu fazia conferência de carga subia e descia de caminhão o dia inteiro hoje não dá mais, operei duas vezes, na primeira colocaram pino e na segunda reconstruíram o ligamento",
+  "A: Você possui algum documento médico da época do acidente?",
+  "C: tenho tudo, laudo, ressonancia, e o boletim de ocorrencia",
+  "A: Você estava registrado com carteira assinada quando o acidente aconteceu?",
+  "C: nao, tinha sido mandado embora em janeiro de 2023. trabalhei la de 2017 ate 2023",
+  "A: Na época do acidente, você pagava o INSS por conta própria (MEI, autônomo ou carnê)?",
+  "C: nao. abri mei so depois, ano passado, pra fazer entrega",
+  "A: Depois dessa saída, você recebeu seguro-desemprego?",
+  "C: recebi 5 parcela",
+  "A: Você já possui advogado atuando no Auxílio Acidente?",
+  "C: ja tive, entrei com um adv em 2024 mas ele sumiu e o processo foi arquivado sem julgar",
+  "A: Você lembra o número desse processo?",
+  "C: nao lembro, sei q era na justiça federal de campo grande",
+  "A: Entendi. Um exemplo: quem ganhava R$ 2.800 de salário recebe cerca de R$ 1.400 por mês. Posso seguir com o contrato?",
+  "C: pode. mas me fala uma coisa eu consigo me aposentar mais cedo por causa disso?",
+  "A: Essa parte a equipe te explica depois, combinado? Qual seu CPF?",
+  "C: 16899535009",
+  "A: Contrato enviado!",
+  "C: assinado"
+ ],
+ "itens": [
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Nome completo: Wesley da Silva Moura",
+   "valor": "Wesley da Silva Moura"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "CPF: 168.995.350-09",
+   "valor": "168.995.350-09"
+  },
+  {
+   "campo": "Endereço completo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Endereço completo: Rua Projetada B, 12, casa 3, Campo Grande, Rio de Janeiro/RJ, CEP 23000-012",
+   "valor": "Rua Projetada B, 12, casa 3, Campo Grande, Rio de Janeiro/RJ, CEP 23000-012"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Telefone: (21) 98877-6655",
+   "valor": "(21) 98877-6655"
+  },
+  {
+   "campo": "E-mail",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "E-mail: wesley.moura@exemplo.com",
+   "valor": "wesley.moura@exemplo.com"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Estado civil: Casado",
+   "valor": "Casado"
+  },
+  {
+   "campo": "Profissão",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Profissão: Entregador",
+   "valor": "Entregador"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Estado civil: Casado",
+   "valor": "MASCULINO"
+  },
+  {
+   "campo": "Categoria",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente)",
+   "trecho": "tava parado, tinha saido da transportadora fazia uns 4 meses",
+   "valor": "PERÍODO DE GRAÇA"
+  },
+  {
+   "campo": "Empregador / função",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente)",
+   "trecho": "tinha saido da transportadora fazia uns 4 meses. la eu era conferente",
+   "valor": "Transportadora; conferente"
+  },
+  {
+   "campo": "Período do vínculo (admissão a saída)",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente)",
+   "trecho": "nao, tinha sido mandado embora em janeiro de 2023. trabalhei la de 2017 ate 2023",
+   "valor": "2017 a 01/2023"
+  },
+  {
+   "campo": "Natureza do fato gerador",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "tava indo buscar minha filha na escola de moto, um onibus me fechou e eu cai",
+   "valor": "ACIDENTE DE QUALQUER NATUREZA - NÃO OCUPACIONAL (B36)"
+  },
+  {
+   "campo": "Data do acidente / início da doença",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "maio de 2023",
+   "valor": "05/2023"
+  },
+  {
+   "campo": "Descrição do acidente",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "tava indo buscar minha filha na escola de moto, um onibus me fechou e eu cai",
+   "valor": "Estava indo de moto buscar a filha na escola, um ônibus o fechou e ele caiu"
+  },
+  {
+   "campo": "Profissão habitual à época do acidente",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "tava parado, tinha saido da transportadora fazia uns 4 meses. la eu era conferente",
+   "valor": "Conferente (estava desempregado na data do acidente)"
+  },
+  {
+   "campo": "Lesão / parte do corpo",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "rompi o ligamento do joelho e quebrei a tibia ... o joelho direito ficou frouxo",
+   "valor": "Ruptura do ligamento do joelho direito e fratura da tíbia"
+  },
+  {
+   "campo": "Houve cirurgia / material de osteossíntese",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "operei duas vezes, na primeira colocaram pino e na segunda reconstruíram o ligamento",
+   "valor": "SIM, duas cirurgias: pino na primeira e reconstrução do ligamento na segunda"
+  },
+  {
+   "campo": "Limitações na atividade habitual",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "eu não consigo ficar muito tempo em pé nem agachar, e subir escada dói, eu fazia conferência de carga subia e descia de caminhão o dia inteiro hoje não dá mais",
+   "valor": "Instabilidade no joelho; não consegue ficar muito tempo em pé nem agachar; dor ao subir escada; não consegue mais subir e descer de caminhão"
+  },
+  {
+   "campo": "Recebeu auxílio-doença devido ao acidente sofrido",
+   "secao": "AUXÍLIO DOENÇA",
+   "trecho": "Você recebeu auxílio-doença na época do acidente? ... sim 6 meses, NB 6412345678",
+   "valor": "SIM"
+  },
+  {
+   "campo": "NB",
+   "secao": "AUXÍLIO DOENÇA",
+   "trecho": "sim 6 meses, NB 6412345678",
+   "valor": "641.234.567-8"
+  },
+  {
+   "campo": "Já teve processo com o mesmo objeto",
+   "secao": "AÇÃO JUDICIAL ANTERIOR REFERENTE AO ACIDENTE SOFRIDO",
+   "trecho": "ja tive, entrei com um adv em 2024 mas ele sumiu e o processo foi arquivado sem julgar",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Número do processo",
+   "secao": "AÇÃO JUDICIAL ANTERIOR REFERENTE AO ACIDENTE SOFRIDO",
+   "trecho": "nao lembro, sei q era na justiça federal de campo grande",
+   "valor": "Não lembra o número; Justiça Federal de Campo Grande; arquivado sem julgamento"
+  },
+  {
+   "campo": "Relatório médico atualizado e exames",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "tenho tudo, laudo, ressonancia, e o boletim de ocorrencia",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "recebi 5 parcela",
+   "texto": "Recebeu 5 parcelas de seguro-desemprego depois da saída em 01/2023 (prorroga o período de graça)."
+  },
+  {
+   "trecho": "nao. abri mei so depois, ano passado, pra fazer entrega",
+   "texto": "Abriu MEI só depois do acidente, ano passado."
+  },
+  {
+   "trecho": "ja tive, entrei com um adv em 2024 mas ele sumiu e o processo foi arquivado sem julgar",
+   "texto": "Processo anterior de 2024, com outro advogado, foi arquivado sem julgamento: conferir."
+  },
+  {
+   "trecho": "eu consigo me aposentar mais cedo por causa disso?",
+   "texto": "Cliente perguntou se consegue se aposentar mais cedo (fora do escopo)."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta carta de concessão/cessação do auxílio-doença."
+  }
+ ]
+}

@@ -1,0 +1,69 @@
+📋 Ficha Cadastral (Salário-Maternidade)
+
+DADOS DA CLIENTE (quem vai receber o benefício)
+Nome completo: Thaís Cristina Rocha
+CPF: 123.456.789-09
+RG: NÃO INFORMADO
+Data de nascimento / Idade: 26 anos
+Endereço completo: Rua Aurora, 512, casa B, Jardim Ângela, São Paulo/SP, CEP 04900-512
+Telefone / WhatsApp: (11) 97654-3210
+E-mail: NÃO INFORMADO
+Estado civil: Solteira
+Profissão: Manicure
+Sexo: FEMININO
+Nacionalidade: NÃO INFORMADO
+Possui acesso ao aplicativo Meu INSS: NÃO INFORMADO
+
+GESTAÇÃO, PARTO OU ADOÇÃO
+Situação: GESTANTE
+Nome da criança: Maria Alice
+Data do parto, da adoção ou da perda: NÃO INFORMADO
+Data prevista do parto: 20/02/2027
+Tempo de gestação: 7 meses
+Tinha 16 anos ou mais na data do parto: SIM
+
+QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)
+Categoria: MEI
+Empregador / função: MEI (trabalha por conta); manicure, atende em casa
+Período do vínculo (admissão a saída): MEI desde 2022; antes, loja de roupa Bella Moda de 2019 até o começo de 2021
+Última contribuição ou saída do emprego (mês e ano): 04/2026
+Guia do INSS ou boleto do MEI em dia: NÃO
+Recebeu o salário da empresa na licença deste filho: NÃO SE APLICA
+Outra atividade com contribuição ao INSS: NÃO INFORMADO
+Seguro-desemprego ou cadastro no SINE depois da saída: NÃO INFORMADO
+Contribuiu por 10 anos ou mais: NÃO INFORMADO
+
+TRABALHO RURAL OU PESCA (se segurada especial)
+Atividade, local e com quem trabalha: NÃO SE APLICA
+Período trabalhado: NÃO SE APLICA
+Documentos rurais citados: NÃO SE APLICA
+
+REQUERIMENTO NO INSS
+Já pediu o salário-maternidade por este filho: NÃO INFORMADO
+Já recebeu o salário-maternidade por este filho: NÃO INFORMADO
+Requerimento administrativo: NÃO INFORMADO
+NB / protocolo: NÃO INFORMADO
+Data do pedido / da negativa: NÃO INFORMADO
+Motivo da negativa: NÃO INFORMADO
+Outro benefício do INSS que recebe hoje: NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO SALÁRIO-MATERNIDADE
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG, CPF e comprovante de endereço: NÃO INFORMADO
+Certidão de nascimento ou de natimorto: NÃO INFORMADO
+Cartão de pré-natal / atestado médico: DISPONÍVEL/MENCIONADO
+Termo de guarda ou sentença de adoção: NÃO INFORMADO
+CTPS Digital / CNIS: NÃO INFORMADO
+Guias pagas (GPS / DAS-MEI): NÃO INFORMADO
+Documentos de trabalho rural ou pesca: NÃO INFORMADO
+Carta de indeferimento do INSS: NÃO INFORMADO
+Atendido por / Data: Camila / 26/12/2026
+
+OBSERVAÇÕES
+- MEI com boletos em atraso; a última guia paga foi a de abril deste ano: conferir a regularização antes do parto.
+- Já recebeu o salário-maternidade do primeiro filho pela empresa.
+- Cliente espera que o escritório emita o boleto atrasado do MEI.
+- Falta comprovante de endereço e as guias pagas do MEI.

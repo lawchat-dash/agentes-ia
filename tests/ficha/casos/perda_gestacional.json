@@ -1,0 +1,195 @@
+{
+ "slug": "salario-maternidade-v2",
+ "agente": "Camila",
+ "whatsapp": "5531987001122",
+ "contrato": {
+  "nome": "Jéssica Fernanda Alves",
+  "cpf": "16899535009",
+  "rg": "MG-15.222.333",
+  "estado_civil": "União estável",
+  "profissao": "Babá",
+  "telefone": "31987001122",
+  "email": "",
+  "endereco": "Rua Conceição do Pará",
+  "numero": "64",
+  "complemento": "",
+  "bairro": "Palmeiras",
+  "cidade": "Belo Horizonte",
+  "estado": "MG",
+  "cep": "30575000"
+ },
+ "conversa": [
+  "C: oi",
+  "C: eu perdi meu bebe com 7 meses de gestação, tenho direito a alguma coisa?",
+  "A: Sinto muito pela sua perda. Se você quiser, posso te ajudar com esse direito, que também existe nesse caso. Quando você se sentir à vontade, pode me dizer o mês e o ano em que aconteceu?",
+  "C: foi agora em setembro",
+  "C: dia 9",
+  "A: Antes de continuar, qual é o seu nome?",
+  "C: jessica",
+  "A: Me diga, Jéssica, o que você fazia na época?",
+  "C: eu sou baba, trabalho pra uma familia no Buritis",
+  "A: Na data você estava trabalhando de carteira assinada?",
+  "C: tava sim, registrada desde fevereiro de 2024",
+  "A: Você ainda trabalhava nessa casa ou já tinha saído?",
+  "C: trabalhava. ainda trabalho, voltei mes passado",
+  "A: Durante o tempo que ficou afastada, você continuou recebendo seu salário normalmente?",
+  "C: nao, a patroa pagou so 15 dias e falou q o resto era com o inss, mas eu nao recebi nada",
+  "A: Você já chegou a pedir esse benefício no INSS?",
+  "C: tentei pelo 135 mas a moça falou q como o bebe nao nasceu vivo eu nao tinha direito",
+  "A: Você já possui advogado atuando no Salário-Maternidade?",
+  "C: nao",
+  "A: Você tem algum documento do hospital?",
+  "C(áudio): tenho a certidão de natimorto que o cartório deu e o relatório da maternidade, ele nasceu com 30 semanas, a gente ia chamar de Miguel, foi descolamento de placenta, fiquei internada 4 dias",
+  "A: Obrigada por me contar, Jéssica. Me passa seu CPF?",
+  "C: 16899535009",
+  "A: Contrato enviado.",
+  "C: assinei"
+ ],
+ "itens": [
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Nome completo: Jéssica Fernanda Alves",
+   "valor": "Jéssica Fernanda Alves"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "CPF: 168.995.350-09",
+   "valor": "168.995.350-09"
+  },
+  {
+   "campo": "RG",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "RG: MG-15.222.333",
+   "valor": "MG-15.222.333"
+  },
+  {
+   "campo": "Endereço completo",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Endereço completo: Rua Conceição do Pará, 64, Palmeiras, Belo Horizonte/MG, CEP 30575-000",
+   "valor": "Rua Conceição do Pará, 64, Palmeiras, Belo Horizonte/MG, CEP 30575-000"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Telefone: (31) 98700-1122",
+   "valor": "(31) 98700-1122"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Estado civil: União estável",
+   "valor": "União estável"
+  },
+  {
+   "campo": "Profissão",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Profissão: Babá",
+   "valor": "Babá"
+  },
+  {
+   "campo": "Situação",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "tenho a certidão de natimorto que o cartório deu e o relatório da maternidade, ele nasceu com 30 semanas",
+   "valor": "NATIMORTO"
+  },
+  {
+   "campo": "Nome da criança",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "a gente ia chamar de Miguel",
+   "valor": "Miguel (nome que seria dado)"
+  },
+  {
+   "campo": "Data do parto, da adoção ou da perda",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "foi agora em setembro ... dia 9",
+   "valor": "09/09/2026"
+  },
+  {
+   "campo": "Tempo de gestação",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "eu perdi meu bebe com 7 meses de gestação ... ele nasceu com 30 semanas",
+   "valor": "30 semanas (7 meses)"
+  },
+  {
+   "campo": "Categoria",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "eu sou baba, trabalho pra uma familia no Buritis ... tava sim, registrada desde fevereiro de 2024",
+   "valor": "EMPREGADA DOMÉSTICA"
+  },
+  {
+   "campo": "Empregador / função",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "eu sou baba, trabalho pra uma familia no Buritis",
+   "valor": "Família no Buritis; babá"
+  },
+  {
+   "campo": "Período do vínculo (admissão a saída)",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "tava sim, registrada desde fevereiro de 2024 ... trabalhava. ainda trabalho, voltei mes passado",
+   "valor": "Desde 02/2024; ainda trabalha, voltou mês passado"
+  },
+  {
+   "campo": "Guia do INSS ou boleto do MEI em dia",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Recebeu o salário da empresa na licença deste filho",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "nao, a patroa pagou so 15 dias e falou q o resto era com o inss, mas eu nao recebi nada",
+   "valor": "NÃO"
+  },
+  {
+   "campo": "Já pediu o salário-maternidade por este filho",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "Você já chegou a pedir esse benefício no INSS? ... tentei pelo 135 mas a moça falou q como o bebe nao nasceu vivo eu nao tinha direito",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Já recebeu o salário-maternidade por este filho",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "mas eu nao recebi nada",
+   "valor": "NÃO"
+  },
+  {
+   "campo": "Motivo da negativa",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "tentei pelo 135 mas a moça falou q como o bebe nao nasceu vivo eu nao tinha direito",
+   "valor": "Atendente do 135 disse que ela não tinha direito porque o bebê não nasceu vivo"
+  },
+  {
+   "campo": "Certidão de nascimento ou de natimorto",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "tenho a certidão de natimorto que o cartório deu e o relatório da maternidade",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Cartão de pré-natal / atestado médico",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "tenho a certidão de natimorto que o cartório deu e o relatório da maternidade",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "nao, a patroa pagou so 15 dias e falou q o resto era com o inss, mas eu nao recebi nada",
+   "texto": "A patroa pagou só 15 dias; a cliente não recebeu mais nada."
+  },
+  {
+   "trecho": "tentei pelo 135 mas a moça falou q como o bebe nao nasceu vivo eu nao tinha direito",
+   "texto": "Recebeu orientação incorreta no 135; não há pedido formal no INSS."
+  },
+  {
+   "trecho": "foi descolamento de placenta, fiquei internada 4 dias",
+   "texto": "Descolamento de placenta; ficou internada 4 dias."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta comprovante de endereço e CTPS."
+  }
+ ]
+}

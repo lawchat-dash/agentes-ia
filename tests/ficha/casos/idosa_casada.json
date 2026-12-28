@@ -1,0 +1,195 @@
+{
+ "slug": "bpc-loas-idoso-v2",
+ "agente": "Dr. Fernando",
+ "whatsapp": "5573988112233",
+ "contrato": {
+  "nome": "Benedita Maria da Conceição",
+  "cpf": "39053344705",
+  "rg": "0987654 SSP/BA",
+  "estado_civil": "Casada",
+  "profissao": "Do lar",
+  "telefone": "73988112233",
+  "email": "",
+  "endereco": "Rua do Rosário",
+  "numero": "18",
+  "complemento": "",
+  "bairro": "Centro",
+  "cidade": "Itabuna",
+  "estado": "BA",
+  "cep": "45600018"
+ },
+ "conversa": [
+  "C: bom dia queria saber do beneficio do idoso",
+  "A: Bom dia! O pedido seria para a senhora mesma?",
+  "C: é pra mim",
+  "A: Como posso te chamar?",
+  "C: Benedita",
+  "A: Quantos anos a senhora tem?",
+  "C: 67 sou de 59",
+  "A: Hoje cai algum dinheiro do INSS todo mês para a senhora?",
+  "C: pra mim nao. so pro meu marido, ele é aposentado",
+  "A: Quem mora com a senhora?",
+  "C(áudio): moro eu meu marido Antônio que tem 72 anos e meu filho Reginaldo de 35 que tá desempregado faz tempo, ele faz uns bico de servente quando aparece mas não é sempre, tira uns 400 por mês quando muito",
+  "A: E a aposentadoria do seu marido é de quanto?",
+  "C: um salario minimo. mas vem descontado emprestimo, cai 1.100 e pouco",
+  "A: Tem CadÚnico?",
+  "C: tenho mas faz uns 3 anos q nao mexo",
+  "A: Já pediu o BPC antes?",
+  "C: pedi ano passado e negaram por causa da renda",
+  "A: Só pra senhora entender como funciona: o BPC é de um salário mínimo, R$ 1.621 por mês. Uma cliente nossa de 66 anos começou a receber em 4 meses. Faz sentido pra senhora?",
+  "C: faz sim",
+  "C: eu paguei carne uns ano como costureira mas parei em 2010, isso atrapalha?",
+  "A: Não atrapalha. A senhora já tem advogado cuidando disso?",
+  "C: nao",
+  "A: Me passa seu CPF e endereço?",
+  "C: 390.533.447-05 rua do rosario 18 centro Itabuna",
+  "C: esse emprestimo do meu marido da pra tirar? ele nem sabe quem fez",
+  "A: Vou anotar pra equipe ver. Contrato enviado!",
+  "C: minha neta assinou pra mim aqui no celular"
+ ],
+ "itens": [
+  {
+   "campo": "Tipo de BPC",
+   "secao": "MODALIDADE DO BENEFÍCIO",
+   "trecho": "bom dia queria saber do beneficio do idoso",
+   "valor": "IDOSO 65+"
+  },
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Nome completo: Benedita Maria da Conceição",
+   "valor": "Benedita Maria da Conceição"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "CPF: 390.533.447-05",
+   "valor": "390.533.447-05"
+  },
+  {
+   "campo": "RG / Certidão de nascimento",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "RG: 0987654 SSP/BA",
+   "valor": "0987654 SSP/BA"
+  },
+  {
+   "campo": "Data de nascimento / Idade",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Quantos anos a senhora tem? ... 67 sou de 59",
+   "valor": "67 anos (nascida em 1959)"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Estado civil: Casada",
+   "valor": "FEMININO"
+  },
+  {
+   "campo": "estado civil",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Estado civil: Casada",
+   "valor": "Casada"
+  },
+  {
+   "campo": "profissão",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Profissão: Do lar",
+   "valor": "Do lar"
+  },
+  {
+   "campo": "telefone",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Telefone: (73) 98811-2233",
+   "valor": "(73) 98811-2233"
+  },
+  {
+   "campo": "Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP)",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Endereço completo: Rua do Rosário, 18, Centro, Itabuna/BA, CEP 45600-018",
+   "valor": "Rua do Rosário, 18, Centro, Itabuna/BA, CEP 45600-018"
+  },
+  {
+   "campo": "Possui NIS / inscrição no CadÚnico",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Tem CadÚnico? ... tenho mas faz uns 3 anos q nao mexo",
+   "valor": "DESATUALIZADO"
+  },
+  {
+   "campo": "Total de pessoas na residência",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "moro eu meu marido Antônio que tem 72 anos e meu filho Reginaldo de 35",
+   "valor": "3"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "é pra mim ... 67 sou de 59",
+   "valor": "Benedita / requerente / 67 anos / sem renda"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "meu marido Antônio que tem 72 anos ... um salario minimo. mas vem descontado emprestimo, cai 1.100 e pouco",
+   "valor": "Antônio / marido / 72 anos / aposentado, 1 salário mínimo (cai R$ 1.100 e pouco por causa de empréstimo)"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "meu filho Reginaldo de 35 que tá desempregado faz tempo, ele faz uns bico de servente quando aparece mas não é sempre, tira uns 400 por mês quando muito",
+   "valor": "Reginaldo / filho / 35 anos / desempregado, faz bicos de servente, cerca de R$ 400 por mês"
+  },
+  {
+   "campo": "Benefícios previdenciários/assistenciais no grupo familiar",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "so pro meu marido, ele é aposentado ... um salario minimo. mas vem descontado emprestimo, cai 1.100 e pouco",
+   "valor": "Marido Antônio, 72 anos: aposentadoria de 1 salário mínimo (R$ 1.621), com desconto de empréstimo, cai R$ 1.100 e pouco"
+  },
+  {
+   "campo": "Outras rendas informais / ajuda de terceiros",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "ele faz uns bico de servente quando aparece mas não é sempre, tira uns 400 por mês quando muito",
+   "valor": "Filho Reginaldo faz bicos de servente, cerca de R$ 400 por mês"
+  },
+  {
+   "campo": "Já houve requerimento de BPC para o requerente",
+   "secao": "HISTÓRICO ADMINISTRATIVO",
+   "trecho": "pedi ano passado e negaram por causa da renda",
+   "valor": "NEGADO"
+  },
+  {
+   "campo": "Data do requerimento / da negativa",
+   "secao": "HISTÓRICO ADMINISTRATIVO",
+   "trecho": "pedi ano passado e negaram por causa da renda",
+   "valor": "ano passado"
+  },
+  {
+   "campo": "Motivo da negativa",
+   "secao": "HISTÓRICO ADMINISTRATIVO",
+   "trecho": "pedi ano passado e negaram por causa da renda",
+   "valor": "Renda"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "um salario minimo. mas vem descontado emprestimo",
+   "texto": "Aposentadoria de 1 salário mínimo do marido idoso não entra no cálculo da renda per capita (art. 20, §14, Lei 8.742/93): destacar."
+  },
+  {
+   "trecho": "esse emprestimo do meu marido da pra tirar? ele nem sabe quem fez",
+   "texto": "Demanda fora do escopo: empréstimo consignado na aposentadoria do marido, que ele não reconhece."
+  },
+  {
+   "trecho": "eu paguei carne uns ano como costureira mas parei em 2010",
+   "texto": "Cliente pagou carnê do INSS como costureira até 2010."
+  },
+  {
+   "trecho": "minha neta assinou pra mim aqui no celular",
+   "texto": "A neta assinou o contrato pelo celular no lugar da cliente: conferir a assinatura."
+  },
+  {
+   "trecho": "Uma cliente nossa de 66 anos começou a receber em 4 meses",
+   "texto": "Previsão de começar a receber em 4 meses."
+  }
+ ]
+}

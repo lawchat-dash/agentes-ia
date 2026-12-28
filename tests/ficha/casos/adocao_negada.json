@@ -1,0 +1,215 @@
+{
+ "slug": "salario-maternidade-v2",
+ "agente": "Camila",
+ "whatsapp": "5543991239876",
+ "contrato": {
+  "nome": "Simone Aparecida Duarte",
+  "cpf": "93541134780",
+  "rg": "8.765.432-1",
+  "estado_civil": "Casada",
+  "profissao": "Cabeleireira",
+  "telefone": "43991239876",
+  "email": "simone.duarte@exemplo.com",
+  "endereco": "Rua Sergipe",
+  "numero": "1500",
+  "complemento": "",
+  "bairro": "Centro",
+  "cidade": "Londrina",
+  "estado": "PR",
+  "cep": "86010360"
+ },
+ "conversa": [
+  "C: Boa tarde, eu adotei um menino e o INSS negou meu salário maternidade",
+  "A: Boa tarde! Sou a Camila. Em que mês e ano saiu a adoção ou a guarda?",
+  "C: a guarda saiu em agosto do ano passado",
+  "C: dia 14/08/2025",
+  "A: Antes de continuar, qual é o seu nome?",
+  "C: Simone",
+  "A: Me diga, Simone, o que você fazia na época em que ele chegou?",
+  "C: sou cabeleireira, tenho meu salãozinho em casa. pago o carnê de autônoma desde 2018 sem falhar",
+  "A: Você já chegou a pedir esse benefício no INSS?",
+  "C(áudio): pedi sim, dei entrada em setembro pelo aplicativo e em novembro veio indeferido, falaram que o termo que eu mandei era de guarda provisória e não servia, só que depois em março saiu a sentença da adoção definitiva, o Enzo tinha 4 aninhos quando veio pra nossa casa hoje já tem 5",
+  "A: Você entrou com recurso?",
+  "C: não, deixei pra lá. uma amiga falou q ainda dava tempo",
+  "A: Você já possui advogado atuando no Salário-Maternidade?",
+  "C: não",
+  "C(documento): Sentença de adoção, Vara da Infância e Juventude de Londrina, 09/03/2026, adotantes Simone Aparecida Duarte e Marcos Duarte, adotando Enzo Gabriel. Legível.",
+  "A: Recebi. Posso te explicar como funciona?",
+  "C: pode. meu marido tb tem direito a alguma coisa? ele é clt",
+  "A: Vou deixar anotado pra equipe te responder. Me passa seu CPF?",
+  "C: 935.411.347-80",
+  "A: Contrato enviado!",
+  "C: ok assinado. o numero do pedido la é 987654321 se precisar"
+ ],
+ "itens": [
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Nome completo: Simone Aparecida Duarte",
+   "valor": "Simone Aparecida Duarte"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "CPF: 935.411.347-80",
+   "valor": "935.411.347-80"
+  },
+  {
+   "campo": "RG",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "RG: 8.765.432-1",
+   "valor": "8.765.432-1"
+  },
+  {
+   "campo": "Endereço completo",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Endereço completo: Rua Sergipe, 1500, Centro, Londrina/PR, CEP 86010-360",
+   "valor": "Rua Sergipe, 1500, Centro, Londrina/PR, CEP 86010-360"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Telefone: (43) 99123-9876",
+   "valor": "(43) 99123-9876"
+  },
+  {
+   "campo": "E-mail",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "E-mail: simone.duarte@exemplo.com",
+   "valor": "simone.duarte@exemplo.com"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Estado civil: Casada",
+   "valor": "Casada"
+  },
+  {
+   "campo": "Profissão",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Profissão: Cabeleireira",
+   "valor": "Cabeleireira"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Estado civil: Casada",
+   "valor": "FEMININO"
+  },
+  {
+   "campo": "Situação",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "eu adotei um menino e o INSS negou meu salário maternidade",
+   "valor": "ADOÇÃO OU GUARDA PARA ADOÇÃO"
+  },
+  {
+   "campo": "Nome da criança",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "adotando Enzo Gabriel",
+   "valor": "Enzo Gabriel"
+  },
+  {
+   "campo": "Data do parto, da adoção ou da perda",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "a guarda saiu em agosto do ano passado ... dia 14/08/2025 ... Sentença de adoção, Vara da Infância e Juventude de Londrina, 09/03/2026",
+   "valor": "Guarda em 14/08/2025; sentença de adoção em 09/03/2026"
+  },
+  {
+   "campo": "Categoria",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "pago o carnê de autônoma desde 2018 sem falhar",
+   "valor": "CONTRIBUINTE INDIVIDUAL"
+  },
+  {
+   "campo": "Empregador / função",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "sou cabeleireira, tenho meu salãozinho em casa",
+   "valor": "Autônoma; cabeleireira, salão em casa"
+  },
+  {
+   "campo": "Período do vínculo (admissão a saída)",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "pago o carnê de autônoma desde 2018 sem falhar",
+   "valor": "Carnê de autônoma desde 2018"
+  },
+  {
+   "campo": "Última contribuição ou saída do emprego (mês e ano)",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "pago o carnê de autônoma desde 2018 sem falhar",
+   "valor": "Paga em dia, sem falhar, desde 2018"
+  },
+  {
+   "campo": "Guia do INSS ou boleto do MEI em dia",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "Você paga ... pago o carnê de autônoma desde 2018 sem falhar",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Recebeu o salário da empresa na licença deste filho",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Já pediu o salário-maternidade por este filho",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "Você já chegou a pedir esse benefício no INSS? ... pedi sim, dei entrada em setembro pelo aplicativo",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Já recebeu o salário-maternidade por este filho",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "em novembro veio indeferido",
+   "valor": "NÃO"
+  },
+  {
+   "campo": "Requerimento administrativo",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "em novembro veio indeferido",
+   "valor": "NEGADO"
+  },
+  {
+   "campo": "NB / protocolo",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "o numero do pedido la é 987654321 se precisar",
+   "valor": "987654321"
+  },
+  {
+   "campo": "Data do pedido / da negativa",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "dei entrada em setembro pelo aplicativo e em novembro veio indeferido",
+   "valor": "Pedido em 09/2025; negado em 11/2025"
+  },
+  {
+   "campo": "Motivo da negativa",
+   "secao": "REQUERIMENTO NO INSS",
+   "trecho": "falaram que o termo que eu mandei era de guarda provisória e não servia",
+   "valor": "O termo enviado era de guarda provisória e não foi aceito"
+  },
+  {
+   "campo": "Termo de guarda ou sentença de adoção",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "Sentença de adoção, Vara da Infância e Juventude de Londrina, 09/03/2026",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "não, deixei pra lá. uma amiga falou q ainda dava tempo",
+   "texto": "Não entrou com recurso da negativa de novembro."
+  },
+  {
+   "trecho": "o Enzo tinha 4 aninhos quando veio pra nossa casa hoje já tem 5",
+   "texto": "A criança tinha 4 anos quando chegou; hoje tem 5."
+  },
+  {
+   "trecho": "meu marido tb tem direito a alguma coisa? ele é clt",
+   "texto": "Cliente perguntou se o marido, que é CLT, também tem direito a algo (fora do escopo)."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta a carta de indeferimento do INSS e a nova certidão de nascimento."
+  }
+ ]
+}

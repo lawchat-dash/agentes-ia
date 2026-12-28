@@ -1,0 +1,88 @@
+📋 Ficha Cadastral (Contrato BPC Loas)
+
+MODALIDADE DO BENEFÍCIO
+Tipo de BPC: IDOSO 65+
+
+DADOS DO REQUERENTE (titular do benefício)
+Nome completo: Benedita Maria da Conceição
+CPF: 390.533.447-05
+RG / Certidão de nascimento: 0987654 SSP/BA
+Data de nascimento / Idade: 67 anos (nascida em 1959)
+Sexo: FEMININO
+estado civil: Casada
+profissão: Do lar
+telefone: (73) 98811-2233
+e-mail: NÃO INFORMADO
+Nacionalidade: NÃO INFORMADO
+Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP): Rua do Rosário, 18, Centro, Itabuna/BA, CEP 45600-018
+Possui NIS / inscrição no CadÚnico: DESATUALIZADO
+Frequenta escola / instituição: NÃO INFORMADO
+
+DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)
+Nome completo: NÃO INFORMADO
+Parentesco com o requerente: NÃO INFORMADO
+CPF: NÃO INFORMADO
+RG: NÃO INFORMADO
+Data de nascimento: NÃO INFORMADO
+Estado civil: NÃO INFORMADO
+Profissão / ocupação atual: NÃO INFORMADO
+Telefone / WhatsApp: NÃO INFORMADO
+E-mail: NÃO INFORMADO
+Contatos de referência (nome, parentesco e telefone): NÃO INFORMADO
+Possui acesso ao aplicativo Meu INSS: NÃO INFORMADO
+
+DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)
+Diagnóstico / condição de saúde: NÃO INFORMADO
+CID: NÃO INFORMADO
+Possui laudo médico: NÃO INFORMADO
+Data de início da condição / do diagnóstico: NÃO INFORMADO
+Faz tratamento / acompanhamento: NÃO INFORMADO
+Medicações em uso: NÃO INFORMADO
+Limitações e barreiras no dia a dia: NÃO INFORMADO
+Impedimento de longo prazo (2 anos ou mais): NÃO INFORMADO
+Impacto na rotina do responsável: NÃO INFORMADO
+
+COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)
+Total de pessoas na residência: 3
+Membro 1 – Nome / parentesco / idade / renda: Benedita / requerente / 67 anos / sem renda
+Membro 2 – Nome / parentesco / idade / renda: Antônio / marido / 72 anos / aposentado, 1 salário mínimo (cai R$ 1.100 e pouco por causa de empréstimo)
+Membro 3 – Nome / parentesco / idade / renda: Reginaldo / filho / 35 anos / desempregado, faz bicos de servente, cerca de R$ 400 por mês
+
+RENDA FAMILIAR
+Rendas formais (salário, carteira assinada): NÃO INFORMADO
+Benefícios previdenciários/assistenciais no grupo familiar: Marido Antônio, 72 anos: aposentadoria de 1 salário mínimo, com desconto de empréstimo, cai R$ 1.100 e pouco
+Pensão alimentícia: NÃO INFORMADO
+Outras rendas informais / ajuda de terceiros: Filho Reginaldo faz bicos de servente, cerca de R$ 400 por mês
+Recebe ou recebia Bolsa Família / programas sociais: NÃO INFORMADO
+Renda familiar per capita estimada: NÃO INFORMADO
+
+HISTÓRICO ADMINISTRATIVO
+Já houve requerimento de BPC para o requerente: NEGADO
+NB (número do benefício/requerimento): NÃO INFORMADO
+Data do requerimento / da negativa: ano passado (dito em 26/12/2026)
+Motivo da negativa: Renda
+Orientações incorretas recebidas em atendimento (INSS/CRAS): NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO BPC
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo / situação: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG e/ou CPF do requerente: NÃO INFORMADO
+RG e CPF do representante legal: NÃO INFORMADO
+Certidão de nascimento (se menor): NÃO INFORMADO
+Comprovante de endereço: NÃO INFORMADO
+Comprovante de inscrição no CadÚnico / NIS: NÃO INFORMADO
+Laudos médicos, relatórios e exames: NÃO INFORMADO
+Receitas / comprovantes de medicação e tratamento: NÃO INFORMADO
+Declaração escolar / relatório pedagógico: NÃO INFORMADO
+Comprovantes de renda do grupo familiar: NÃO INFORMADO
+Termo de guarda / tutela (se aplicável): NÃO INFORMADO
+
+Atendido por / Data: Dr. Fernando / 26/12/2026
+
+OBSERVAÇÕES
+- Aposentadoria de 1 salário mínimo do marido idoso não entra no cálculo da renda per capita (art. 20, §14, Lei 8.742/93): destacar.
+- Demanda fora do escopo: empréstimo consignado na aposentadoria do marido, que ele não reconhece.
+- Cliente pagou carnê do INSS como costureira até 2010.
+- A neta assinou o contrato pelo celular no lugar da cliente: conferir a assinatura.

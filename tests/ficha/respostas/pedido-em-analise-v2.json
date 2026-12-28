@@ -1,0 +1,221 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: Antônio Carlos Ribeiro",
+   "valor": "Antônio Carlos Ribeiro"
+  },
+  {
+   "numero": 2,
+   "campo": "CPF",
+   "trecho": "CPF: 390.533.447-05",
+   "valor": "390.533.447-05"
+  },
+  {
+   "numero": 5,
+   "campo": "Endereço completo",
+   "trecho": "Endereço completo: Rua das Acácias, 120, Jardim Primavera, Contagem/MG, CEP 32000-120",
+   "valor": "Rua das Acácias, 120, Jardim Primavera, Contagem/MG, CEP 32000-120"
+  },
+  {
+   "numero": 6,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "Telefone: (62) 92222-1111",
+   "valor": "(62) 92222-1111"
+  },
+  {
+   "numero": 8,
+   "campo": "Estado civil",
+   "trecho": "Estado civil: Divorciado",
+   "valor": "Divorciado"
+  },
+  {
+   "numero": 9,
+   "campo": "Profissão",
+   "trecho": "Profissão: Motorista",
+   "valor": "Motorista"
+  },
+  {
+   "numero": 13,
+   "campo": "Nome completo",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 14,
+   "campo": "Parentesco com o titular",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 15,
+   "campo": "CPF",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 16,
+   "campo": "RG",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 17,
+   "campo": "Estado civil",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 18,
+   "campo": "Profissão",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 19,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 20,
+   "campo": "E-mail",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 21,
+   "campo": "Possui termo de guarda, tutela ou curatela",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 22,
+   "campo": "Benefício pedido",
+   "trecho": "[26/12/2026 10:02] Atendente: Oi! Aqui é a Lorena. O pedido foi de aposentadoria, BPC/LOAS, auxílio-doença, pensão por morte ou salário-maternidade? ... [26/12/2026 10:03] Cliente: auxílio doença",
+   "valor": "Auxílio-doença"
+  },
+  {
+   "numero": 23,
+   "campo": "Situação do pedido",
+   "trecho": "[26/12/2026 10:12] Atendente: E o que está parado agora é um recurso dessa negativa ou um pedido novo? ... [26/12/2026 10:13] Cliente: pedido novo",
+   "valor": "NOVO PEDIDO DEPOIS DE NEGATIVA"
+  },
+  {
+   "numero": 24,
+   "campo": "Data de entrada do pedido",
+   "trecho": "[26/12/2026 10:07] Cliente: 15 de setembro ... [26/12/2026 10:18] Cliente (foto): Comprovante de requerimento do Meu INSS, protocolo 1234567890, benefício por incapacidade temporária, data 15/09/2026.",
+   "valor": "15/09/2026"
+  },
+  {
+   "numero": 25,
+   "campo": "Protocolo / NB",
+   "trecho": "[26/12/2026 10:18] Cliente (foto): Comprovante de requerimento do Meu INSS, protocolo 1234567890, benefício por incapacidade temporária, data 15/09/2026.",
+   "valor": "1234567890"
+  },
+  {
+   "numero": 26,
+   "campo": "Perícia médica ou avaliação social",
+   "trecho": "[26/12/2026 10:08] Atendente: E a perícia, você já fez? ... [26/12/2026 10:09] Cliente: fiz dia 02/10/2026 e até agora nada",
+   "valor": "FEITA"
+  },
+  {
+   "numero": 27,
+   "campo": "Data da perícia ou da avaliação",
+   "trecho": "[26/12/2026 10:08] Atendente: E a perícia, você já fez? ... [26/12/2026 10:09] Cliente: fiz dia 02/10/2026 e até agora nada",
+   "valor": "02/10/2026"
+  },
+  {
+   "numero": 29,
+   "campo": "Meses sem pagamento",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 30,
+   "campo": "O INSS já negou este benefício",
+   "trecho": "[26/12/2026 10:10] Atendente: O INSS já negou esse benefício pra você alguma vez? ... [26/12/2026 10:11] Cliente: negou uma vez em 2024, falaram que eu não tinha incapacidade",
+   "valor": "SIM"
+  },
+  {
+   "numero": 31,
+   "campo": "Data e motivo da negativa",
+   "trecho": "[26/12/2026 10:10] Atendente: O INSS já negou esse benefício pra você alguma vez? ... [26/12/2026 10:11] Cliente: negou uma vez em 2024, falaram que eu não tinha incapacidade",
+   "valor": "2024; falaram que não tinha incapacidade"
+  },
+  {
+   "numero": 33,
+   "campo": "Data do recurso",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 34,
+   "campo": "Problema de saúde / CID",
+   "trecho": "[26/12/2026 10:14] Atendente: Qual é o problema de saúde? ... [26/12/2026 10:15] Cliente: hérnia de disco na lombar, sou motorista de caminhão e não aguento dirigir",
+   "valor": "Hérnia de disco na lombar"
+  },
+  {
+   "numero": 35,
+   "campo": "Possui laudos ou atestados médicos",
+   "trecho": "[26/12/2026 10:16] Atendente: Você tem atestados ou laudos do médico? ... [26/12/2026 10:17] Cliente: tenho ressonância e atestado do ortopedista",
+   "valor": "SIM"
+  },
+  {
+   "numero": 36,
+   "campo": "Pessoas na casa e renda da família",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 37,
+   "campo": "Falecido, parentesco e data do óbito",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 38,
+   "campo": "Trabalho ou benefício do falecido",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 39,
+   "campo": "Tempo de contribuição, atividade insalubre ou rural",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 43,
+   "campo": "Comprovante do requerimento / protocolo do Meu INSS",
+   "trecho": "[26/12/2026 10:18] Cliente (foto): Comprovante de requerimento do Meu INSS, protocolo 1234567890, benefício por incapacidade temporária, data 15/09/2026.",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "numero": 46,
+   "campo": "Laudos médicos, relatórios e exames",
+   "trecho": "[26/12/2026 10:17] Cliente: tenho ressonância e atestado do ortopedista",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "[26/12/2026 10:10] Atendente: O INSS já negou esse benefício pra você alguma vez? ... [26/12/2026 10:11] Cliente: negou uma vez em 2024, falaram que eu não tinha incapacidade",
+   "texto": "Negativa anterior em 2024 por falta de incapacidade."
+  },
+  {
+   "trecho": "[26/12/2026 10:09] Cliente: fiz dia 02/10/2026 e até agora nada",
+   "texto": "Perícia feita em 02/10/2026 e sem resposta do INSS até hoje."
+  },
+  {
+   "trecho": "[26/12/2026 10:21] Atendente: Tem alguém acompanhando esse pedido pra você? ... [26/12/2026 10:22] Cliente: não, tô sozinho",
+   "texto": "Pedido sem acompanhamento: o cliente está sozinho."
+  },
+  {
+   "trecho": "",
+   "texto": "Documentos não mencionados: RG e CPF do cliente, comprovante de endereço e CNIS."
+  }
+ ]
+}

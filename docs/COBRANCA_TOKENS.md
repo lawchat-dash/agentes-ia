@@ -95,6 +95,7 @@ Existe uma função só, `app.cobranca.bloqueado(...)`, que guarda a resposta po
 | Follow-up (`followup/servico._por_que_nao`) | O follow-up é **cancelado**, não adiado. |
 | Resumo da memória e origem do anúncio (fila de ações) | A ação é marcada como feita com o motivo `sem_saldo`, sem chamar a IA. |
 | Resumo do contrato assinado | Segue sem o resumo. As automações do contrato assinado disparam normalmente. |
+| Ficha cadastral do contrato assinado | A nota do contrato sai sem a ficha. |
 | Base de conhecimento (indexação) | O documento espera em "processando" até o saldo voltar. |
 
 **Volta sem rajada.** Quando o crédito entra, a próxima mensagem do lead é respondida normalmente. O que chegou durante a pausa não é respondido de uma vez: aquelas mensagens já foram fechadas como silêncio, e a equipe pode responder pela Helena. Os follow-ups do período foram cancelados, e a cadência recomeça na próxima resposta da IA.

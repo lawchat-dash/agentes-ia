@@ -1,0 +1,88 @@
+📋 Ficha Cadastral (Contrato BPC Loas)
+
+MODALIDADE DO BENEFÍCIO
+Tipo de BPC: PESSOA COM DEFICIÊNCIA
+
+DADOS DO REQUERENTE (titular do benefício)
+Nome completo: Kauã Miguel Barbosa Reis
+CPF: 111.444.777-35
+RG / Certidão de nascimento: NÃO INFORMADO
+Data de nascimento / Idade: 22/03/2018 (8 anos)
+Sexo: MASCULINO
+estado civil: NÃO INFORMADO
+profissão: NÃO INFORMADO
+telefone: NÃO INFORMADO
+e-mail: NÃO INFORMADO
+Nacionalidade: NÃO INFORMADO
+Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP): Rua 14, 300, Qd 8 Lt 2, Setor Garavelo, Aparecida de Goiânia/GO, CEP 74930-300
+Possui NIS / inscrição no CadÚnico: SIM
+Frequenta escola / instituição: Sim, mas fica só 2 horas na escola porque não tem cuidadora
+
+DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)
+Nome completo: Maria das Dores Barbosa
+Parentesco com o requerente: Avó (tem a guarda definitiva)
+CPF: 529.982.247-25
+RG: 5.123.456 SSP/GO
+Data de nascimento: NÃO INFORMADO
+Estado civil: Viúva
+Profissão / ocupação atual: Do lar
+Telefone / WhatsApp: (62) 98123-4567
+E-mail: NÃO INFORMADO
+Contatos de referência (nome, parentesco e telefone): NÃO INFORMADO
+Possui acesso ao aplicativo Meu INSS: NÃO INFORMADO
+
+DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)
+Diagnóstico / condição de saúde: Autismo e TDAH
+CID: NÃO INFORMADO
+Possui laudo médico: SIM - DESATUALIZADO
+Data de início da condição / do diagnóstico: 2022 (data do laudo)
+Faz tratamento / acompanhamento: Acompanhamento no CAPSi com a Dra. Simone
+Medicações em uso: Ritalina e risperidona, de manhã e de noite
+Limitações e barreiras no dia a dia: Não fica sozinho, foge, bate a cabeça na parede quando fica nervoso; precisa de supervisão constante
+Impedimento de longo prazo (2 anos ou mais): SIM
+Impacto na rotina do responsável: NÃO INFORMADO
+
+COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)
+Total de pessoas na residência: "o Josué tem 31, ta preso desde agosto, entao agora é so eu e o menino"
+Membro 1 – Nome / parentesco / idade / renda: Maria das Dores Barbosa / avó / idade não informada / pensão por morte de 1 salário mínimo
+Membro 2 – Nome / parentesco / idade / renda: Kauã Miguel / requerente / 8 anos / renda não informada
+Membro 3 – Nome / parentesco / idade / renda: Josué / parentesco a conferir / 31 anos / preso desde agosto
+
+RENDA FAMILIAR
+Rendas formais (salário, carteira assinada): NÃO INFORMADO
+Benefícios previdenciários/assistenciais no grupo familiar: Avó recebe pensão por morte do marido, 1 salário mínimo
+Pensão alimentícia: Não recebe; o pai nunca registrou a criança
+Outras rendas informais / ajuda de terceiros: NÃO INFORMADO
+Recebe ou recebia Bolsa Família / programas sociais: Recebe Bolsa Família de R$ 150 por causa do menino
+Renda familiar per capita estimada: NÃO INFORMADO
+
+HISTÓRICO ADMINISTRATIVO
+Já houve requerimento de BPC para o requerente: NEGADO
+NB (número do benefício/requerimento): NÃO INFORMADO
+Data do requerimento / da negativa: 2021
+Motivo da negativa: Não sabe informar
+Orientações incorretas recebidas em atendimento (INSS/CRAS): NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO BPC
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo / situação: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG e/ou CPF do requerente: NÃO INFORMADO
+RG e CPF do representante legal: NÃO INFORMADO
+Certidão de nascimento (se menor): NÃO INFORMADO
+Comprovante de endereço: NÃO INFORMADO
+Comprovante de inscrição no CadÚnico / NIS: DISPONÍVEL/MENCIONADO
+Laudos médicos, relatórios e exames: DISPONÍVEL/MENCIONADO
+Receitas / comprovantes de medicação e tratamento: NÃO INFORMADO
+Declaração escolar / relatório pedagógico: NÃO INFORMADO
+Comprovantes de renda do grupo familiar: NÃO INFORMADO
+Termo de guarda / tutela (se aplicável): DISPONÍVEL/MENCIONADO
+
+Atendido por / Data: Elisa / 26/12/2026
+
+OBSERVAÇÕES
+- Pedido anterior feito pela mãe em 2021 foi negado; a mãe não mora com a criança.
+- Avó recebe pensão por morte de 1 salário mínimo: verificar se entra no cálculo da renda (art. 20, §14, Lei 8.742/93).
+- Laudo de 2022 desatualizado: providenciar laudo novo.
+- Falta certidão de nascimento do menor e comprovante de endereço.

@@ -1,0 +1,115 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Tipo de BPC",
+   "trecho": "[26/12/2026 10:06] Atendente: E quantos anos o senhor tem? ... [26/12/2026 10:07] Cliente: 66 fiz em outubro",
+   "valor": "IDOSO 65+"
+  },
+  {
+   "numero": 2,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: José Raimundo dos Santos",
+   "valor": "José Raimundo dos Santos"
+  },
+  {
+   "numero": 3,
+   "campo": "CPF",
+   "trecho": "CPF: 390.533.447-05",
+   "valor": "390.533.447-05"
+  },
+  {
+   "numero": 4,
+   "campo": "RG / Certidão de nascimento",
+   "trecho": "RG: 1234567 SSP/BA",
+   "valor": "1234567 SSP/BA"
+  },
+  {
+   "numero": 5,
+   "campo": "Data de nascimento / Idade",
+   "trecho": "[26/12/2026 10:06] Atendente: E quantos anos o senhor tem? ... [26/12/2026 10:07] Cliente: 66 fiz em outubro",
+   "valor": "66 anos, fez em outubro"
+  },
+  {
+   "numero": 7,
+   "campo": "estado civil",
+   "trecho": "Estado civil: Viúvo",
+   "valor": "Viúvo"
+  },
+  {
+   "numero": 8,
+   "campo": "profissão",
+   "trecho": "Profissão: Do lar",
+   "valor": "Do lar"
+  },
+  {
+   "numero": 9,
+   "campo": "telefone",
+   "trecho": "Telefone: (71) 94444-3333",
+   "valor": "(71) 94444-3333"
+  },
+  {
+   "numero": 12,
+   "campo": "Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP)",
+   "trecho": "Endereço completo: Travessa do Sol, 8, Pirajá, Salvador/BA, CEP 41000-008",
+   "valor": "Travessa do Sol, 8, Pirajá, Salvador/BA, CEP 41000-008"
+  },
+  {
+   "numero": 13,
+   "campo": "Possui NIS / inscrição no CadÚnico",
+   "trecho": "[26/12/2026 10:14] Atendente: Tem CadÚnico? ... [26/12/2026 10:15] Cliente: tenho sim, fiz esse ano",
+   "valor": "SIM"
+  },
+  {
+   "numero": 35,
+   "campo": "Total de pessoas na residência",
+   "trecho": "[26/12/2026 10:10] Atendente: Quem mora com o senhor? ... [26/12/2026 10:11] Cliente: moro sozinho, minha esposa faleceu",
+   "valor": "Mora sozinho"
+  },
+  {
+   "numero": 38,
+   "campo": "Benefícios previdenciários/assistenciais no grupo familiar",
+   "trecho": "[26/12/2026 10:08] Atendente: Hoje cai algum dinheiro do INSS todo mês para o senhor? ... [26/12/2026 10:09] Cliente: nada",
+   "valor": "Não recebe nada do INSS todo mês"
+  },
+  {
+   "numero": 40,
+   "campo": "Outras rendas informais / ajuda de terceiros",
+   "trecho": "[26/12/2026 10:13] Cliente: meu filho me ajuda com uns 200 reais e vendo picolé, tiro uns 300",
+   "valor": "Filho ajuda com uns 200 reais; vende picolé e tira uns 300"
+  },
+  {
+   "numero": 43,
+   "campo": "Já houve requerimento de BPC para o requerente",
+   "trecho": "[26/12/2026 10:16] Atendente: Já pediu o BPC antes? ... [26/12/2026 10:17] Cliente: dei entrada sozinho em julho e tá em análise até hoje",
+   "valor": "EM ANÁLISE"
+  },
+  {
+   "numero": 45,
+   "campo": "Data do requerimento / da negativa",
+   "trecho": "[26/12/2026 10:17] Cliente: dei entrada sozinho em julho e tá em análise até hoje",
+   "valor": "julho"
+  },
+  {
+   "numero": 54,
+   "campo": "Comprovante de inscrição no CadÚnico / NIS",
+   "trecho": "[26/12/2026 10:14] Atendente: Tem CadÚnico? ... [26/12/2026 10:15] Cliente: tenho sim, fiz esse ano",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "[26/12/2026 10:17] Cliente: dei entrada sozinho em julho e tá em análise até hoje ... [26/12/2026 10:19] Cliente: não senhor",
+   "texto": "Pedido em análise desde julho, sem ninguém acompanhando; falta o número do protocolo."
+  },
+  {
+   "trecho": "[26/12/2026 10:13] Cliente: meu filho me ajuda com uns 200 reais e vendo picolé, tiro uns 300",
+   "texto": "Renda informal (ajuda do filho e picolé) para conferir na análise."
+  },
+  {
+   "trecho": "",
+   "texto": "Documentos não mencionados: RG e CPF do cliente, comprovante de endereço e comprovante de renda."
+  }
+ ]
+}

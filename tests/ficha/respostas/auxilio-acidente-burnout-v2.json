@@ -1,0 +1,199 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: Renata Oliveira Campos",
+   "valor": "Renata Oliveira Campos"
+  },
+  {
+   "numero": 2,
+   "campo": "CPF",
+   "trecho": "CPF: 111.444.777-35",
+   "valor": "111.444.777-35"
+  },
+  {
+   "numero": 5,
+   "campo": "Endereço completo",
+   "trecho": "Endereço completo: Rua das Acácias, 120, Jardim Primavera, Campinas/SP, CEP 13000-120",
+   "valor": "Rua das Acácias, 120, Jardim Primavera, Campinas/SP, CEP 13000-120"
+  },
+  {
+   "numero": 6,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "Telefone: (19) 90000-9999",
+   "valor": "(19) 90000-9999"
+  },
+  {
+   "numero": 7,
+   "campo": "E-mail",
+   "trecho": "E-mail: renata.campos@exemplo.com",
+   "valor": "renata.campos@exemplo.com"
+  },
+  {
+   "numero": 8,
+   "campo": "Estado civil",
+   "trecho": "Estado civil: Divorciada",
+   "valor": "Divorciada"
+  },
+  {
+   "numero": 9,
+   "campo": "Profissão",
+   "trecho": "Profissão: Analista de cobrança",
+   "valor": "Analista de cobrança"
+  },
+  {
+   "numero": 13,
+   "campo": "Motivo do pedido",
+   "trecho": "Cliente: tive burnout e queria saber se tenho direito",
+   "valor": "BURNOUT OU OUTRO ADOECIMENTO MENTAL PELO TRABALHO"
+  },
+  {
+   "numero": 14,
+   "campo": "Categoria",
+   "trecho": "Atendente: Quando isso começou, você trabalhava de carteira assinada? ... Cliente: sim, clt, na Cobrafácil",
+   "valor": "EMPREGADO (CLT)"
+  },
+  {
+   "numero": 15,
+   "campo": "Empregador / função",
+   "trecho": "era call center de cobrança ... Cliente: sim, clt, na Cobrafácil",
+   "valor": "Cobrafácil; call center de cobrança"
+  },
+  {
+   "numero": 16,
+   "campo": "Período do vínculo (admissão a saída)",
+   "trecho": "Cliente: não, pedi pra sair em janeiro de 2024",
+   "valor": "Saiu em janeiro de 2024"
+  },
+  {
+   "numero": 17,
+   "campo": "Última saída de emprego com carteira antes do fato (mês e ano)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 18,
+   "campo": "Recebeu seguro-desemprego depois dessa saída",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 19,
+   "campo": "O que acontecia no trabalho",
+   "trecho": "era call center de cobrança, meta que não dava pra bater, a supervisora gritava na frente de todo mundo e eu fazia hora extra quase todo dia, comecei a ter crise de choro antes de entrar",
+   "valor": "Meta que não dava para bater; supervisora gritava na frente de todo mundo; hora extra quase todo dia"
+  },
+  {
+   "numero": 20,
+   "campo": "Quando começou a atrapalhar o trabalho",
+   "trecho": "Atendente: Em que mês e ano isso começou a te atrapalhar no trabalho? ... Cliente: acho que no começo de 2023",
+   "valor": "começo de 2023"
+  },
+  {
+   "numero": 21,
+   "campo": "Diagnóstico informado / CID",
+   "trecho": "Cliente: tenho o laudo da psiquiatra, F43 burnout, e as receitas da sertralina",
+   "valor": "F43 burnout"
+  },
+  {
+   "numero": 22,
+   "campo": "Tratamento e medicação",
+   "trecho": "Cliente: tenho o laudo da psiquiatra, F43 burnout, e as receitas da sertralina",
+   "valor": "Laudo da psiquiatra; receitas da sertralina"
+  },
+  {
+   "numero": 23,
+   "campo": "Natureza do fato gerador",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 24,
+   "campo": "Data do acidente / início da doença",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 25,
+   "campo": "Descrição do acidente",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 26,
+   "campo": "Lesão / parte do corpo",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 27,
+   "campo": "CID da sequela",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 28,
+   "campo": "Houve cirurgia / material de osteossíntese",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 29,
+   "campo": "Profissão habitual à época",
+   "trecho": "era call center de cobrança",
+   "valor": "Call center de cobrança"
+  },
+  {
+   "numero": 31,
+   "campo": "Limitações na atividade habitual",
+   "trecho": "Atendente: E no trabalho, ficou alguma coisa que você não consegue mais fazer como antes? ... Cliente: não consigo mais atender telefone nem trabalhar com meta, me dá taquicardia",
+   "valor": "Não consegue mais atender telefone nem trabalhar com meta; dá taquicardia"
+  },
+  {
+   "numero": 32,
+   "campo": "Recebeu auxílio-doença devido ao acidente ou ao adoecimento",
+   "trecho": "Atendente: Você chegou a ficar afastada recebendo auxílio-doença do INSS por causa disso? ... Cliente: sim, de junho a novembro de 2023",
+   "valor": "SIM"
+  },
+  {
+   "numero": 33,
+   "campo": "Período do auxílio-doença",
+   "trecho": "Atendente: Você chegou a ficar afastada recebendo auxílio-doença do INSS por causa disso? ... Cliente: sim, de junho a novembro de 2023",
+   "valor": "De junho a novembro de 2023"
+  },
+  {
+   "numero": 38,
+   "campo": "Processo trabalhista contra a empresa",
+   "trecho": "Atendente: Tem processo contra a empresa? ... Cliente: tenho um trabalhista das horas extras com outro advogado",
+   "valor": "Trabalhista das horas extras, com outro advogado"
+  },
+  {
+   "numero": 43,
+   "campo": "Laudo do psiquiatra / relatório do psicólogo",
+   "trecho": "Cliente: tenho o laudo da psiquiatra, F43 burnout, e as receitas da sertralina",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "numero": 45,
+   "campo": "Receitas / comprovantes de medicação",
+   "trecho": "Cliente: tenho o laudo da psiquiatra, F43 burnout, e as receitas da sertralina",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "Cliente: tenho um trabalhista das horas extras com outro advogado",
+   "texto": "Já há trabalhista contra a empresa com outro advogado: conferir antes de seguir."
+  },
+  {
+   "trecho": "Cliente: sim, de junho a novembro de 2023",
+   "texto": "Afastamento pelo INSS de junho a novembro de 2023: conferir o histórico do benefício."
+  },
+  {
+   "trecho": "",
+   "texto": "Carta de concessão do auxílio de 2023 e CNIS não foram mencionados: pedir ao cliente."
+  }
+ ]
+}

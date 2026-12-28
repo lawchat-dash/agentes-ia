@@ -1,0 +1,205 @@
+{
+ "slug": "salario-maternidade-v2",
+ "agente": "Camila",
+ "whatsapp": "5511976543210",
+ "contrato": {
+  "nome": "Thaís Cristina Rocha",
+  "cpf": "12345678909",
+  "rg": "",
+  "estado_civil": "Solteira",
+  "profissao": "Manicure",
+  "telefone": "11976543210",
+  "email": "",
+  "endereco": "Rua Aurora",
+  "numero": "512",
+  "complemento": "casa B",
+  "bairro": "Jardim Ângela",
+  "cidade": "São Paulo",
+  "estado": "SP",
+  "cep": "04900512"
+ },
+ "conversa": [
+  "C: oii",
+  "C: to gravida de 7 meses e vi q da pra receber msm sem trabalhar registrada?",
+  "A: Oi! Sou a Camila. Antes de continuar, qual é o seu nome?",
+  "C: thais",
+  "A: Me conta, Thais: hoje você trabalha de carteira assinada, tem negócio próprio ou trabalha por conta, está sem trabalhar ou trabalha na roça?",
+  "C: sou manicure, atendo em casa. tenho mei",
+  "A: Você paga a guia do INSS (ou o boleto do MEI) todo mês?",
+  "C: entao... abri o mei em 2022 mas to com uns boleto atrasado, acho q paguei ate março",
+  "C: março nao, abril. o ultimo q paguei foi abril desse ano",
+  "A: Sem problema. Você já trabalhou de carteira assinada antes?",
+  "C(áudio): já trabalhei sim eu fui registrada numa loja de roupa a Bella Moda de 2019 até comecinho de 2021 aí veio a pandemia me mandaram embora e eu comecei a fazer unha, minha bebê tá prevista pra 20 de fevereiro, é menina vai chamar Maria Alice, é minha segunda filha o primeiro eu recebi pela empresa",
+  "A: Que notícia boa! Você já possui advogado atuando no Salário-Maternidade?",
+  "C: nao",
+  "A: Se for aprovado, o valor nunca é menor que 1 salário mínimo por mês, por 4 meses: no mínimo R$ 6.484 no total. Posso seguir?",
+  "C: pode sim",
+  "C: quantos anos precisa ter? tenho 26",
+  "A: Não tem problema. Você tem o cartão do pré-natal?",
+  "C: tenho, faço no posto",
+  "C(foto): Cartão da gestante, UBS Jardim Ângela. DUM 15/05/2026, DPP 20/02/2027. Legível.",
+  "A: Me passa seu CPF?",
+  "C: 123.456.789-09",
+  "A: Contrato enviado!",
+  "C: assinei. vcs q vao emitir o boleto atrasado ne?"
+ ],
+ "itens": [
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Nome completo: Thaís Cristina Rocha",
+   "valor": "Thaís Cristina Rocha"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "CPF: 123.456.789-09",
+   "valor": "123.456.789-09"
+  },
+  {
+   "campo": "Data de nascimento / Idade",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "quantos anos precisa ter? tenho 26",
+   "valor": "26 anos"
+  },
+  {
+   "campo": "Endereço completo",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Endereço completo: Rua Aurora, 512, casa B, Jardim Ângela, São Paulo/SP, CEP 04900-512",
+   "valor": "Rua Aurora, 512, casa B, Jardim Ângela, São Paulo/SP, CEP 04900-512"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Telefone: (11) 97654-3210",
+   "valor": "(11) 97654-3210"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Estado civil: Solteira",
+   "valor": "Solteira"
+  },
+  {
+   "campo": "Profissão",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "Profissão: Manicure",
+   "valor": "Manicure"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DA CLIENTE (quem vai receber o benefício)",
+   "trecho": "to gravida de 7 meses",
+   "valor": "FEMININO"
+  },
+  {
+   "campo": "Situação",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "to gravida de 7 meses",
+   "valor": "GESTANTE"
+  },
+  {
+   "campo": "Nome da criança",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "é menina vai chamar Maria Alice",
+   "valor": "Maria Alice"
+  },
+  {
+   "campo": "Data prevista do parto",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "minha bebê tá prevista pra 20 de fevereiro ... DPP 20/02/2027",
+   "valor": "20/02/2027"
+  },
+  {
+   "campo": "Tempo de gestação",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "to gravida de 7 meses",
+   "valor": "7 meses"
+  },
+  {
+   "campo": "Tinha 16 anos ou mais na data do parto",
+   "secao": "GESTAÇÃO, PARTO OU ADOÇÃO",
+   "trecho": "quantos anos precisa ter? tenho 26",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Categoria",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "sou manicure, atendo em casa. tenho mei",
+   "valor": "MEI"
+  },
+  {
+   "campo": "Empregador / função",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "sou manicure, atendo em casa. tenho mei",
+   "valor": "MEI (trabalha por conta); manicure, atende em casa"
+  },
+  {
+   "campo": "Período do vínculo (admissão a saída)",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "abri o mei em 2022 ... eu fui registrada numa loja de roupa a Bella Moda de 2019 até comecinho de 2021",
+   "valor": "MEI desde 2022; antes, loja de roupa Bella Moda de 2019 até o começo de 2021"
+  },
+  {
+   "campo": "Última contribuição ou saída do emprego (mês e ano)",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "março nao, abril. o ultimo q paguei foi abril desse ano",
+   "valor": "04/2026"
+  },
+  {
+   "campo": "Guia do INSS ou boleto do MEI em dia",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "entao... abri o mei em 2022 mas to com uns boleto atrasado",
+   "valor": "NÃO"
+  },
+  {
+   "campo": "Recebeu o salário da empresa na licença deste filho",
+   "secao": "QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Atividade, local e com quem trabalha",
+   "secao": "TRABALHO RURAL OU PESCA (se segurada especial)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Período trabalhado",
+   "secao": "TRABALHO RURAL OU PESCA (se segurada especial)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Documentos rurais citados",
+   "secao": "TRABALHO RURAL OU PESCA (se segurada especial)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Cartão de pré-natal / atestado médico",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "Você tem o cartão do pré-natal? ... tenho, faço no posto",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "abri o mei em 2022 mas to com uns boleto atrasado",
+   "texto": "MEI com boletos em atraso; a última guia paga foi a de abril deste ano: conferir a regularização antes do parto."
+  },
+  {
+   "trecho": "é minha segunda filha o primeiro eu recebi pela empresa",
+   "texto": "Já recebeu o salário-maternidade do primeiro filho pela empresa."
+  },
+  {
+   "trecho": "vcs q vao emitir o boleto atrasado ne?",
+   "texto": "Cliente espera que o escritório emita o boleto atrasado do MEI."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta comprovante de endereço e as guias pagas do MEI."
+  }
+ ]
+}

@@ -1,0 +1,213 @@
+{
+ "slug": "auxilio-acidente-v2",
+ "agente": "Júlia",
+ "whatsapp": "5516991112222",
+ "contrato": {
+  "nome": "Rosângela Aparecida Nunes",
+  "cpf": "39053344705",
+  "rg": "",
+  "estado_civil": "Solteira",
+  "profissao": "Empregada doméstica",
+  "telefone": "16991112222",
+  "email": "",
+  "endereco": "Rua Sete",
+  "numero": "45",
+  "complemento": "fundos",
+  "bairro": "Vila Tibério",
+  "cidade": "Ribeirão Preto",
+  "estado": "SP",
+  "cep": "14050045"
+ },
+ "conversa": [
+  "C: oi boa noite vi o anuncio do auxilio acidente",
+  "A: Oi! Aqui é a Júlia. Em que mês e ano aconteceu o acidente? Se não lembrar certinho, pode ser aproximado.",
+  "C: entao eu tive 2 acidente na vdd",
+  "C: um de moto em 2015 q quebrei a clavicula mas esse sarou",
+  "C: e o outro foi ano retrasado, cai da escada limpando o vidro na casa da patroa",
+  "A: Vamos falar do mais recente então. Em que mês de 2024 foi a queda da escada?",
+  "C: foi em outubro, dia 17 se nao me engano",
+  "A: Antes de continuar, me diz seu nome?",
+  "C: rosangela",
+  "A: E qual era a sua profissão na época do acidente?",
+  "C: domestica, trabalho na casa da dona Marlene desde 2019",
+  "A: Como aconteceu o acidente?",
+  "C(áudio): então eu tava em cima da escada limpando o vidro da sala né aí a escada escorregou no piso molhado e eu caí de lado em cima do braço esquerdo, quebrou o punho em dois lugar, o médico falou que era fratura do rádio, fiz cirurgia no hospital das clínicas colocaram uma plaquinha e fiquei com o braço imobilizado quase três meses, a dona Marlene que me levou no pronto socorro",
+  "A: Sinto muito, Rosângela. Você recebeu auxílio-doença na época do acidente?",
+  "C: recebi de novembro ate fevereiro",
+  "C: fevereiro de 2025",
+  "A: O acidente gerou alguma sequela ou limitação, mesmo que leve?",
+  "C: o punho nao dobra igual antes e nao tenho força pra torcer pano nem carregar balde, doi mto",
+  "A: Você possui algum documento médico da época do acidente?",
+  "C: tenho o raio x e a alta do hospital",
+  "C(foto): Comunicação de Acidente de Trabalho (CAT) emitida por empregador doméstico Marlene C. Prado, data do acidente 17/10/2024, parte do corpo atingida: punho esquerdo. Legível.",
+  "A: Você estava registrada com carteira assinada quando o acidente aconteceu?",
+  "C: sim ela me registrou em 2020, no esocial",
+  "A: Você já possui advogado atuando no Auxílio Acidente?",
+  "C: nao",
+  "A: O Auxílio-Acidente paga 50% do salário de benefício. Por exemplo: quem recebia R$ 2.400 fica com R$ 1.200 por mês até se aposentar. Ficou claro?",
+  "C: ficou sim. e o da moto de 2015 da pra pedir tbm?",
+  "A: Esse a equipe avalia com você depois, tá? Me passa seu CPF?",
+  "C: 390 533 447 05",
+  "A: E a data de nascimento?",
+  "C: 03/09/81",
+  "A: Endereço completo com CEP?",
+  "C: rua sete 45 fundos vila tiberio ribeirao preto 14050-045",
+  "A: Contrato enviado!",
+  "C: assinei. ainda trabalho la viu, ela é boa pra mim"
+ ],
+ "itens": [
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Nome completo: Rosângela Aparecida Nunes",
+   "valor": "Rosângela Aparecida Nunes"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "CPF: 390.533.447-05",
+   "valor": "390.533.447-05"
+  },
+  {
+   "campo": "Data de nascimento",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "E a data de nascimento? ... 03/09/81",
+   "valor": "03/09/1981"
+  },
+  {
+   "campo": "Endereço completo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Endereço completo: Rua Sete, 45, fundos, Vila Tibério, Ribeirão Preto/SP, CEP 14050-045",
+   "valor": "Rua Sete, 45, fundos, Vila Tibério, Ribeirão Preto/SP, CEP 14050-045"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Telefone: (16) 99111-2222",
+   "valor": "(16) 99111-2222"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Estado civil: Solteira",
+   "valor": "Solteira"
+  },
+  {
+   "campo": "Profissão",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Profissão: Empregada doméstica",
+   "valor": "Empregada doméstica"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Você estava registrada com carteira assinada quando o acidente aconteceu? ... sim ela me registrou em 2020, no esocial",
+   "valor": "Feminino"
+  },
+  {
+   "campo": "Categoria",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente)",
+   "trecho": "domestica, trabalho na casa da dona Marlene desde 2019",
+   "valor": "DOMÉSTICO"
+  },
+  {
+   "campo": "Empregador / função",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente)",
+   "trecho": "domestica, trabalho na casa da dona Marlene desde 2019",
+   "valor": "Marlene C. Prado (casa de família); empregada doméstica"
+  },
+  {
+   "campo": "Período do vínculo (admissão a saída)",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente)",
+   "trecho": "domestica, trabalho na casa da dona Marlene desde 2019 ... sim ela me registrou em 2020, no esocial ... ainda trabalho la viu",
+   "valor": "Trabalha desde 2019, registrada em 2020; ainda trabalha lá"
+  },
+  {
+   "campo": "Natureza do fato gerador",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "e o outro foi ano retrasado, cai da escada limpando o vidro na casa da patroa",
+   "valor": "ACIDENTE DE TRABALHO (B94)"
+  },
+  {
+   "campo": "Data do acidente / início da doença",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "foi em outubro, dia 17 se nao me engano",
+   "valor": "17/10/2024"
+  },
+  {
+   "campo": "Descrição do acidente",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "eu tava em cima da escada limpando o vidro da sala né aí a escada escorregou no piso molhado e eu caí de lado em cima do braço esquerdo",
+   "valor": "Estava em cima da escada limpando o vidro da sala, a escada escorregou no piso molhado e ela caiu de lado em cima do braço esquerdo"
+  },
+  {
+   "campo": "Profissão habitual à época do acidente",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "E qual era a sua profissão na época do acidente? ... domestica, trabalho na casa da dona Marlene desde 2019",
+   "valor": "Empregada doméstica"
+  },
+  {
+   "campo": "Lesão / parte do corpo",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "quebrou o punho em dois lugar, o médico falou que era fratura do rádio",
+   "valor": "Fratura do punho esquerdo em dois lugares (fratura do rádio)"
+  },
+  {
+   "campo": "Houve cirurgia / material de osteossíntese",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "fiz cirurgia no hospital das clínicas colocaram uma plaquinha",
+   "valor": "SIM, cirurgia com colocação de placa"
+  },
+  {
+   "campo": "Limitações na atividade habitual",
+   "secao": "FATO GERADOR E LESÃO",
+   "trecho": "o punho nao dobra igual antes e nao tenho força pra torcer pano nem carregar balde, doi mto",
+   "valor": "Punho não dobra como antes; sem força para torcer pano e carregar balde; dor"
+  },
+  {
+   "campo": "Recebeu auxílio-doença devido ao acidente sofrido",
+   "secao": "AUXÍLIO DOENÇA",
+   "trecho": "Você recebeu auxílio-doença na época do acidente? ... recebi de novembro ate fevereiro",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Requerimento administrativo de AA",
+   "secao": "AUXÍLIO DOENÇA",
+   "trecho": "Você já possui advogado atuando no Auxílio Acidente? ... nao",
+   "valor": "A INICIAR"
+  },
+  {
+   "campo": "Já teve processo com o mesmo objeto",
+   "secao": "AÇÃO JUDICIAL ANTERIOR REFERENTE AO ACIDENTE SOFRIDO",
+   "trecho": "Você já possui advogado atuando no Auxílio Acidente? ... nao",
+   "valor": "NÃO"
+  },
+  {
+   "campo": "Relatório médico atualizado e exames",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "tenho o raio x e a alta do hospital",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Atestados / CAT",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "Comunicação de Acidente de Trabalho (CAT) emitida por empregador doméstico Marlene C. Prado",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "um de moto em 2015 q quebrei a clavicula mas esse sarou ... e o da moto de 2015 da pra pedir tbm?",
+   "texto": "Cliente teve outro acidente, de moto, em 2015 (clavícula) e perguntou se dá para pedir também."
+  },
+  {
+   "trecho": "recebi de novembro ate fevereiro ... fevereiro de 2025",
+   "texto": "Auxílio-doença de novembro de 2024 a fevereiro de 2025."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta a carta de concessão/cessação do auxílio-doença e a CTPS."
+  }
+ ]
+}

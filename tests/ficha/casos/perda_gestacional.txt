@@ -1,0 +1,69 @@
+📋 Ficha Cadastral (Salário-Maternidade)
+
+DADOS DA CLIENTE (quem vai receber o benefício)
+Nome completo: Jéssica Fernanda Alves
+CPF: 168.995.350-09
+RG: MG-15.222.333
+Data de nascimento / Idade: NÃO INFORMADO
+Endereço completo: Rua Conceição do Pará, 64, Palmeiras, Belo Horizonte/MG, CEP 30575-000
+Telefone / WhatsApp: (31) 98700-1122
+E-mail: NÃO INFORMADO
+Estado civil: União estável
+Profissão: Babá
+Sexo: NÃO INFORMADO
+Nacionalidade: NÃO INFORMADO
+Possui acesso ao aplicativo Meu INSS: NÃO INFORMADO
+
+GESTAÇÃO, PARTO OU ADOÇÃO
+Situação: NATIMORTO
+Nome da criança: Miguel
+Data do parto, da adoção ou da perda: 09/09/2026
+Data prevista do parto: NÃO INFORMADO
+Tempo de gestação: 30 semanas (7 meses)
+Tinha 16 anos ou mais na data do parto: NÃO INFORMADO
+
+QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)
+Categoria: EMPREGADA DOMÉSTICA
+Empregador / função: Família no Buritis; babá
+Período do vínculo (admissão a saída): Desde 02/2024; ainda trabalha, voltou mês passado (dito em 26/12/2026)
+Última contribuição ou saída do emprego (mês e ano): NÃO INFORMADO
+Guia do INSS ou boleto do MEI em dia: NÃO SE APLICA
+Recebeu o salário da empresa na licença deste filho: NÃO
+Outra atividade com contribuição ao INSS: NÃO INFORMADO
+Seguro-desemprego ou cadastro no SINE depois da saída: NÃO INFORMADO
+Contribuiu por 10 anos ou mais: NÃO INFORMADO
+
+TRABALHO RURAL OU PESCA (se segurada especial)
+Atividade, local e com quem trabalha: NÃO INFORMADO
+Período trabalhado: NÃO INFORMADO
+Documentos rurais citados: NÃO INFORMADO
+
+REQUERIMENTO NO INSS
+Já pediu o salário-maternidade por este filho: SIM
+Já recebeu o salário-maternidade por este filho: NÃO
+Requerimento administrativo: NÃO INFORMADO
+NB / protocolo: NÃO INFORMADO
+Data do pedido / da negativa: NÃO INFORMADO
+Motivo da negativa: Atendente do 135 disse que ela não tinha direito porque o bebê não nasceu vivo
+Outro benefício do INSS que recebe hoje: NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO SALÁRIO-MATERNIDADE
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG, CPF e comprovante de endereço: NÃO INFORMADO
+Certidão de nascimento ou de natimorto: DISPONÍVEL/MENCIONADO
+Cartão de pré-natal / atestado médico: DISPONÍVEL/MENCIONADO
+Termo de guarda ou sentença de adoção: NÃO INFORMADO
+CTPS Digital / CNIS: NÃO INFORMADO
+Guias pagas (GPS / DAS-MEI): NÃO INFORMADO
+Documentos de trabalho rural ou pesca: NÃO INFORMADO
+Carta de indeferimento do INSS: NÃO INFORMADO
+Atendido por / Data: Camila / 26/12/2026
+
+OBSERVAÇÕES
+- A patroa pagou só 15 dias; a cliente não recebeu mais nada.
+- Recebeu orientação incorreta no 135; não há pedido formal no INSS.
+- Descolamento de placenta; ficou internada 4 dias.
+- Falta comprovante de endereço e CTPS.

@@ -1,0 +1,215 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Tipo de BPC",
+   "trecho": "[26/12/2026 10:01] Cliente: quero saber do bpc pro meu filho autista",
+   "valor": "PESSOA COM DEFICIÊNCIA"
+  },
+  {
+   "numero": 2,
+   "campo": "Nome completo",
+   "trecho": "Nome completo do menor: Davi Souza Lima",
+   "valor": "Davi Souza Lima"
+  },
+  {
+   "numero": 3,
+   "campo": "CPF",
+   "trecho": "CPF do menor: 168.995.350-09",
+   "valor": "168.995.350-09"
+  },
+  {
+   "numero": 5,
+   "campo": "Data de nascimento / Idade",
+   "trecho": "[26/12/2026 10:09] Cliente: 7 anos, nasceu 14/05/2019",
+   "valor": "14/05/2019 (7 anos)"
+  },
+  {
+   "numero": 13,
+   "campo": "Possui NIS / inscrição no CadÚnico",
+   "trecho": "[26/12/2026 10:23] Atendente: A família tem o CadÚnico atualizado? ... [26/12/2026 10:24] Cliente: atualizei mês passado no cras",
+   "valor": "SIM"
+  },
+  {
+   "numero": 14,
+   "campo": "Frequenta escola / instituição",
+   "trecho": "[26/12/2026 10:27] Atendente: Ele estuda? ... [26/12/2026 10:28] Cliente: sim na escola municipal, tem uma professora de apoio",
+   "valor": "Sim, escola municipal, com professora de apoio"
+  },
+  {
+   "numero": 15,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: Patrícia Souza Lima",
+   "valor": "Patrícia Souza Lima"
+  },
+  {
+   "numero": 16,
+   "campo": "Parentesco com o requerente",
+   "trecho": "[26/12/2026 10:02] Atendente: Que bom que você chamou! Você é a mãe ou o pai dele? ... [26/12/2026 10:03] Cliente: sou a mãe",
+   "valor": "mãe"
+  },
+  {
+   "numero": 17,
+   "campo": "CPF",
+   "trecho": "CPF: 111.444.777-35",
+   "valor": "111.444.777-35"
+  },
+  {
+   "numero": 18,
+   "campo": "RG",
+   "trecho": "RG: 33.444.555-6",
+   "valor": "33.444.555-6"
+  },
+  {
+   "numero": 20,
+   "campo": "Estado civil",
+   "trecho": "Estado civil: Solteira",
+   "valor": "Solteira"
+  },
+  {
+   "numero": 21,
+   "campo": "Profissão / ocupação atual",
+   "trecho": "Profissão: Diarista ... [26/12/2026 10:20] Cliente: só eu, faço faxina, tiro uns 900 por mês.",
+   "valor": "Diarista (faz faxina)"
+  },
+  {
+   "numero": 22,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "Telefone: (11) 97777-6666",
+   "valor": "(11) 97777-6666"
+  },
+  {
+   "numero": 26,
+   "campo": "Diagnóstico / condição de saúde",
+   "trecho": "[26/12/2026 10:12] Cliente (foto): Laudo médico do neuropediatra, datado de 20/08/2026: Transtorno do Espectro Autista, nível 2 de suporte, CID F84.0. Legível.",
+   "valor": "Transtorno do Espectro Autista, nível 2 de suporte"
+  },
+  {
+   "numero": 27,
+   "campo": "CID",
+   "trecho": "[26/12/2026 10:12] Cliente (foto): Laudo médico do neuropediatra, datado de 20/08/2026: Transtorno do Espectro Autista, nível 2 de suporte, CID F84.0. Legível.",
+   "valor": "F84.0"
+  },
+  {
+   "numero": 29,
+   "campo": "Data de início da condição / do diagnóstico",
+   "trecho": "[26/12/2026 10:11] Cliente: tem, o laudo é de agosto desse ano, do neuropediatra",
+   "valor": "08/2026"
+  },
+  {
+   "numero": 30,
+   "campo": "Faz tratamento / acompanhamento",
+   "trecho": "ele faz fono e terapia ocupacional na apae uma vez por semana e toma risperidona",
+   "valor": "Fonoaudiologia e terapia ocupacional na APAE, uma vez por semana"
+  },
+  {
+   "numero": 31,
+   "campo": "Medicações em uso",
+   "trecho": "toma risperidona",
+   "valor": "Risperidona"
+  },
+  {
+   "numero": 32,
+   "campo": "Limitações e barreiras no dia a dia",
+   "trecho": "ele não fala direito, não come sozinho e tem crise quando muda a rotina",
+   "valor": "Não fala direito, não come sozinho, tem crise quando muda a rotina"
+  },
+  {
+   "numero": 34,
+   "campo": "Impacto na rotina do responsável",
+   "trecho": "eu não consigo trabalhar fixo por causa disso",
+   "valor": "Não consegue trabalhar fixo por causa disso"
+  },
+  {
+   "numero": 35,
+   "campo": "Total de pessoas na residência",
+   "trecho": "[26/12/2026 10:17] Atendente: Quantas pessoas moram na mesma casa que ele, contando com ele? ... [26/12/2026 10:18] Cliente: 3, eu, ele e minha filha Ana de 12 anos",
+   "valor": "3"
+  },
+  {
+   "numero": 36,
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "trecho": "Nome completo: Patrícia Souza Lima ... [26/12/2026 10:20] Cliente: só eu, faço faxina, tiro uns 900 por mês.",
+   "valor": "Patrícia Souza Lima / mãe / renda: uns 900 por mês (faxina)"
+  },
+  {
+   "numero": 36,
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "trecho": "Nome completo do menor: Davi Souza Lima ... [26/12/2026 10:09] Cliente: 7 anos, nasceu 14/05/2019",
+   "valor": "Davi Souza Lima / filho / 7 anos"
+  },
+  {
+   "numero": 36,
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "trecho": "[26/12/2026 10:18] Cliente: 3, eu, ele e minha filha Ana de 12 anos",
+   "valor": "Ana / filha / 12 anos"
+  },
+  {
+   "numero": 38,
+   "campo": "Benefícios previdenciários/assistenciais no grupo familiar",
+   "trecho": "[26/12/2026 10:13] Atendente: Ele já recebe algum benefício do INSS hoje, como BPC ou pensão? ... [26/12/2026 10:14] Cliente: não recebe nada.",
+   "valor": "Nenhum"
+  },
+  {
+   "numero": 39,
+   "campo": "Pensão alimentícia",
+   "trecho": "[26/12/2026 10:20] Cliente: só eu, faço faxina, tiro uns 900 por mês. e o pai dá 300 de pensão mas nem todo mês",
+   "valor": "300, mas nem todo mês (do pai)"
+  },
+  {
+   "numero": 40,
+   "campo": "Outras rendas informais / ajuda de terceiros",
+   "trecho": "[26/12/2026 10:20] Cliente: só eu, faço faxina, tiro uns 900 por mês.",
+   "valor": "Faxina, uns 900 por mês"
+  },
+  {
+   "numero": 41,
+   "campo": "Recebe ou recebia Bolsa Família / programas sociais",
+   "trecho": "[26/12/2026 10:21] Atendente: Recebem Bolsa Família? ... [26/12/2026 10:22] Cliente: sim, 600",
+   "valor": "Sim, 600"
+  },
+  {
+   "numero": 43,
+   "campo": "Já houve requerimento de BPC para o requerente",
+   "trecho": "[26/12/2026 10:14] Cliente: não recebe nada. eu pedi o bpc ano passado e negaram",
+   "valor": "NEGADO"
+  },
+  {
+   "numero": 45,
+   "campo": "Data do requerimento / da negativa",
+   "trecho": "[26/12/2026 10:14] Cliente: não recebe nada. eu pedi o bpc ano passado e negaram",
+   "valor": "ano passado"
+  },
+  {
+   "numero": 46,
+   "campo": "Motivo da negativa",
+   "trecho": "[26/12/2026 10:16] Cliente: disseram que a renda passava. foi pq meu ex marido ainda tava no cadunico",
+   "valor": "Renda passava; ex-marido ainda estava no CadÚnico"
+  },
+  {
+   "numero": 55,
+   "campo": "Laudos médicos, relatórios e exames",
+   "trecho": "[26/12/2026 10:12] Cliente (foto): Laudo médico do neuropediatra, datado de 20/08/2026: Transtorno do Espectro Autista, nível 2 de suporte, CID F84.0. Legível.",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "[26/12/2026 10:16] Cliente: disseram que a renda passava. foi pq meu ex marido ainda tava no cadunico",
+   "texto": "Negativa anterior por renda: ponto de atenção jurídico."
+  },
+  {
+   "trecho": "",
+   "texto": "Faltam certidão de nascimento do Davi e comprovante de endereço."
+  },
+  {
+   "trecho": "e o pai dá 300 de pensão mas nem todo mês",
+   "texto": "Pensão irregular: conferir o valor realmente recebido no cálculo da renda."
+  },
+  {
+   "trecho": "sim, 600",
+   "texto": "Bolsa Família de 600 na renda do grupo familiar: conferir no cálculo."
+  }
+ ]
+}

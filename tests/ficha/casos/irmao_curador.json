@@ -1,0 +1,296 @@
+{
+ "slug": "bpc-loas-geral-v2",
+ "agente": "Fernanda",
+ "whatsapp": "5551992345566",
+ "contrato": {
+  "nome": "Paulo Henrique Teixeira",
+  "cpf": "93541134780",
+  "rg": "",
+  "estado_civil": "Casado",
+  "profissao": "Motorista de aplicativo",
+  "telefone": "51992345566",
+  "email": "paulo.teixeira@exemplo.com",
+  "endereco": "Rua Dona Laura",
+  "numero": "77",
+  "complemento": "apto 301",
+  "bairro": "Rio Branco",
+  "cidade": "Porto Alegre",
+  "estado": "RS",
+  "cep": "90430077"
+ },
+ "conversa": [
+  "C: Boa noite. Meu irmão é especial e minha mãe que cuidava dele faleceu, queria ver o benefício pra ele",
+  "A: Boa noite! Aqui é a Fernanda. Como posso te chamar?",
+  "C: Paulo",
+  "A: E qual o nome do seu irmão?",
+  "C: Luis Fernando Teixeira",
+  "A: Quantos anos ele tem?",
+  "C: 42",
+  "A: Qual é a condição de saúde dele?",
+  "C(áudio): ele tem retardo mental moderado desde que nasceu e epilepsia, toma gardenal e carbamazepina, não sabe ler nem escrever, não sai sozinho, não mexe com dinheiro, precisa de alguém pra dar o remédio na hora certa senão ele convulsiona",
+  "A: Ele tem laudo médico?",
+  "C: tem do neurologista do postão, de setembro agora. CID F71 e G40",
+  "A: Ele já recebe algum benefício?",
+  "C: não. minha mãe recebia pensão do meu pai mas acabou quando ela morreu em 2020",
+  "A: Quem mora com ele?",
+  "C: mora comigo, minha esposa Sandra e meus dois filhos, a Bia de 10 e o Theo de 6",
+  "A: E qual a renda da casa?",
+  "C: eu faço uber, tiro uns 3 mil bruto mas sobra 1800 depois da gasolina e do aluguel do carro. a Sandra não trabalha, fica com ele",
+  "A: A família tem CadÚnico?",
+  "C: o dele ta no cadastro antigo da minha mãe ainda, tem que arrumar",
+  "A: Ele tem curador?",
+  "C: sou eu, saiu a curatela definitiva em 2021 processo 5001234-56.2020.8.21.0001",
+  "A: Já pediu o BPC alguma vez?",
+  "C: pedi em março e ta em análise, fez a perícia mas a assistente social nunca veio",
+  "A: Já tem advogado nisso?",
+  "C: não",
+  "A: Me passa o CPF dele?",
+  "C: 123.456.789-09",
+  "C: o meu é 935.411.347-80",
+  "A: Contrato enviado!",
+  "C: Assinado. Ah, ele nasceu em 05/11/1984"
+ ],
+ "itens": [
+  {
+   "campo": "Tipo de BPC",
+   "secao": "MODALIDADE DO BENEFÍCIO",
+   "trecho": "ele tem retardo mental moderado desde que nasceu e epilepsia",
+   "valor": "PESSOA COM DEFICIÊNCIA"
+  },
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "E qual o nome do seu irmão? ... Luis Fernando Teixeira",
+   "valor": "Luís Fernando Teixeira"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Me passa o CPF dele? ... 123.456.789-09",
+   "valor": "123.456.789-09"
+  },
+  {
+   "campo": "Data de nascimento / Idade",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "42 ... ele nasceu em 05/11/1984",
+   "valor": "05/11/1984 (42 anos)"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Meu irmão é especial",
+   "valor": "MASCULINO"
+  },
+  {
+   "campo": "Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP)",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Endereço completo: Rua Dona Laura, 77, apto 301, Rio Branco, Porto Alegre/RS, CEP 90430-077",
+   "valor": "Rua Dona Laura, 77, apto 301, Rio Branco, Porto Alegre/RS, CEP 90430-077"
+  },
+  {
+   "campo": "Possui NIS / inscrição no CadÚnico",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "o dele ta no cadastro antigo da minha mãe ainda, tem que arrumar",
+   "valor": "DESATUALIZADO"
+  },
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Nome completo: Paulo Henrique Teixeira",
+   "valor": "Paulo Henrique Teixeira"
+  },
+  {
+   "campo": "Parentesco com o requerente",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Ele tem curador? ... sou eu, saiu a curatela definitiva em 2021",
+   "valor": "Irmão e curador"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "CPF: 935.411.347-80",
+   "valor": "935.411.347-80"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Estado civil: Casado",
+   "valor": "Casado"
+  },
+  {
+   "campo": "Profissão / ocupação atual",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Profissão: Motorista de aplicativo",
+   "valor": "Motorista de aplicativo"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Telefone: (51) 99234-5566",
+   "valor": "(51) 99234-5566"
+  },
+  {
+   "campo": "E-mail",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "E-mail: paulo.teixeira@exemplo.com",
+   "valor": "paulo.teixeira@exemplo.com"
+  },
+  {
+   "campo": "Diagnóstico / condição de saúde",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "ele tem retardo mental moderado desde que nasceu e epilepsia",
+   "valor": "Retardo mental moderado e epilepsia"
+  },
+  {
+   "campo": "CID",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "CID F71 e G40",
+   "valor": "F71 e G40"
+  },
+  {
+   "campo": "Possui laudo médico",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "tem do neurologista do postão, de setembro agora. CID F71 e G40",
+   "valor": "SIM - ATUALIZADO"
+  },
+  {
+   "campo": "Data de início da condição / do diagnóstico",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "ele tem retardo mental moderado desde que nasceu",
+   "valor": "Desde o nascimento"
+  },
+  {
+   "campo": "Faz tratamento / acompanhamento",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "tem do neurologista do postão, de setembro agora",
+   "valor": "Neurologista do postão"
+  },
+  {
+   "campo": "Medicações em uso",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "toma gardenal e carbamazepina",
+   "valor": "Gardenal e carbamazepina"
+  },
+  {
+   "campo": "Limitações e barreiras no dia a dia",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "não sabe ler nem escrever, não sai sozinho, não mexe com dinheiro, precisa de alguém pra dar o remédio na hora certa senão ele convulsiona",
+   "valor": "Não sabe ler nem escrever, não sai sozinho, não lida com dinheiro; precisa de alguém para dar o remédio na hora certa, senão convulsiona"
+  },
+  {
+   "campo": "Impedimento de longo prazo (2 anos ou mais)",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "ele tem retardo mental moderado desde que nasceu",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Impacto na rotina do responsável",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "a Sandra não trabalha, fica com ele",
+   "valor": "A cunhada Sandra não trabalha para ficar com ele"
+  },
+  {
+   "campo": "Total de pessoas na residência",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "mora comigo, minha esposa Sandra e meus dois filhos, a Bia de 10 e o Theo de 6",
+   "valor": "5"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "E qual o nome do seu irmão? ... Luis Fernando Teixeira ... 42",
+   "valor": "Luís Fernando Teixeira / requerente / 42 anos / sem renda"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "eu faço uber, tiro uns 3 mil bruto mas sobra 1800 depois da gasolina e do aluguel do carro",
+   "valor": "Paulo Henrique Teixeira / irmão e curador / idade não informada / motorista de aplicativo, cerca de R$ 1.800 líquidos (R$ 3.000 bruto)"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "minha esposa Sandra ... a Sandra não trabalha, fica com ele",
+   "valor": "Sandra / cunhada / idade não informada / não trabalha"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "meus dois filhos, a Bia de 10 e o Theo de 6",
+   "valor": "Bia / sobrinha / 10 anos / sem renda"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "meus dois filhos, a Bia de 10 e o Theo de 6",
+   "valor": "Theo / sobrinho / 6 anos / sem renda"
+  },
+  {
+   "campo": "Benefícios previdenciários/assistenciais no grupo familiar",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "não. minha mãe recebia pensão do meu pai mas acabou quando ela morreu em 2020",
+   "valor": "Nenhum; a pensão que a mãe recebia acabou quando ela faleceu em 2020"
+  },
+  {
+   "campo": "Outras rendas informais / ajuda de terceiros",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "eu faço uber, tiro uns 3 mil bruto mas sobra 1800 depois da gasolina e do aluguel do carro",
+   "valor": "Irmão faz Uber: cerca de R$ 3.000 bruto, sobra R$ 1.800 depois da gasolina e do aluguel do carro"
+  },
+  {
+   "campo": "Renda familiar per capita estimada",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "sobra 1800 depois da gasolina e do aluguel do carro",
+   "valor": "R$ 360,00 (R$ 1.800 / 5 pessoas)"
+  },
+  {
+   "campo": "Já houve requerimento de BPC para o requerente",
+   "secao": "HISTÓRICO ADMINISTRATIVO",
+   "trecho": "pedi em março e ta em análise",
+   "valor": "EM ANÁLISE"
+  },
+  {
+   "campo": "Data do requerimento / da negativa",
+   "secao": "HISTÓRICO ADMINISTRATIVO",
+   "trecho": "pedi em março e ta em análise",
+   "valor": "março"
+  },
+  {
+   "campo": "Número do processo / situação",
+   "secao": "AÇÃO JUDICIAL ANTERIOR REFERENTE AO BPC",
+   "trecho": "saiu a curatela definitiva em 2021 processo 5001234-56.2020.8.21.0001",
+   "valor": "5001234-56.2020.8.21.0001 (curatela definitiva, 2021)"
+  },
+  {
+   "campo": "Laudos médicos, relatórios e exames",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "tem do neurologista do postão, de setembro agora. CID F71 e G40",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Termo de guarda / tutela (se aplicável)",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "sou eu, saiu a curatela definitiva em 2021 processo 5001234-56.2020.8.21.0001",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "pedi em março e ta em análise, fez a perícia mas a assistente social nunca veio",
+   "texto": "Pedido de março em análise: perícia feita, avaliação social ainda não realizada."
+  },
+  {
+   "trecho": "o dele ta no cadastro antigo da minha mãe ainda, tem que arrumar",
+   "texto": "CadÚnico do requerente ainda está no cadastro da mãe falecida: precisa atualizar."
+  },
+  {
+   "trecho": "sou eu, saiu a curatela definitiva em 2021",
+   "texto": "Irmão é curador definitivo desde 2021: pedir o termo de curatela."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta comprovante de renda do grupo familiar e RG do requerente."
+  }
+ ]
+}

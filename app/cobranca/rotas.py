@@ -46,7 +46,7 @@ NOMES_TIPO = {"recarga": "Recarga", "bonus_plano": "Bônus do plano", "bonus_man
 NOMES_PAPEL = {"etapa": "Conversa", "supervisor": "Supervisor", "extrator": "Leitura da mensagem", "auditor": "Revisão da resposta",
                "followup": "Follow-up", "transcrever_audio": "Áudio", "descrever_imagem": "Imagem", "ler_pdf": "Documento",
                "conhecimento": "Base de conhecimento", "conhecimento_consulta": "Busca na base",
-               "contrato_resumo": "Resumo do contrato", "resumo_conversa": "Memória da conversa",
+               "contrato_resumo": "Resumo do contrato", "contrato_ficha": "Ficha do contrato", "resumo_conversa": "Memória da conversa",
                "origem_produto": "Origem do anúncio", "followup_decisor": "Decisão do follow-up",
                "resumo_documento": "Resumo de documento",
                "analista_conversa": "Law IA · Analista de conversa",
