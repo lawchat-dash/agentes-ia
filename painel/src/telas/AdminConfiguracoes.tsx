@@ -3,10 +3,11 @@
 // grupo de WhatsApp de cada cliente com plano ativo (app/gestao/relatorio_diario.py).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { CalendarClock, Check, CheckCircle2, ChevronDown, Clock, History, Megaphone, MessageSquareText, PlugZap, RefreshCw, Search, Send, Users, type LucideIcon } from "lucide-react";
+import { CalendarClock, Check, CheckCircle2, ChevronDown, Clock, FileText, History, Megaphone, MessageSquareText, PlugZap, RefreshCw, Search, Send, Users, type LucideIcon } from "lucide-react";
 import { api, enviar } from "../api";
 import { Alerta, Interruptor, Modal, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
 import { SecaoRelatoriosPdf } from "./AdminRelatoriosPdf";
+import { RelatoriosPdf as RelatoriosDeAtendimento } from "./relatorios/RelatoriosPdf";
 import "./adminRelatorioDiario.css";
 
 type Grupo = { id: string; nome: string };
@@ -27,6 +28,7 @@ type Secao = { codigo: string; rotulo: string; resumo: string; icone: LucideIcon
 const SECOES: Secao[] = [
   { codigo: "relatorio", rotulo: "Relatório diário", resumo: "Grupo, hora e envio de cada cliente, e as mensagens de cada tipo de dia.", icone: CalendarClock },
   { codigo: "trafego", rotulo: "Relatório de tráfego pago", resumo: "PDF da semana por cliente: criativos, contratos e ajustes nos anúncios.", icone: Megaphone, pdf: "trafego" },
+  { codigo: "atendimento", rotulo: "Relatório de atendimento", resumo: "PDF por conta e período: o que funcionou, o que melhorar e quem chamar.", icone: FileText },
 ];
 
 const quando = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -167,6 +169,7 @@ export function TelaAdminConfiguracoes() {
       </aside>
       <main className="cfg-corpo">
         {atual.pdf ? <><div className="cfg-cabeca"><h1 className="cfg-tit">{atual.rotulo}</h1></div><SecaoRelatoriosPdf key={atual.pdf} tipo={atual.pdf} /></>
+          : atual.codigo === "atendimento" ? <RelatoriosDeAtendimento titulo={atual.rotulo} />
           : <RelatorioDiario titulo={atual.rotulo} />}
       </main>
     </div>
