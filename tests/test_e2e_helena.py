@@ -884,6 +884,12 @@ async def test_contrato_dados_confirmados_zapsign_link_e_assinatura(e2e: Cenario
         if "Rua das Flores" in c else responde("Pode me mandar seus dados?")
     await e2e.chega(e2e.do_lead("Confirmo meus dados: " + dados))
 
+    # 27/12 (dono): sem os honorários ditos o contrato não sai; o lead vê as condições e o "sim" dele libera.
+    lead = await e2e.lead()
+    assert lead["etapa"] == "contratos" and e2e.helena.textos()[-1] == "Podemos seguir nessas condições?"
+    assert not e2e.helena.zapsign_criados
+    await e2e.chega(e2e.do_lead("Sim, podemos seguir"))
+
     lead = await e2e.lead()
     contrato = await e2e.pool.fetchrow("select * from agentesia_contratos where id_lead = $1", lead["id"])
     assert contrato and contrato["situacao"] == "gerado" and contrato["versao"] == 1

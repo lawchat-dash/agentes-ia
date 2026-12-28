@@ -9,7 +9,7 @@ AUDIO = {"tipo": "midia", "url": "https://x/audio/03-como-funciona-o-bpc-para-a-
 
 def _entrada(novas=("Pode sim",), cruzadas=False):
     return SimpleNamespace(novas=list(novas), novas_antes_da_pergunta=cruzadas, historico=[], fatos_sistema={}, midias_roteiro={}, fatos={},
-                           obrigatorios_contrato=None)
+                           obrigatorios_contrato=None, conversa_inteira=[], conversa_cortada=False)
 
 
 def _rodar(original, final, *, etapa="closer", destino="", novas=("Pode sim",), cruzadas=False):

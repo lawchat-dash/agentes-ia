@@ -2376,7 +2376,15 @@ class Executor:
         from app.followup import servico as followup
         if pausa_ate := await followup.pausa_do_lead_ate(self._pool, lead["id"]):
             # 14/12 (Alves, 4e003cd7): o lead pediu um tempo e o lembrete da ZapSign saiu mesmo assim. A pausa que segura
-            # o follow-up da IA segura este também (os lembretes seguintes, se a pausa acabar, saem normalmente).
+            # o follow-up da IA segura este também. 27/12: ele não se perde, sai quando a pausa acaba (um só: se o próximo
+            # lembrete deste contrato já cai até 12 h depois, é ele que sai).
+            if not await self._pool.fetchval(
+                    """select 1 from agentesia_acoes where id_lead = $1::uuid and tipo = 'lembrar_assinatura' and situacao = 'pendente'
+                       and id is distinct from $2::uuid and dados ->> 'id_contrato' = $3 and proxima_em <= $4::timestamptz limit 1""",
+                    str(lead["id"]), dados.get("_id_acao"), str(contrato["id"]), pausa_ate + timedelta(hours=12)):
+                await self._enfileirar(contexto, "lembrar_assinatura", f"{contrato['id']}:lembrete-pausa:{int(pausa_ate.timestamp())}",
+                                       {**{k: v for k, v in dados.items() if k != "_id_acao"}},
+                                       minutos=max(1.0, (pausa_ate - datetime.now(timezone.utc)).total_seconds() / 60))
             return {"lembrete": "pausa_do_lead", "pausa_ate": pausa_ate.isoformat()}
         # 26/12 (Cleyton 96074cda): o lembrete de 2 h saiu às 3h22. Fora das 8h às 20h, espera a próxima manhã.
         if espera := minutos_ate_o_horario(datetime.now(timezone.utc)):
