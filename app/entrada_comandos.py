@@ -27,10 +27,12 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 log = logging.getLogger("agentesia.comandos")
 TELA = Path(__file__).parent / "comandos" / "tela.html"
+FONTES = Path(__file__).parent / "recursos" / "fontes"
+LETRAS = frozenset({"inter-400.woff2", "inter-600.woff2", "inter-700.woff2"})
 ROTAS = frozenset({"entrar", "abrir", "previa", "executar", "andamento"})
 MAX_CORPO = 64 * 1024
 ESPERA_S = 45.0
@@ -53,7 +55,7 @@ def _protecoes(html: str) -> dict[str, str]:
         return " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(b.encode()).digest()).decode()}'" for b in blocos)
     return {
         "content-security-policy": f"default-src 'none'; script-src {resumos('script')}; style-src {resumos('style')}; "
-                                   "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'",
+                                   "connect-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'",
         "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "x-robots-tag": "noindex",
         "cache-control": "no-cache"}
 
@@ -94,6 +96,12 @@ def criar_app(http: httpx.AsyncClient | None = None) -> FastAPI:
     @app.get("/")
     async def tela() -> HTMLResponse:
         return HTMLResponse(html, headers=protecoes)
+
+    @app.get("/fonte/{nome}")
+    async def fonte(nome: str) -> Response:
+        if nome not in LETRAS:
+            return _json({"erro": "Não existe."}, 404)
+        return FileResponse(FONTES / nome, media_type="font/woff2", headers={"cache-control": "public, max-age=604800"})
 
     @app.post("/api/{rota}")
     async def repassar(rota: str, pedido: Request) -> Response:

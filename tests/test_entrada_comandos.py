@@ -64,6 +64,16 @@ async def test_a_tela_so_roda_o_proprio_codigo_e_nao_conta_o_que_faz():
     assert not [f.nome for f in registro.FUNCOES if f.nome in r.text]
 
 
+async def test_as_letras_vem_do_proprio_app_e_nada_mais_sai_da_pasta():
+    async with _app(Sistema()) as http:
+        tela = await http.get("/")
+        assert "font-src 'self'" in tela.headers["content-security-policy"]
+        for caminho in re.findall(r'url\("(fonte/[^"]+)"\)', tela.text):
+            r = await http.get("/" + caminho)
+            assert r.status_code == 200 and r.headers["content-type"] == "font/woff2" and r.content[:4] == b"wOF2"
+        assert (await http.get("/fonte/LICENCAS.txt")).status_code == 404
+
+
 def test_o_codigo_da_tela_compila(tmp_path):
     if not (node := shutil.which("node")):
         pytest.skip("sem node no PATH")
