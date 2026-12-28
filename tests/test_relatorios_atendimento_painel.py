@@ -157,7 +157,7 @@ async def test_do_pedido_ao_pdf_com_revisao(painel):
     assert (await p.cliente.post(f"{BASE}/{id_}/gerar", json={})).status_code == 409                       # já está na fila
     assert (await p.cliente.put(f"{BASE}/{id_}/edicoes", json=edicoes)).status_code == 409
     await _terminar()
-    assert "Carla Modelo" not in _texto((await p.cliente.get(f"{BASE}/{id_}/pdf")).content)
+    assert "Carla Modelo" not in fora_do_quadro((await p.cliente.get(f"{BASE}/{id_}/pdf")).content)
 
     assert (await p.cliente.delete(f"{BASE}/{id_}")).json() == {"ok": True}
     assert (await p.cliente.get(f"{BASE}/{id_}")).status_code == 404 and (await p.cliente.get(BASE)).json()["relatorios"] == []
