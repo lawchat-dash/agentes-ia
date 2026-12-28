@@ -48,6 +48,25 @@ async def _conta(cliente, email_admin, pool, monkeypatch, slug="bpc-loas-geral")
     return h, esc, ativado
 
 
+@pytest.fixture(autouse=True)
+def _todas_liberadas(monkeypatch):
+    from app.gestao import rotas_contrato_caso
+    monkeypatch.setattr(rotas_contrato_caso, "LIBERADAS", None)
+
+
+async def test_conta_fora_da_lista_segue_com_um_contrato_so(ambiente, monkeypatch):  # noqa: F811
+    from app.gestao import rotas_contrato_caso as r
+    cliente, _s, email, banco = ambiente
+    h, esc, ativado = await _conta(cliente, email, banco._pool, monkeypatch)
+    rota = f"/api/integracoes/contrato-por-caso/zapsign/{ativado}"
+    monkeypatch.setattr(r, "LIBERADAS", frozenset({str(uuid.uuid4())}))
+    assert (await cliente.get(rota, headers=h)).json() == {"aplica": False}
+    dois = {"casos": {"crianca": {"id_modelo": "m-crianca"}, "adulto": {"id_modelo": "m-adulto"}}}
+    assert (await cliente.put(rota, headers=h, json=dois)).status_code == 409
+    monkeypatch.setattr(r, "LIBERADAS", frozenset({esc}))
+    assert (await cliente.get(rota, headers=h)).json()["aplica"]
+
+
 async def test_zapsign_tres_campos(ambiente, monkeypatch):  # noqa: F811
     cliente, _s, email, banco = ambiente
     h, esc, ativado = await _conta(cliente, email, banco._pool, monkeypatch)

@@ -58,6 +58,8 @@ class Contratos(BaseModel):
 
 async def _produto_de_bpc(repo: Any, ctx: Contexto, id_ativado: str) -> tuple[dict[str, Any], bool]:
     produto = await _produto_ativado(repo, ctx.escritorio(), id_ativado)
+    if not liberada(ctx.escritorio()):
+        return produto, False
     linha = await repo.pool.fetchrow(
         """select b.slug, b.nome, a.config from agentesia_produtos_ativados p
              left join agentesia_biblioteca_produtos b on b.id = p.id_produto_biblioteca
@@ -66,6 +68,14 @@ async def _produto_de_bpc(repo: Any, ctx: Contexto, id_ativado: str) -> tuple[di
         return produto, contrato_por_caso({"catalogo": {"slug": linha["slug"], "nome": linha["nome"]}})
     config = linha["config"]
     return produto, contrato_por_caso(assinador._json(config)) if config else False
+
+
+# Dono, 28/12: por enquanto só nestas contas; as outras seguem na tela de um contrato só. None = todas as contas de BPC.
+LIBERADAS: frozenset[str] | None = frozenset({"7db61663-774d-4e15-8aa5-69833861b8ba"})      # Frederico Matos
+
+
+def liberada(id_escritorio: Any) -> bool:
+    return LIBERADAS is None or str(id_escritorio) in LIBERADAS
 
 
 async def _cliente(repo: Any, ctx: Contexto, provedor: str) -> Any:
