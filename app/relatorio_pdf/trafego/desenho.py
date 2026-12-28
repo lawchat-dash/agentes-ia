@@ -58,6 +58,7 @@ CSS = """
 .mini { width:36px; height:48px; border-radius:7px; background:#101A14 center top/cover no-repeat; display:block; border:1px solid var(--linha) } .mini.vazia { background:linear-gradient(200deg,#0a4fb4,#06130C 60%) }
 .lin { display:grid; grid-template-columns:36px 1fr; gap:12px; align-items:center } .lin small { font-weight:400; color:var(--tinta3); font-size:12.5px; display:block } .todos td { padding-top:6px; padding-bottom:6px } .tabela { padding:18px 22px 10px } .so { margin-bottom:10px!important } .con .marca { color:#fff; margin-bottom:12px }
 /* motivos e perfil */
+.atx { border-color:#F0B9B0 } .atx .selo { margin-left:6px; vertical-align:2px } .atn { margin:10px 0 0!important }
 .pilha { display:flex; gap:2px; height:28px } .pilha i { display:block; min-width:3px } .pilha i:first-child { border-radius:4px 0 0 4px } .pilha i:last-child { border-radius:0 4px 4px 0 }
 .chips { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:14px } .chips div { font-size:13.5px; color:var(--tinta2) } .chips b { display:block; font-size:24px; letter-spacing:-.03em; color:var(--tinta); line-height:1.15 } .chips i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:7px }
 .mot { display:grid; gap:9px } .mot div { display:grid; grid-template-columns:262px 1fr 78px; gap:12px; align-items:center; font-size:14px } .mot .t i { display:block; height:14px; border-radius:0 4px 4px 0; min-width:3px } .mot strong { text-align:right; font-size:14.5px } .mot strong small { font-weight:500; color:var(--tinta3); font-size:12.5px; margin-left:5px }
@@ -101,6 +102,10 @@ def _entre(c: dict[str, Any], campo: str) -> str:
     return f" ({pc(c[campo])})" if c["leads"] >= MIN_CONDENAR else ""
 
 
+def _selos(x: _Ctx, c: dict[str, Any]) -> str:
+    return _selo(c) + (' <span class="selo ruim">Ponto de atenção</span>' if any(a["chave"] == c["chave"] for a in calculo.pontos_de_atencao(x.d)) else "")
+
+
 def _numeros(c: dict[str, Any], com_pct: bool = True) -> str:
     itens = [(c["leads"], "lead" if c["leads"] == 1 else "leads", ""), (c["conversaram"], "conversaram", "conversa_pct"),
              (c["qualificados"], "qualificado" if c["qualificados"] == 1 else "qualificados", "qualificacao_pct"), (c["contratos"], "contrato" if c["contratos"] == 1 else "contratos", "conversao")]
@@ -114,7 +119,7 @@ def _diz(a: dict[str, str]) -> str:
 
 
 def _cartao(x: "_Ctx", c: dict[str, Any]) -> str:
-    return f'<article class="cri">{_im(c, x.imagens)}<div>{_selo(c)}<h3>{e(curto(c["nome"], 84))}</h3><p class="sub">{e(_onde(c))}</p>{_numeros(c)}{_diz(x.analise(c))}</div></article>'
+    return f'<article class="cri">{_im(c, x.imagens)}<div>{_selos(x, c)}<h3>{e(curto(c["nome"], 84))}</h3><p class="sub">{e(_onde(c))}</p>{_numeros(c)}{_diz(x.analise(c))}</div></article>'
 
 
 def _heroi(x: "_Ctx", c: dict[str, Any]) -> str:
@@ -338,7 +343,20 @@ def _motivos(x: _Ctx) -> list[str]:
     return [visual.cab("Por que o lead não virou contrato", bloco["texto"]),
             f'<div class="cx"><h3>{"Onde está o lead" if t["leads"] == 1 else f"Onde estão os {t['leads']} leads"}</h3><p class="sub">Cada lead conta uma vez, na situação em que está hoje</p><div class="pilha">{pilha}</div><div class="chips num">{chips}</div></div>',
             f'<div class="cx"><h3>O motivo de cada um</h3><p class="sub">Do mais comum ao menos comum, na cor do grupo</p><div class="mot">{barras}</div></div>',
-            f'<div class="cx"><h3 class="so">O que isso quer dizer</h3>{_lista(bloco["achados"])}</div>']
+            _atencao(x), f'<div class="cx"><h3 class="so">O que isso quer dizer</h3>{_lista(bloco["achados"])}</div>']
+
+
+def _atencao(x: _Ctx) -> str:
+    """Quantos leads pararam na triagem e em quais criativos isso é pior."""
+    k, n, ruins = calculo.na_triagem(x.t), x.t["leads"], calculo.pontos_de_atencao(x.d)
+    if n < calculo.MIN_VOLUME or not k:
+        return ""
+    linhas = "".join(f'<tr><td>{e(curto(c["nome"], 46))}</td><td>{c["leads"]}</td><td>{c["parados"]} <small>({pc(c["pct"])})</small></td><td>{c["qualificados"]}</td></tr>' for c in ruins[:4])
+    corpo = (f'<table class="at"><tr><th>Criativo</th><th>Leads</th><th>Pararam na triagem</th><th>Qualificados</th></tr>{linhas}</table>'
+             f'<p class="sub atn">{"Este anúncio chama" if len(ruins) == 1 else "Estes anúncios chamam"} a atenção, mas {"traz" if len(ruins) == 1 else "trazem"} pouca gente com o caso. O problema está mais no anúncio ou no público do que no atendimento: nos outros criativos a mesma triagem segura mais gente.</p>'
+             if ruins else '<p class="sub atn">Nenhum criativo perde bem mais gente que os outros nesta etapa.</p>')
+    return (f'<div class="cx atx"><h3>Leads parados na triagem (SDR){" <span class='selo ruim'>Ponto de atenção</span>" if ruins else ""}</h3>'
+            f'<p class="sub">{k} dos {n} leads ({pc(pct(k, n))}) mandaram só a primeira mensagem ou pararam no meio das perguntas</p>{corpo}</div>')
 
 
 def _publico(x: _Ctx) -> list[str]:

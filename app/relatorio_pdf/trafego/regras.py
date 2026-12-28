@@ -19,7 +19,7 @@ from typing import Any
 
 from app.relatorio_pdf.trafego import ideias
 from app.relatorio_pdf.trafego.motivos import simples
-from app.relatorio_pdf.trafego.calculo import (CERTEZA, COBERTURA_BOA, CONVERSAO_NENHUMA, DIAS_PARA_CONDENAR, MIN_COMPARACAO, MIN_CONDENAR, MIN_VOLUME, VOLUME_ALTO, cartoes,
+from app.relatorio_pdf.trafego.calculo import (CERTEZA, COBERTURA_BOA, CONVERSAO_NENHUMA, DIAS_PARA_CONDENAR, MIN_COMPARACAO, MIN_CONDENAR, MIN_VOLUME, VOLUME_ALTO, cartoes, na_triagem,
                                                chance_maior, curto, num, pc, pct, plural)
 
 GESTOR, EQUIPE, ESCRITORIO = "Gestor de tráfego", "Equipe do escritório", "Escritório"
@@ -147,7 +147,7 @@ def _criativo(d: dict[str, Any], c: dict[str, Any]) -> dict[str, str]:
         fazer = f"Criar um anúncio novo e {filtro}." + (f" O mesmo texto roda em {c['anuncios']} anúncios: deixar um só." if c["anuncios"] >= 3 else "")
     elif c["dias_no_ar"] < DIAS_PARA_CONDENAR and n >= MIN_CONDENAR and c["situacao"] != "promissor":
         dia = c["desde"]
-        por_que = f"Primeiro lead em {dia[8:10]}/{dia[5:7]}: ainda é cedo para julgar. {quali}." + (" Boa parte chegou no feriado." if _nos_feriados(d, c) >= 0.4 * n else "")
+        por_que = f"Primeiro lead em {dia[8:10]}/{dia[5:7]}, e {'o começo está fraco' if _qualifica_pouco(c) else 'ainda é cedo para julgar'}. {quali}." + (" Boa parte chegou no feriado." if _nos_feriados(d, c) >= 0.4 * n else "")
         fazer = (f"Analisar no Gerenciador o público e quanto ele já gastou. Se completar {DIAS_PARA_CONDENAR} dias com tão pouco lead qualificado, pausar." if _qualifica_pouco(c) else
                  f"Não editar nem desligar ainda. Decidir quando ele completar {DIAS_PARA_CONDENAR} dias no ar.")
     elif c["situacao"] == "trouxe":
@@ -460,7 +460,7 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
     if fraco:
         por(f"Analisar o criativo “{curto(fraco['nome'], 40)}”",
             f"Trouxe {fraco['leads']} leads e só {plural(fraco['qualificados'], 'qualificado', 'qualificados')}. Nos outros anúncios, {pc(fraco['outros']['qualificacao_pct'])} dos leads são qualificados.",
-            "Verificar no Gerenciador quanto ele já gastou, a idade e a região de quem clica" + (f" e quais das {fraco['anuncios']} cópias dele gastam mais" if fraco["anuncios"] > 1 else "")
+            (f"{na_triagem(fraco)} pararam na triagem. " if na_triagem(fraco) > fraco["leads"] / 2 else "") + "Verificar no Gerenciador quanto ele já gastou, a idade e a região de quem clica" + (f" e quais das {fraco['anuncios']} cópias dele gastam mais" if fraco["anuncios"] > 1 else "")
             + ". Se ele tirou verba dos que fecham, baixar a dele.", GESTOR, terca, f"Mais qualificados até completar {DIAS_PARA_CONDENAR} dias. Se não, pausar" if fraco["dias_no_ar"] < DIAS_PARA_CONDENAR else "Mais qualificados no próximo relatório. Se não, pausar")
     if quiz := _quiz_fecha_mais(d):
         por("Testar mais verba no Inlead", f"O quiz fechou {quiz['contratos']} contratos em {quiz['leads']} leads ({pc(quiz['conversao'])}). O anúncio direto no WhatsApp fechou {t['contratos']} em {n} ({pc(t['conversao'])}).",

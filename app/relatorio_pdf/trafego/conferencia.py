@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.relatorio_pdf.trafego import oab
-from app.relatorio_pdf.trafego.calculo import COBERTURA_BOA, DIAS_PARA_CONDENAR, MIN_CONDENAR, MIN_VOLUME, cartoes, pct
+from app.relatorio_pdf.trafego.calculo import COBERTURA_BOA, DIAS_PARA_CONDENAR, MIN_CONDENAR, MIN_VOLUME, cartoes, na_triagem, pct, pontos_de_atencao
 from app.relatorio_pdf.trafego.motivos import simples
 
 MIN_AJUSTES, MAX_AJUSTES = 4, 6
@@ -175,6 +175,9 @@ def permitidos(d: dict[str, Any], criativo: dict[str, Any] | None = None) -> Num
             s.etapas["contratos"] |= _jeitos(pct(i["contratos"], i["n"]))
         s.par(p["respostas"], t["leads"])
         s.par(p["assinaram"], p["respostas"])
+    s.par(na_triagem(t), t["leads"], True)
+    for c in pontos_de_atencao(d):
+        s.par(c["parados"], c["leads"], True)
     if quiz := d.get("inlead"):
         for x in (quiz["total"], *quiz["anuncios"], *quiz["posicoes"]):
             _linha(s, x, quiz["total"])

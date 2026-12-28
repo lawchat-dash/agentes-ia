@@ -365,7 +365,7 @@ def test_a_semana_que_mudou_aparece_no_relatorio():
     c = por_id(d, "999")
     assert (c["dias_no_ar"], c["estreou"], c["situacao"]) == (4, True, "observar") and d["novidade"]["novos"]["leads"] == 60
     a = regras.analisar(d)
-    assert "cedo para julgar" in a["criativos"][c["chave"]]["por_que"] and not any("no lugar de" in x["acao"] for x in a["ajustes"])
+    assert "começo está fraco" in a["criativos"][c["chave"]]["por_que"] and not any("no lugar de" in x["acao"] for x in a["ajustes"])
     assert "estre" in calculo.fatos(d)[0]
     mais_velho = montar(antigos + [l | {"id": f"v{i}", "criado_em": l["criado_em"] - timedelta(days=6)} for i, l in enumerate(novo)] + novo)
     assert por_id(mais_velho, "999")["situacao"] == "sem_retorno"
@@ -415,3 +415,16 @@ def test_pagina_do_inlead_so_para_quem_usa():
     assert "Leads do Inlead" in pagina and "{{ad.name}}" in pagina and "Analisar primeiro “betim”" in pagina and "<b>x</b>" not in pagina
     assert conferencia.conferir(d | {"inlead": quiz}, regras.analisar(d | {"inlead": quiz}))["problemas"] == []
     assert any("Inlead" in x["acao"] for x in regras.analisar(d | {"inlead": quiz})["ajustes"])
+
+
+def test_ponto_de_atencao_e_o_criativo_que_perde_gente_na_triagem():
+    """Dono, 28/12: muitos leads parados no SDR apontam o anúncio ruim, e o relatório mostra qual."""
+    bom = [lead(i, "111", "Moto", "Acidente de moto", dia=i % 7, nivel=2, resp=5) for i in range(30)]
+    ruim = [lead(100 + i, "222", "Mão", "Perda de dedo", dia=i % 7, nivel=1, resp=0) for i in range(30)]
+    d = montar(bom + ruim)
+    achou = calculo.pontos_de_atencao(d)
+    assert [(c["leads"], c["parados"]) for c in achou] == [(30, 30)]
+    a = regras.analisar(d)
+    pagina = desenho.desenhar(d, a, {}, False)
+    assert "Leads parados na triagem (SDR)" in pagina and "Ponto de atenção" in pagina and conferencia.conferir(d, a)["problemas"] == []
+    assert calculo.pontos_de_atencao(montar(bom)) == []

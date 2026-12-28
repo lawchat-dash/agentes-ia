@@ -547,6 +547,25 @@ def montar(leads: list[dict[str, Any]], de: date, ate: date, agora: datetime, es
     }
 
 
+def na_triagem(x: dict[str, Any]) -> int:
+    """Quem parou na triagem (o SDR): mandou só a primeira mensagem ou sumiu no meio das perguntas."""
+    return sum(m["n"] for m in x.get("motivos") or [] if m["codigo"] in ("so_abriu", "parou"))
+
+
+def pontos_de_atencao(d: dict[str, Any]) -> list[dict[str, Any]]:
+    """Os criativos que perdem gente demais na triagem (dono, 28/12): volume, mais da metade parada ali, acima dos outros
+    anúncios e com menos qualificados que eles. Do que mais perde ao que menos perde."""
+    t, total, saida = d["total"], na_triagem(d["total"]), []
+    for c in d["criativos"]:
+        n, k, fora = c["leads"], na_triagem(c), t["leads"] - c["leads"]
+        if n < MIN_VOLUME or fora < MIN_VOLUME or c["situacao"] == "resultado":
+            continue
+        q_fora = pct(t["qualificados"] - c["qualificados"], fora) or 0
+        if k > n / 2 and chance_maior(k, n, total - k, fora) >= 0.8 and (c["qualificacao_pct"] or 0) < q_fora:
+            saida.append({"chave": c["chave"], "nome": c["nome"], "leads": n, "parados": k, "pct": pct(k, n), "pct_outros": pct(total - k, fora), "qualificados": c["qualificados"]})
+    return sorted(saida, key=lambda c: (-c["parados"], c["nome"]))
+
+
 def fatos(d: dict[str, Any]) -> list[str]:
     """O que aconteceu no período e muda o jeito de ler os números. Vai na capa, em qualquer análise."""
     saida = []
