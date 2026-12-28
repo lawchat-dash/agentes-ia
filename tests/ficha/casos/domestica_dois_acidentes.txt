@@ -1,0 +1,54 @@
+📋 Ficha Cadastral (Auxílio Acidente)
+
+DADOS DO CLIENTE
+Nome completo: Rosângela Aparecida Nunes
+CPF: 390.533.447-05
+RG: NÃO INFORMADO
+Data de nascimento: 03/09/1981
+Endereço completo: Rua Sete, 45, fundos, Vila Tibério, Ribeirão Preto/SP, CEP 14050-045
+Telefone / WhatsApp: (16) 99111-2222
+E-mail: NÃO INFORMADO
+Estado civil: Solteira
+Profissão: Empregada doméstica
+Sexo: FEMININO
+Nacionalidade: NÃO INFORMADO
+Senha do MEU INSS: NÃO INFORMADO
+
+QUALIDADE DE SEGURADO (na data do acidente)
+Categoria: DOMÉSTICO
+Empregador / função: Marlene C. Prado (casa de família); empregada doméstica
+Período do vínculo (admissão a saída): Trabalha desde 2019, registrada em 2020; ainda trabalha lá
+
+FATO GERADOR E LESÃO
+Natureza do fato gerador: ACIDENTE DE TRABALHO (B94)
+Data do acidente / início da doença: 17/10/2024
+Descrição do acidente: Estava em cima da escada limpando o vidro da sala, a escada escorregou no piso molhado e ela caiu de lado em cima do braço esquerdo
+Profissão habitual à época do acidente: Empregada doméstica
+Lesão / parte do corpo: Fratura do punho esquerdo em dois lugares (fratura do rádio)
+CID da sequela: NÃO INFORMADO
+Houve cirurgia / material de osteossíntese: SIM, cirurgia com colocação de placa
+Sequela consolidada e definitiva: NÃO INFORMADO
+Limitações na atividade habitual: Punho não dobra como antes; sem força para torcer pano e carregar balde; dor
+
+AUXÍLIO DOENÇA
+Recebeu auxílio-doença devido ao acidente sofrido: SIM
+NB: NÃO INFORMADO
+Requerimento administrativo de AA: NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO ACIDENTE SOFRIDO
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG, CPF e comprovante de endereço: NÃO INFORMADO
+CTPS Digital / CNIS: NÃO INFORMADO
+Carta de concessão/cessação do benefício anterior: NÃO INFORMADO
+Laudo pericial administrativo (SABI): NÃO INFORMADO
+Relatório médico atualizado e exames: DISPONÍVEL/MENCIONADO
+Atestados / CAT: DISPONÍVEL/MENCIONADO
+Atendido por / Data: Júlia / 26/12/2026
+
+OBSERVAÇÕES
+- Cliente teve outro acidente, de moto, em 2015 (clavícula) e perguntou se dá para pedir também.
+- Cliente disse: "recebi de novembro ate fevereiro / fevereiro de 2025"
+- Falta a carta de concessão/cessação do auxílio-doença e a CTPS.

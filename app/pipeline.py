@@ -3114,9 +3114,10 @@ class Atendimento:
         completo = _sem_eco_importado(lido)
         historico = _sem_eco_importado(lido[-memoria.JANELA:])
 
-        def falas(mensagens: list[Any]) -> list[dict[str, str]]:
+        def falas(mensagens: list[Any]) -> list[dict[str, Any]]:
+            # "quando" é do motor (quem volta horas depois com "bom dia"); a IA lê só autor e texto.
             return [{"autor": "você" if m.autor == "ia" else ("atendente" if m.autor == "humano" else m.autor),
-                     "texto": m.para_a_ia()} for m in mensagens if m.para_a_ia()]
+                     "texto": m.para_a_ia(), "quando": getattr(m, "enviada_em", None)} for m in mensagens if m.para_a_ia()]
         modelos = agente.config.get("modelos", {})
         produto = produtos.carregar(agente.produto, agente.config)
         etapa_atual = agente.etapa(etapa)

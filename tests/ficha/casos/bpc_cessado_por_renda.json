@@ -1,0 +1,305 @@
+{
+ "slug": "bpc-suspenso-v2",
+ "agente": "Emma",
+ "whatsapp": "5519998887766",
+ "contrato": {
+  "nome": "Aline Cristina Moreira",
+  "cpf": "93541134780",
+  "rg": "",
+  "estado_civil": "Casada",
+  "profissao": "Do lar",
+  "telefone": "19998887766",
+  "email": "",
+  "endereco": "Rua das Palmeiras",
+  "numero": "250",
+  "complemento": "",
+  "bairro": "Jardim São Marcos",
+  "cidade": "Sumaré",
+  "estado": "SP",
+  "cep": "13170250",
+  "nomecompletomenor": "Lorenzo Moreira Dias",
+  "cpfdomenor": "16899535009"
+ },
+ "conversa": [
+  "C: Bom dia. Cortaram o BPC do meu filho e ainda tao cobrando devolução",
+  "A: Sinto muito por isso. Aqui é a Emma. Você sabe o motivo que apareceu pro corte?",
+  "C(áudio): falaram que a renda passou porque meu marido foi registrado em janeiro, ele ganha 2.300 de operador de empilhadeira, só que a gente gasta muito com o Lorenzo, é fralda, é fono, a terapia ABA que o convênio não cobre, só de terapia é 900 por mês e de fralda uns 250",
+  "A: Faz quanto tempo que parou de cair?",
+  "C: o ultimo foi em julho",
+  "A: E hoje está caindo algum valor, ou parou tudo?",
+  "C: parou tudo",
+  "A: Pra eu já agilizar o seu caso aqui, me diz seu nome?",
+  "C: aline",
+  "A: Chegou alguma carta do INSS?",
+  "C(foto): Ofício do INSS de 18/08/2026: cessação do benefício 87/712.345.678-9 por superação de renda per capita familiar e cobrança de R$ 9.726,00 referente ao período de 02/2026 a 07/2026. Prazo de 30 dias para recurso à Junta de Recursos. Legível.",
+  "C: chegou essa ai",
+  "A: Vocês chegaram a recorrer?",
+  "C: eu fiz a defesa no cras em setembro com a assistente social, mas ate agora nada",
+  "A: Quem mora na casa com ele?",
+  "C: eu, meu marido Rodrigo, o Lorenzo e a bebe, Helena, de 1 ano",
+  "A: O Lorenzo tem qual diagnóstico?",
+  "C: autismo nivel 3 nao verbal, e epilepsia. tem 6 anos. o laudo é desse ano",
+  "A: O CadÚnico está atualizado?",
+  "C: ta, atualizei em fevereiro quando ele foi registrado. acho q foi isso q fez cortar",
+  "A: Última coisa: já tem advogado cuidando desse caso do corte?",
+  "C: nao",
+  "A: Em casos de corte por renda dá pra descontar os gastos com a condição. Por exemplo, uma família com renda de R$ 2.500 e R$ 1.200 de gastos fica dentro do limite. Me passa os dados dele?",
+  "C: Lorenzo Moreira Dias, cpf 168.995.350-09, nascido 02/10/2020",
+  "C: os meus: Aline Cristina Moreira 935.411.347-80",
+  "A: Contrato enviado!",
+  "C: Assinei. Ele recebia desde 2022"
+ ],
+ "itens": [
+  {
+   "campo": "Tipo de BPC",
+   "secao": "MODALIDADE DO BENEFÍCIO",
+   "trecho": "autismo nivel 3 nao verbal, e epilepsia",
+   "valor": "PESSOA COM DEFICIÊNCIA"
+  },
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Nome completo do menor: Lorenzo Moreira Dias",
+   "valor": "Lorenzo Moreira Dias"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "CPF do menor: 168.995.350-09",
+   "valor": "168.995.350-09"
+  },
+  {
+   "campo": "Data de nascimento / Idade",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "tem 6 anos ... nascido 02/10/2020",
+   "valor": "02/10/2020 (6 anos)"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Cortaram o BPC do meu filho",
+   "valor": "MASCULINO"
+  },
+  {
+   "campo": "Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP)",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Endereço completo: Rua das Palmeiras, 250, Jardim São Marcos, Sumaré/SP, CEP 13170-250",
+   "valor": "Rua das Palmeiras, 250, Jardim São Marcos, Sumaré/SP, CEP 13170-250"
+  },
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Nome completo: Aline Cristina Moreira",
+   "valor": "Aline Cristina Moreira"
+  },
+  {
+   "campo": "Parentesco com o requerente",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Cortaram o BPC do meu filho",
+   "valor": "Mãe"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "CPF: 935.411.347-80",
+   "valor": "935.411.347-80"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Estado civil: Casada",
+   "valor": "Casada"
+  },
+  {
+   "campo": "Profissão / ocupação atual",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Profissão: Do lar",
+   "valor": "Do lar"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Telefone: (19) 99888-7766",
+   "valor": "(19) 99888-7766"
+  },
+  {
+   "campo": "Situação atual",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "Ofício do INSS de 18/08/2026: cessação do benefício 87/712.345.678-9",
+   "valor": "CESSADO"
+  },
+  {
+   "campo": "NB (número do benefício)",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "cessação do benefício 87/712.345.678-9",
+   "valor": "87/712.345.678-9"
+  },
+  {
+   "campo": "Recebia o benefício desde",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "Ele recebia desde 2022",
+   "valor": "2022"
+  },
+  {
+   "campo": "Data do corte ou do último pagamento",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "o ultimo foi em julho ... referente ao período de 02/2026 a 07/2026",
+   "valor": "Último pagamento em 07/2026; ofício de cessação de 18/08/2026"
+  },
+  {
+   "campo": "Motivo informado",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "falaram que a renda passou porque meu marido foi registrado em janeiro",
+   "valor": "RENDA DA FAMÍLIA"
+  },
+  {
+   "campo": "Motivo nas palavras do cliente",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "falaram que a renda passou porque meu marido foi registrado em janeiro",
+   "valor": "Falaram que a renda passou porque o marido foi registrado em janeiro"
+  },
+  {
+   "campo": "Carta ou aviso do INSS",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "Ofício do INSS de 18/08/2026: cessação do benefício 87/712.345.678-9 por superação de renda per capita familiar e cobrança de R$ 9.726,00 referente ao período de 02/2026 a 07/2026. Prazo de 30 dias para recurso à Junta de Recursos",
+   "valor": "Ofício de 18/08/2026: cessação por superação de renda per capita familiar; cobrança de R$ 9.726,00 (02/2026 a 07/2026); prazo de 30 dias para recurso à Junta de Recursos"
+  },
+  {
+   "campo": "Defesa ou recurso já apresentado",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "eu fiz a defesa no cras em setembro com a assistente social, mas ate agora nada",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Data e resposta da defesa ou do recurso",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "eu fiz a defesa no cras em setembro com a assistente social, mas ate agora nada",
+   "valor": "Defesa feita no CRAS em setembro, com a assistente social; sem resposta até agora"
+  },
+  {
+   "campo": "Valor que ainda cai na conta",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "E hoje está caindo algum valor, ou parou tudo? ... parou tudo",
+   "valor": "Nenhum (parou tudo)"
+  },
+  {
+   "campo": "Cobrança de devolução pelo INSS",
+   "secao": "SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO",
+   "trecho": "Cortaram o BPC do meu filho e ainda tao cobrando devolução",
+   "valor": "SIM"
+  },
+  {
+   "campo": "CadÚnico",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "O CadÚnico está atualizado? ... ta, atualizei em fevereiro quando ele foi registrado",
+   "valor": "ATUALIZADO"
+  },
+  {
+   "campo": "Data da última atualização do CadÚnico",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "O CadÚnico está atualizado? ... ta, atualizei em fevereiro quando ele foi registrado",
+   "valor": "Fevereiro"
+  },
+  {
+   "campo": "Total de pessoas na residência",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "eu, meu marido Rodrigo, o Lorenzo e a bebe, Helena, de 1 ano",
+   "valor": "4"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "o Lorenzo ... tem 6 anos",
+   "valor": "Lorenzo Moreira Dias / titular / 6 anos / sem renda"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "eu, meu marido Rodrigo, o Lorenzo e a bebe, Helena, de 1 ano",
+   "valor": "Aline Cristina Moreira / mãe / idade não informada / do lar, sem renda"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "meu marido foi registrado em janeiro, ele ganha 2.300 de operador de empilhadeira",
+   "valor": "Rodrigo / pai / idade não informada / operador de empilhadeira, R$ 2.300"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "a bebe, Helena, de 1 ano",
+   "valor": "Helena / irmã / 1 ano / sem renda"
+  },
+  {
+   "campo": "O que mudou na casa ou na renda desde a concessão",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "falaram que a renda passou porque meu marido foi registrado em janeiro, ele ganha 2.300 de operador de empilhadeira",
+   "valor": "O marido foi registrado em janeiro e ganha R$ 2.300 como operador de empilhadeira"
+  },
+  {
+   "campo": "Gastos fixos por causa da condição",
+   "secao": "CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)",
+   "trecho": "é fralda, é fono, a terapia ABA que o convênio não cobre, só de terapia é 900 por mês e de fralda uns 250",
+   "valor": "Terapia ABA R$ 900 por mês e fraldas cerca de R$ 250 (total de R$ 1.150 por mês); fono"
+  },
+  {
+   "campo": "Diagnóstico / CID",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "autismo nivel 3 nao verbal, e epilepsia",
+   "valor": "Autismo nível 3, não verbal, e epilepsia"
+  },
+  {
+   "campo": "Possui laudo médico",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "o laudo é desse ano",
+   "valor": "SIM - ATUALIZADO"
+  },
+  {
+   "campo": "Tratamento e medicação",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "é fralda, é fono, a terapia ABA que o convênio não cobre",
+   "valor": "Fonoaudiologia e terapia ABA"
+  },
+  {
+   "campo": "Limitações e barreiras no dia a dia",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "autismo nivel 3 nao verbal ... é fralda",
+   "valor": "Não verbal; usa fralda"
+  },
+  {
+   "campo": "Carta de suspensão, cessação ou cobrança",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "Ofício do INSS de 18/08/2026: cessação do benefício",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Laudos médicos, relatórios e exames",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "o laudo é desse ano",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "Prazo de 30 dias para recurso à Junta de Recursos",
+   "texto": "Ofício de 18/08/2026 com prazo de 30 dias para recurso: conferir com urgência se o prazo já venceu."
+  },
+  {
+   "trecho": "cobrança de R$ 9.726,00 referente ao período de 02/2026 a 07/2026",
+   "texto": "Cobrança de devolução de R$ 9.726,00 (02/2026 a 07/2026)."
+  },
+  {
+   "trecho": "eu fiz a defesa no cras em setembro com a assistente social, mas ate agora nada",
+   "texto": "A defesa foi feita no CRAS em setembro, e não no INSS: conferir se foi protocolada."
+  },
+  {
+   "trecho": "Assinei. Ele recebia desde 2022",
+   "texto": "O benefício era recebido desde 2022."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta comprovante dos gastos com terapia e fraldas e o holerite do marido."
+  }
+ ]
+}

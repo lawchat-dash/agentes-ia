@@ -70,6 +70,8 @@ _COM_RESERVA = {"claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5"}
 # Teto de tokens de saída quando quem chama não pede outro (`gerar(max_tokens=...)`).
 MAX_TOKENS_OPENAI = 4000
 MAX_TOKENS_ANTHROPIC = 16000
+SAIDA_LONGA = {"contrato_ficha"}        # papéis fora da conversa que escrevem mais que o teto geral, com 2 min para isso
+TIMEOUT_SAIDA_LONGA_S = 120.0
 
 
 class ErroModelo(Exception):
@@ -415,6 +417,8 @@ class ModeloOpenAI:
             },
             max_completion_tokens=max_tokens or MAX_TOKENS_OPENAI,
         )
+        if papel in SAIDA_LONGA:                                   # 60 s não bastam para a ficha do contrato assinado inteira
+            parametros["timeout"] = openai.Timeout(max(timeout_da_ia(), TIMEOUT_SAIDA_LONGA_S), connect=5.0)
         # Chave do cache da OpenAI: pedidos com a mesma chave vão para a mesma máquina e reaproveitam o prefixo (inclusive
         # entre leads diferentes do mesmo agente). SDK antigo sem o parâmetro: vai pelo corpo do pedido.
         como = _como_passar_a_chave(self._cliente)
@@ -484,6 +488,8 @@ def proxima_tentativa_cortada(papel: str, modelo: str, temperatura: float | None
     """Teto e temperatura da 2ª tentativa depois de uma saída cortada: o dobro do teto (até o teto geral) e, no gpt-4
     (o extrator roda a 0), temperatura 0,3 para não cair no mesmo laço."""
     teto = min(2 * (max_tokens or MAX_TOKENS_OPENAI), MAX_TOKENS_OPENAI)
+    if papel in SAIDA_LONGA:
+        teto = max(teto, max_tokens or 0)                       # já pediu mais que o teto geral: não perde espaço
     temp = temperatura
     if str(modelo or "").startswith("gpt-4"):
         base = 0.0 if papel == "extrator" else (0.4 if temperatura is None else float(temperatura))

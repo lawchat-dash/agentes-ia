@@ -1,0 +1,71 @@
+📋 Ficha Cadastral (Pedido em Análise)
+
+DADOS DO CLIENTE (titular do pedido)
+Nome completo: Pedro Henrique Correia Lopes
+CPF: 123.456.789-09
+RG: NÃO INFORMADO
+Data de nascimento / Idade: 30/01/2015 (11 anos)
+Endereço completo: Rua Itapecerica, 900, apto 201 bl 3, Lagoinha, Belo Horizonte/MG, CEP 31210-900
+Telefone / WhatsApp: NÃO INFORMADO
+E-mail: NÃO INFORMADO
+Estado civil: NÃO INFORMADO
+Profissão: NÃO INFORMADO
+Sexo: MASCULINO
+Nacionalidade: NÃO INFORMADO
+Possui acesso ao aplicativo Meu INSS: SIM
+
+DADOS DO REPRESENTANTE LEGAL (se o titular for menor ou incapaz)
+Nome completo: Luciana Martins Correia
+Parentesco com o titular: Mãe
+CPF: 529.982.247-25
+RG: MG-9.876.543
+Estado civil: Solteira
+Profissão: Auxiliar de limpeza
+Telefone / WhatsApp: (31) 98765-1234
+E-mail: NÃO INFORMADO
+Possui termo de guarda, tutela ou curatela: NÃO INFORMADO
+
+PEDIDO NO INSS
+Benefício pedido: Pensão por morte (pelo pai)
+Situação do pedido: RECURSO SEM RESPOSTA
+Data de entrada do pedido: 12/2024
+Protocolo / NB: 44233.123456/2025-11 (recurso)
+Perícia médica ou avaliação social: NÃO SE APLICA
+Data da perícia ou da avaliação: NÃO INFORMADO
+Exigência em aberto: NÃO INFORMADO
+Meses sem pagamento: NÃO INFORMADO
+
+NEGATIVA ANTERIOR
+O INSS já negou este benefício: SIM
+Data e motivo da negativa: março; falta de qualidade de segurado do falecido (estava desempregado) (dito em 26/12/2026)
+Entrou com recurso: SIM
+Data do recurso: 22/04/2025
+
+DADOS DO BENEFÍCIO PEDIDO (preencher só o que se aplica)
+Problema de saúde / CID: NÃO SE APLICA
+Possui laudos ou atestados médicos: NÃO SE APLICA
+Pessoas na casa e renda da família: NÃO SE APLICA
+Falecido, parentesco e data do óbito: Anderson Lopes; pai do titular; faleceu em 11/2024 (acidente de carro)
+Trabalho ou benefício do falecido: Carteira assinada; soldador na Metalfer por 6 anos; saiu em 03/2024
+Tempo de contribuição, atividade insalubre ou rural: NÃO SE APLICA
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO MESMO PEDIDO
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG, CPF e comprovante de endereço: NÃO INFORMADO
+Comprovante do requerimento / protocolo do Meu INSS: DISPONÍVEL/MENCIONADO
+Carta de exigência ou de negativa: NÃO INFORMADO
+CTPS Digital / CNIS: NÃO INFORMADO
+Laudos médicos, relatórios e exames: NÃO INFORMADO
+Certidão de óbito, de casamento ou prova de união estável: NÃO INFORMADO
+Comprovante de inscrição no CadÚnico / NIS: NÃO INFORMADO
+Termo de guarda, tutela ou curatela (se aplicável): NÃO INFORMADO
+Atendido por / Data: Lorena / 26/12/2026
+
+OBSERVAÇÕES
+- O falecido tinha saído do emprego 8 meses antes do óbito: conferir a qualidade de segurado.
+- Os pais eram separados; a pensão é só para o filho.
+- O sindicato ajudou só no começo; ninguém acompanha o recurso.
+- Falta a certidão de óbito, a certidão de nascimento do menor e a carta de negativa.

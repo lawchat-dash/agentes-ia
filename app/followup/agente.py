@@ -1240,23 +1240,15 @@ def sistema_do_agente_do_lead(lead: dict[str, Any], config: regras.Config, passo
 # e se os honorários já foram apresentados; quem escreve continua sendo o agente da etapa.
 _AUTORES_DA_CASA = ("ia", "você", "automacao")
 _MIDIA_DE_HONORARIOS = re.compile(r"\[m[ií]dia enviada:[^\]]*honorari", re.I)
-_FALA_DE_HONORARIOS = re.compile(r"\bhonorari\w*|\bcobra(?:mos|m)?\b|\batrasad\w*|\bparcela\w*|\bescritorio recebe\b")
-_NUMERO_DE_HONORARIOS = re.compile(r"\d|%|\bpor cento\b|\bsalarios?\b")
+_EXPLICACAO_ENVIADA = re.compile(r"\[[^\]]*(?:como[-_ ]funciona|explicando)[^\]]*\]|\bcertinho como funciona\b", re.I)
 
 
 def honorarios_apresentados(historico: list[dict[str, Any]]) -> bool:
-    """O áudio de honorários do roteiro (o nome do arquivo na marca "[mídia enviada: ...]") ou um texto da casa que fala
-    de honorários com número ou percentual já está na conversa. "Só paga se for aprovado" sozinho não conta."""
-    for m in historico:
-        if m.get("autor") not in _AUTORES_DA_CASA:
-            continue
-        texto = str(m.get("texto") or "")
-        if _MIDIA_DE_HONORARIOS.search(texto):
-            return True
-        normal = _normal(texto)
-        if _FALA_DE_HONORARIOS.search(normal) and _NUMERO_DE_HONORARIOS.search(normal):
-            return True
-    return False
+    """O áudio, o vídeo ou o texto que diz quanto o escritório cobra já está na conversa. "Só paga se for aprovado" sozinho não
+    conta, nem "parcelas de mais de 5 anos podem ficar de fora" (27/12, Sousa & Costa a3c6e205)."""
+    from app.cerebro import conta_honorarios
+
+    return conta_honorarios.ja_apresentados([str(m.get("texto") or "") for m in historico or [] if m.get("autor") != "lead"])
 
 
 # 17/12 (noite, Renata c8e9d28b): "Bom dia", "Blz" e "Kk" depois da pergunta da data não a respondem; o toque tratou
@@ -1612,6 +1604,9 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None, toque:
         linhas.append("Os honorários ainda NÃO foram apresentados a esta pessoa: não peça para começar a ficha e não fale "
                       "de ficha, dados, contrato ou formalização. "
                       + ("Retome a pergunta pendente." if pendente else
+                         "O benefício já foi explicado: não explique de novo. Ofereça explicar como funcionam os honorários."
+                         if any(_EXPLICACAO_ENVIADA.search(str(m.get("texto") or "")) for m in historico or []
+                                if m.get("autor") != "lead") else
                          "Retome pelo primeiro passo do seu roteiro: ofereça explicar como o benefício funciona."))
     linhas = [linha for linha in linhas if linha]
     return "(sistema) " + " ".join(linhas) if linhas else ""

@@ -1,0 +1,69 @@
+📋 Ficha Cadastral (Acidente de Trabalho)
+
+DADOS DO CLIENTE
+Nome completo: Cleiton Batista Ramos
+CPF: 111.444.777-35
+RG: 4.321.987 DGPC/GO
+Data de nascimento: NÃO INFORMADO
+Endereço completo: Rua JC 12, 0, Qd 20 Lt 5, Jardim das Oliveiras, Senador Canedo/GO, CEP 75250-000
+Telefone / WhatsApp: (62) 99111-2233
+E-mail: NÃO INFORMADO
+Estado civil: Casado
+Profissão: Açougueiro
+Sexo: MASCULINO
+Nacionalidade: NÃO INFORMADO
+
+VÍNCULO DE TRABALHO (na data do acidente ou do início da doença)
+Tipo de vínculo: AUTÔNOMO, MEI, PJ OU APLICATIVO
+Empregador / função: Frigorífico Boi Forte (Senador Canedo); desossa
+Tipo de empregador: EMPRESA PARTICULAR
+Período do vínculo (admissão a saída): 6 anos; saiu em 08/2026
+Como era o trabalho sem registro ou como MEI/PJ: Nos 2 primeiros anos com carteira; em 2022 mandaram todo mundo abrir MEI e continuou igual, mesmo horário, mesmo encarregado, batia ponto
+Situação atual na empresa: JÁ SAIU
+Data e forma da saída: 08/2026; dispensado quando voltou da cirurgia
+
+ACIDENTE OU DOENÇA DO TRABALHO
+Natureza do fato gerador: DOENÇA CAUSADA OU AGRAVADA PELO TRABALHO
+Data do acidente / início da doença: 2022 (piorou no ano passado) (dito em 26/12/2026)
+Descrição do acidente ou da doença: Trabalhava na desossa, com faca o dia inteiro, 9 a 10 horas por dia em pé na câmara fria, sem pausa, com meta de 120 peças por hora; começou a sentir o ombro direito travar e formigamento na mão
+Onde estava na hora: Na desossa, na câmara fria
+Transporte no trajeto: NÃO SE APLICA
+O que faltou da empresa, na visão do cliente: Sem pausas, sem ginástica laboral e sem rodízio; levou atestado várias vezes e o encarregado Jonas dizia que era frescura
+Testemunhas citadas: Tiago (colega de trabalho)
+
+LESÃO E CONSEQUÊNCIAS
+Lesão / parte do corpo: Tendinite no ombro direito e síndrome do túnel do carpo nos dois punhos
+CID: NÃO INFORMADO
+Houve cirurgia / material de osteossíntese: SIM, operou o punho direito em maio; o esquerdo está na fila do SUS
+Ficou afastado do trabalho: SIM
+Tempo de afastamento: 40 dias, por atestado, depois da cirurgia
+Sequela consolidada e definitiva: NÃO - EM TRATAMENTO
+Limitações na atividade habitual: Não consegue levantar o braço acima do ombro; a mão direita perdeu a força e deixa cair as coisas
+
+CAT E INSS
+CAT emitida: NÃO INFORMADO
+Recebeu auxílio-doença devido ao acidente sofrido: NÃO
+NB: NÃO INFORMADO
+Outro benefício do INSS que recebe hoje: NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR CONTRA A EMPRESA
+Já teve processo ou acordo com o mesmo objeto: NÃO
+Número do processo: NÃO INFORMADO
+Processo contra a empresa por outro motivo: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG, CPF e comprovante de endereço: NÃO INFORMADO
+CTPS Digital / contrato de trabalho: NÃO INFORMADO
+CAT: NÃO INFORMADO
+Termo de rescisão (TRCT): DISPONÍVEL/MENCIONADO
+Holerites / comprovantes de pagamento: NÃO INFORMADO
+Relatório médico, exames e atestados: DISPONÍVEL/MENCIONADO
+Carta de concessão/cessação do benefício do INSS: NÃO INFORMADO
+Fotos, vídeos, mensagens ou boletim de ocorrência: DISPONÍVEL/MENCIONADO
+Atendido por / Data: Renata / 26/12/2026
+
+OBSERVAÇÕES
+- Assinou um papel de quitação na saída e recebeu R$ 3 mil: conferir se há acordo que impeça a ação.
+- Desde 2022 trabalhou como MEI para a mesma empresa, com horário, encarregado e ponto: trabalho sem registro.
+- Saiu da empresa em 08/2026: conferir o prazo de 2 anos (Art. 7º, XXIX, da Constituição Federal).
+- Falta a CAT, os holerites e a carteira de trabalho.

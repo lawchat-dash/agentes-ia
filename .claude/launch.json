@@ -195,6 +195,18 @@
         "8032"
       ],
       "port": 8032
+    },
+    {
+      "name": "exportar-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.exportar_conversa.demo:app",
+        "--port",
+        "8034"
+      ],
+      "port": 8034
     }
   ]
 }

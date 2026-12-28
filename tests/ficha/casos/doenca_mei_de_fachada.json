@@ -1,0 +1,275 @@
+{
+ "slug": "acidente-de-trabalho-v2",
+ "agente": "Renata",
+ "whatsapp": "5562991112233",
+ "contrato": {
+  "nome": "Cleiton Batista Ramos",
+  "cpf": "11144477735",
+  "rg": "4.321.987 DGPC/GO",
+  "estado_civil": "Casado",
+  "profissao": "Açougueiro",
+  "telefone": "62991112233",
+  "email": "",
+  "endereco": "Rua JC 12",
+  "numero": "0",
+  "complemento": "Qd 20 Lt 5",
+  "bairro": "Jardim das Oliveiras",
+  "cidade": "Senador Canedo",
+  "estado": "GO",
+  "cep": "75250000"
+ },
+ "conversa": [
+  "C: boa noite, trabalhei 6 anos num frigorífico e fiquei com problema no ombro e no punho, a empresa nunca me deu nada",
+  "A: Oi! Aqui é a Renata. Desde quando, mais ou menos, isso começou a te atrapalhar?",
+  "C: começou a doer em 2022 mas piorou msm ano passado",
+  "A: Antes de continuar, me diz seu nome?",
+  "C: Cleiton",
+  "A: E como isso começou?",
+  "C(áudio): eu trabalhava na desossa né, era faca o dia inteiro, uns 9 10 hora por dia em pé na câmara fria sem pausa, a meta era 120 peça por hora, comecei a sentir o ombro direito travar e formigamento na mão, o médico falou que é tendinite no ombro e síndrome do túnel do carpo nos dois punho, operei o punho direito em maio e o esquerdo tá na fila do SUS",
+  "A: Você ainda trabalha nessa empresa?",
+  "C: nao, sai em agosto",
+  "A: Agosto de 2026?",
+  "C: isso. eles me dispensaram quando voltei da cirurgia",
+  "A: Hoje, ficou alguma dor ou dificuldade?",
+  "C: nao consigo levantar o braço acima do ombro e a mao direita perdeu a força, deixo cair as coisa",
+  "A: Você chegou a ficar afastado?",
+  "C: so 40 dias da cirurgia, por atestado. nao recebi nada do inss",
+  "A: Na época, você tinha carteira assinada nessa empresa?",
+  "C: os 2 primeiro ano sim. depois em 2022 eles mandaram todo mundo abrir mei e continuei igual, mesmo horario mesmo encarregado, batia ponto e tudo",
+  "A: A empresa sabia do problema e deixou de fazer alguma coisa?",
+  "C: sabia, eu levei atestado varias vezes e o encarregado Jonas falava q era frescura. nunca teve ginastica laboral nem rodizio",
+  "A: Você já tem advogado cuidando desse caso contra a empresa?",
+  "C: nao",
+  "A: E você já entrou com processo ou fez acordo na Justiça contra essa empresa?",
+  "C: nao. so assinei um papel de quitação quando sai, me deram 3 mil",
+  "A: Entendi. Em casos assim a indenização pode passar de R$ 50 mil, mas cada caso é um caso. Tem documentos?",
+  "C: tenho os exames, o laudo da cirurgia e as conversa do grupo do whatsapp do setor. e meu colega Tiago pode testemunhar",
+  "A: Me passa seu CPF?",
+  "C: 111.444.777-35",
+  "A: Contrato enviado!",
+  "C: assinado. o frigorifico é o Boi Forte de Senador Canedo"
+ ],
+ "itens": [
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Nome completo: Cleiton Batista Ramos",
+   "valor": "Cleiton Batista Ramos"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "CPF: 111.444.777-35",
+   "valor": "111.444.777-35"
+  },
+  {
+   "campo": "RG",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "RG: 4.321.987 DGPC/GO",
+   "valor": "4.321.987 DGPC/GO"
+  },
+  {
+   "campo": "Endereço completo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Endereço completo: Rua JC 12, 0, Qd 20 Lt 5, Jardim das Oliveiras, Senador Canedo/GO, CEP 75250-000",
+   "valor": "Rua JC 12, 0, Qd 20 Lt 5, Jardim das Oliveiras, Senador Canedo/GO, CEP 75250-000"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Telefone: (62) 99111-2233",
+   "valor": "(62) 99111-2233"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Estado civil: Casado",
+   "valor": "Casado"
+  },
+  {
+   "campo": "Profissão",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Profissão: Açougueiro",
+   "valor": "Açougueiro"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Estado civil: Casado",
+   "valor": "MASCULINO"
+  },
+  {
+   "campo": "Tipo de vínculo",
+   "secao": "VÍNCULO DE TRABALHO (na data do acidente ou do início da doença)",
+   "trecho": "depois em 2022 eles mandaram todo mundo abrir mei e continuei igual, mesmo horario mesmo encarregado, batia ponto e tudo",
+   "valor": "AUTÔNOMO, MEI, PJ OU APLICATIVO"
+  },
+  {
+   "campo": "Empregador / função",
+   "secao": "VÍNCULO DE TRABALHO (na data do acidente ou do início da doença)",
+   "trecho": "eu trabalhava na desossa né ... o frigorifico é o Boi Forte de Senador Canedo",
+   "valor": "Frigorífico Boi Forte (Senador Canedo); desossa"
+  },
+  {
+   "campo": "Tipo de empregador",
+   "secao": "VÍNCULO DE TRABALHO (na data do acidente ou do início da doença)",
+   "trecho": "o frigorifico é o Boi Forte de Senador Canedo",
+   "valor": "EMPRESA PARTICULAR"
+  },
+  {
+   "campo": "Período do vínculo (admissão a saída)",
+   "secao": "VÍNCULO DE TRABALHO (na data do acidente ou do início da doença)",
+   "trecho": "trabalhei 6 anos num frigorífico ... nao, sai em agosto ... Agosto de 2026? ... isso",
+   "valor": "6 anos; saiu em 08/2026"
+  },
+  {
+   "campo": "Como era o trabalho sem registro ou como MEI/PJ",
+   "secao": "VÍNCULO DE TRABALHO (na data do acidente ou do início da doença)",
+   "trecho": "os 2 primeiro ano sim. depois em 2022 eles mandaram todo mundo abrir mei e continuei igual, mesmo horario mesmo encarregado, batia ponto e tudo",
+   "valor": "Nos 2 primeiros anos com carteira; em 2022 mandaram todo mundo abrir MEI e continuou igual, mesmo horário, mesmo encarregado, batia ponto"
+  },
+  {
+   "campo": "Situação atual na empresa",
+   "secao": "VÍNCULO DE TRABALHO (na data do acidente ou do início da doença)",
+   "trecho": "Você ainda trabalha nessa empresa? ... nao, sai em agosto",
+   "valor": "JÁ SAIU"
+  },
+  {
+   "campo": "Data e forma da saída",
+   "secao": "VÍNCULO DE TRABALHO (na data do acidente ou do início da doença)",
+   "trecho": "nao, sai em agosto ... Agosto de 2026? ... isso. eles me dispensaram quando voltei da cirurgia",
+   "valor": "08/2026; dispensado quando voltou da cirurgia"
+  },
+  {
+   "campo": "Natureza do fato gerador",
+   "secao": "ACIDENTE OU DOENÇA DO TRABALHO",
+   "trecho": "fiquei com problema no ombro e no punho ... eu trabalhava na desossa né, era faca o dia inteiro",
+   "valor": "DOENÇA CAUSADA OU AGRAVADA PELO TRABALHO"
+  },
+  {
+   "campo": "Data do acidente / início da doença",
+   "secao": "ACIDENTE OU DOENÇA DO TRABALHO",
+   "trecho": "começou a doer em 2022 mas piorou msm ano passado",
+   "valor": "2022 (piorou no ano passado)"
+  },
+  {
+   "campo": "Descrição do acidente ou da doença",
+   "secao": "ACIDENTE OU DOENÇA DO TRABALHO",
+   "trecho": "eu trabalhava na desossa né, era faca o dia inteiro, uns 9 10 hora por dia em pé na câmara fria sem pausa, a meta era 120 peça por hora, comecei a sentir o ombro direito travar e formigamento na mão",
+   "valor": "Trabalhava na desossa, com faca o dia inteiro, 9 a 10 horas por dia em pé na câmara fria, sem pausa, com meta de 120 peças por hora; começou a sentir o ombro direito travar e formigamento na mão"
+  },
+  {
+   "campo": "Onde estava na hora",
+   "secao": "ACIDENTE OU DOENÇA DO TRABALHO",
+   "trecho": "eu trabalhava na desossa né, era faca o dia inteiro, uns 9 10 hora por dia em pé na câmara fria sem pausa",
+   "valor": "Na desossa, na câmara fria"
+  },
+  {
+   "campo": "Transporte no trajeto",
+   "secao": "ACIDENTE OU DOENÇA DO TRABALHO",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "O que faltou da empresa, na visão do cliente",
+   "secao": "ACIDENTE OU DOENÇA DO TRABALHO",
+   "trecho": "sabia, eu levei atestado varias vezes e o encarregado Jonas falava q era frescura. nunca teve ginastica laboral nem rodizio",
+   "valor": "Sem pausas, sem ginástica laboral e sem rodízio; levou atestado várias vezes e o encarregado Jonas dizia que era frescura"
+  },
+  {
+   "campo": "Testemunhas citadas",
+   "secao": "ACIDENTE OU DOENÇA DO TRABALHO",
+   "trecho": "e meu colega Tiago pode testemunhar",
+   "valor": "Tiago (colega de trabalho)"
+  },
+  {
+   "campo": "Lesão / parte do corpo",
+   "secao": "LESÃO E CONSEQUÊNCIAS",
+   "trecho": "o médico falou que é tendinite no ombro e síndrome do túnel do carpo nos dois punho",
+   "valor": "Tendinite no ombro direito e síndrome do túnel do carpo nos dois punhos"
+  },
+  {
+   "campo": "Houve cirurgia / material de osteossíntese",
+   "secao": "LESÃO E CONSEQUÊNCIAS",
+   "trecho": "operei o punho direito em maio e o esquerdo tá na fila do SUS",
+   "valor": "SIM, operou o punho direito em maio; o esquerdo está na fila do SUS"
+  },
+  {
+   "campo": "Ficou afastado do trabalho",
+   "secao": "LESÃO E CONSEQUÊNCIAS",
+   "trecho": "Você chegou a ficar afastado? ... so 40 dias da cirurgia, por atestado",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Tempo de afastamento",
+   "secao": "LESÃO E CONSEQUÊNCIAS",
+   "trecho": "so 40 dias da cirurgia, por atestado",
+   "valor": "40 dias, por atestado, depois da cirurgia"
+  },
+  {
+   "campo": "Sequela consolidada e definitiva",
+   "secao": "LESÃO E CONSEQUÊNCIAS",
+   "trecho": "o esquerdo tá na fila do SUS",
+   "valor": "NÃO - EM TRATAMENTO"
+  },
+  {
+   "campo": "Limitações na atividade habitual",
+   "secao": "LESÃO E CONSEQUÊNCIAS",
+   "trecho": "nao consigo levantar o braço acima do ombro e a mao direita perdeu a força, deixo cair as coisa",
+   "valor": "Não consegue levantar o braço acima do ombro; a mão direita perdeu a força e deixa cair as coisas"
+  },
+  {
+   "campo": "Recebeu auxílio-doença devido ao acidente sofrido",
+   "secao": "CAT E INSS",
+   "trecho": "nao recebi nada do inss",
+   "valor": "NÃO"
+  },
+  {
+   "campo": "Já teve processo ou acordo com o mesmo objeto",
+   "secao": "AÇÃO JUDICIAL ANTERIOR CONTRA A EMPRESA",
+   "trecho": "E você já entrou com processo ou fez acordo na Justiça contra essa empresa? ... nao. so assinei um papel de quitação quando sai, me deram 3 mil",
+   "valor": "NÃO"
+  },
+  {
+   "campo": "Termo de rescisão (TRCT)",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "so assinei um papel de quitação quando sai, me deram 3 mil",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Relatório médico, exames e atestados",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "tenho os exames, o laudo da cirurgia e as conversa do grupo do whatsapp do setor",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Fotos, vídeos, mensagens ou boletim de ocorrência",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "tenho os exames, o laudo da cirurgia e as conversa do grupo do whatsapp do setor",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "nao. so assinei um papel de quitação quando sai, me deram 3 mil",
+   "texto": "Assinou um papel de quitação na saída e recebeu R$ 3 mil: conferir se há acordo que impeça a ação."
+  },
+  {
+   "trecho": "depois em 2022 eles mandaram todo mundo abrir mei e continuei igual, mesmo horario mesmo encarregado, batia ponto e tudo",
+   "texto": "Desde 2022 trabalhou como MEI para a mesma empresa, com horário, encarregado e ponto: trabalho sem registro."
+  },
+  {
+   "trecho": "nao, sai em agosto",
+   "texto": "Saiu da empresa em 08/2026: conferir o prazo de 2 anos (Art. 7º, XXIX, da Constituição Federal)."
+  },
+  {
+   "trecho": "a indenização pode passar de R$ 50 mil",
+   "texto": "Indenização estimada acima de R$ 50 mil."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta a CAT, os holerites e a carteira de trabalho."
+  }
+ ]
+}

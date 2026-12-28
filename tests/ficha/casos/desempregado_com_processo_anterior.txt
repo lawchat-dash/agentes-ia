@@ -1,0 +1,56 @@
+📋 Ficha Cadastral (Auxílio Acidente)
+
+DADOS DO CLIENTE
+Nome completo: Wesley da Silva Moura
+CPF: 168.995.350-09
+RG: NÃO INFORMADO
+Data de nascimento: NÃO INFORMADO
+Endereço completo: Rua Projetada B, 12, casa 3, Campo Grande, Rio de Janeiro/RJ, CEP 23000-012
+Telefone / WhatsApp: (21) 98877-6655
+E-mail: wesley.moura@exemplo.com
+Estado civil: Casado
+Profissão: Entregador
+Sexo: MASCULINO
+Nacionalidade: NÃO INFORMADO
+Senha do MEU INSS: NÃO INFORMADO
+
+QUALIDADE DE SEGURADO (na data do acidente)
+Categoria: PERÍODO DE GRAÇA
+Empregador / função: Transportadora; conferente
+Período do vínculo (admissão a saída): 2017 a 01/2023
+
+FATO GERADOR E LESÃO
+Natureza do fato gerador: ACIDENTE DE QUALQUER NATUREZA - NÃO OCUPACIONAL (B36)
+Data do acidente / início da doença: 05/2023
+Descrição do acidente: Estava indo de moto buscar a filha na escola, um ônibus o fechou e ele caiu
+Profissão habitual à época do acidente: Conferente (estava desempregado na data do acidente)
+Lesão / parte do corpo: Ruptura do ligamento do joelho direito e fratura da tíbia
+CID da sequela: NÃO INFORMADO
+Houve cirurgia / material de osteossíntese: SIM, duas cirurgias: pino na primeira e reconstrução do ligamento na segunda
+Sequela consolidada e definitiva: NÃO INFORMADO
+Limitações na atividade habitual: Instabilidade no joelho; não consegue ficar muito tempo em pé nem agachar; dor ao subir escada; não consegue mais subir e descer de caminhão
+
+AUXÍLIO DOENÇA
+Recebeu auxílio-doença devido ao acidente sofrido: SIM
+NB: 641.234.567-8
+Requerimento administrativo de AA: NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO ACIDENTE SOFRIDO
+Já teve processo com o mesmo objeto: SIM
+Número do processo: Não lembra o número; Justiça Federal de Campo Grande; arquivado sem julgamento
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG, CPF e comprovante de endereço: NÃO INFORMADO
+CTPS Digital / CNIS: NÃO INFORMADO
+Carta de concessão/cessação do benefício anterior: NÃO INFORMADO
+Laudo pericial administrativo (SABI): NÃO INFORMADO
+Relatório médico atualizado e exames: DISPONÍVEL/MENCIONADO
+Atestados / CAT: NÃO INFORMADO
+Atendido por / Data: Júlia / 26/12/2026
+
+OBSERVAÇÕES
+- Recebeu 5 parcelas de seguro-desemprego depois da saída em 01/2023 (prorroga o período de graça).
+- Abriu MEI só depois do acidente, ano passado.
+- Processo anterior de 2024, com outro advogado, foi arquivado sem julgamento: conferir.
+- Cliente perguntou se consegue se aposentar mais cedo (fora do escopo).
+- Falta carta de concessão/cessação do auxílio-doença.

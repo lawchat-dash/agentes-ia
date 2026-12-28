@@ -1,0 +1,299 @@
+{
+ "slug": "bpc-loas-autismo-v2",
+ "agente": "Elisa",
+ "whatsapp": "5562981234567",
+ "contrato": {
+  "nome": "Maria das Dores Barbosa",
+  "cpf": "52998224725",
+  "rg": "5.123.456 SSP/GO",
+  "estado_civil": "Viúva",
+  "profissao": "Do lar",
+  "telefone": "62981234567",
+  "email": "",
+  "endereco": "Rua 14",
+  "numero": "300",
+  "complemento": "Qd 8 Lt 2",
+  "bairro": "Setor Garavelo",
+  "cidade": "Aparecida de Goiânia",
+  "estado": "GO",
+  "cep": "74930300",
+  "nacionalidade": "Brasileira",
+  "nomecompletomenor": "Kauã Miguel Barbosa Reis",
+  "cpfdomenor": "11144477735"
+ },
+ "conversa": [
+  "C: oi é sobre o loas do meu neto",
+  "A: Oi! Você é a mãe ou a responsável por ele?",
+  "C: sou a avó, ele mora comigo desde bebê. tenho a guarda dele",
+  "A: Antes de continuar, qual é o seu nome?",
+  "C: Maria das Dores mas todo mundo me chama de Dora",
+  "A: E qual é o nome dele?",
+  "C: Kauã Miguel",
+  "A: Qual a idade dele?",
+  "C: vai fazer 9 em março",
+  "A: Ele já tem laudo?",
+  "C(áudio): tem sim minha filha ele tem autismo e TDAH o laudo é da doutora Simone lá do CAPSi saiu em 2022 mas a escola pediu um novo e eu ainda não consegui consulta ele toma ritalina e risperidona de manhã e de noite",
+  "A: Ele já recebe algum benefício do INSS hoje?",
+  "C: nao. a mae dele pediu em 2021 e foi negado, depois ela foi embora pra Goiânia e largou ele",
+  "A: Você sabe o motivo da negativa?",
+  "C: nao sei te dizer nao",
+  "A: Quantas pessoas moram na casa com ele, contando com ele?",
+  "C: eu, ele e meu filho Josué",
+  "C: o Josué tem 31, ta preso desde agosto, entao agora é so eu e o menino",
+  "A: E quem recebe algum dinheiro por mês na casa?",
+  "C: eu recebo pensão do meu finado marido, 1 salario. e o bolsa familia q vem 150 por causa do menino",
+  "A: O pai dele ajuda com alguma coisa?",
+  "C: o pai nunca registrou",
+  "A: A família tem o CadÚnico atualizado?",
+  "C: tem, a moça do cras atualizou em novembro",
+  "A: Como é o dia a dia dele?",
+  "C: ele nao fica sozinho de jeito nenhum, foge, bate a cabeça na parede quando fica nervoso. na escola fica so 2 horas pq nao tem cuidadora",
+  "C(foto): Termo de guarda definitiva expedido pela Vara da Infância e Juventude de Aparecida de Goiânia em 12/06/2019, em favor de Maria das Dores Barbosa, referente ao menor Kauã Miguel Barbosa Reis. Legível.",
+  "A: Você já tem advogado nesse pedido?",
+  "C: nao tenho",
+  "A: Só pra você entender: o BPC paga um salário mínimo por mês, hoje R$ 1.621. Me passa o nome completo e o CPF dele?",
+  "C: Kaua Miguel Barbosa Reis 111.444.777-35",
+  "C: nasceu dia 22/03/2018",
+  "A: E os seus dados?",
+  "C: Maria das Dores Barbosa cpf 529.982.247-25",
+  "A: Contrato enviado!",
+  "C: assinei pelo celular da vizinha"
+ ],
+ "itens": [
+  {
+   "campo": "Tipo de BPC",
+   "secao": "MODALIDADE DO BENEFÍCIO",
+   "trecho": "ele tem autismo e TDAH",
+   "valor": "PESSOA COM DEFICIÊNCIA"
+  },
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Nome completo do menor: Kauã Miguel Barbosa Reis",
+   "valor": "Kauã Miguel Barbosa Reis"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "CPF do menor: 111.444.777-35",
+   "valor": "111.444.777-35"
+  },
+  {
+   "campo": "Data de nascimento / Idade",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "vai fazer 9 em março ... nasceu dia 22/03/2018",
+   "valor": "22/03/2018 (8 anos)"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "oi é sobre o loas do meu neto",
+   "valor": "MASCULINO"
+  },
+  {
+   "campo": "Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP)",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "Endereço completo: Rua 14, 300, Qd 8 Lt 2, Setor Garavelo, Aparecida de Goiânia/GO, CEP 74930-300",
+   "valor": "Rua 14, 300, Qd 8 Lt 2, Setor Garavelo, Aparecida de Goiânia/GO, CEP 74930-300"
+  },
+  {
+   "campo": "Possui NIS / inscrição no CadÚnico",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "A família tem o CadÚnico atualizado? ... tem, a moça do cras atualizou em novembro",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Frequenta escola / instituição",
+   "secao": "DADOS DO REQUERENTE (titular do benefício)",
+   "trecho": "na escola fica so 2 horas pq nao tem cuidadora",
+   "valor": "Sim, mas fica só 2 horas na escola porque não tem cuidadora"
+  },
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Nome completo: Maria das Dores Barbosa",
+   "valor": "Maria das Dores Barbosa"
+  },
+  {
+   "campo": "Parentesco com o requerente",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "sou a avó, ele mora comigo desde bebê. tenho a guarda dele",
+   "valor": "Avó (tem a guarda definitiva)"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "CPF: 529.982.247-25",
+   "valor": "529.982.247-25"
+  },
+  {
+   "campo": "RG",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "RG: 5.123.456 SSP/GO",
+   "valor": "5.123.456 SSP/GO"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Estado civil: Viúva",
+   "valor": "Viúva"
+  },
+  {
+   "campo": "Profissão / ocupação atual",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Profissão: Do lar",
+   "valor": "Do lar"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)",
+   "trecho": "Telefone: (62) 98123-4567",
+   "valor": "(62) 98123-4567"
+  },
+  {
+   "campo": "Diagnóstico / condição de saúde",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "ele tem autismo e TDAH",
+   "valor": "Autismo e TDAH"
+  },
+  {
+   "campo": "Possui laudo médico",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "o laudo é da doutora Simone lá do CAPSi saiu em 2022 mas a escola pediu um novo",
+   "valor": "SIM - DESATUALIZADO"
+  },
+  {
+   "campo": "Data de início da condição / do diagnóstico",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "o laudo é da doutora Simone lá do CAPSi saiu em 2022",
+   "valor": "2022 (data do laudo)"
+  },
+  {
+   "campo": "Faz tratamento / acompanhamento",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "o laudo é da doutora Simone lá do CAPSi",
+   "valor": "Acompanhamento no CAPSi com a Dra. Simone"
+  },
+  {
+   "campo": "Medicações em uso",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "ele toma ritalina e risperidona de manhã e de noite",
+   "valor": "Ritalina e risperidona, de manhã e de noite"
+  },
+  {
+   "campo": "Limitações e barreiras no dia a dia",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "ele nao fica sozinho de jeito nenhum, foge, bate a cabeça na parede quando fica nervoso. na escola fica so 2 horas pq nao tem cuidadora",
+   "valor": "Não fica sozinho, foge, bate a cabeça na parede quando fica nervoso; precisa de supervisão constante"
+  },
+  {
+   "campo": "Impedimento de longo prazo (2 anos ou mais)",
+   "secao": "DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)",
+   "trecho": "o laudo é da doutora Simone lá do CAPSi saiu em 2022",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Total de pessoas na residência",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "o Josué tem 31, ta preso desde agosto, entao agora é so eu e o menino",
+   "valor": "2 (a avó e o neto; o filho Josué está preso desde agosto)"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "eu recebo pensão do meu finado marido, 1 salario",
+   "valor": "Maria das Dores Barbosa / avó / idade não informada / pensão por morte de 1 salário mínimo"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "Kauã Miguel ... vai fazer 9 em março",
+   "valor": "Kauã Miguel / requerente / 8 anos / sem renda"
+  },
+  {
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "secao": "COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)",
+   "trecho": "o Josué tem 31, ta preso desde agosto",
+   "valor": "Josué / tio / 31 anos / preso desde agosto"
+  },
+  {
+   "campo": "Benefícios previdenciários/assistenciais no grupo familiar",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "eu recebo pensão do meu finado marido, 1 salario",
+   "valor": "Avó recebe pensão por morte do marido, 1 salário mínimo"
+  },
+  {
+   "campo": "Pensão alimentícia",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "O pai dele ajuda com alguma coisa? ... o pai nunca registrou",
+   "valor": "Não recebe; o pai nunca registrou a criança"
+  },
+  {
+   "campo": "Recebe ou recebia Bolsa Família / programas sociais",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "e o bolsa familia q vem 150 por causa do menino",
+   "valor": "Recebe Bolsa Família de R$ 150 por causa do menino"
+  },
+  {
+   "campo": "Renda familiar per capita estimada",
+   "secao": "RENDA FAMILIAR",
+   "trecho": "eu recebo pensão do meu finado marido, 1 salario. e o bolsa familia q vem 150 por causa do menino",
+   "valor": "Aproximadamente R$ 885,50 (R$ 1.771,00 para 2 pessoas)"
+  },
+  {
+   "campo": "Já houve requerimento de BPC para o requerente",
+   "secao": "HISTÓRICO ADMINISTRATIVO",
+   "trecho": "a mae dele pediu em 2021 e foi negado",
+   "valor": "NEGADO"
+  },
+  {
+   "campo": "Data do requerimento / da negativa",
+   "secao": "HISTÓRICO ADMINISTRATIVO",
+   "trecho": "a mae dele pediu em 2021 e foi negado",
+   "valor": "2021"
+  },
+  {
+   "campo": "Motivo da negativa",
+   "secao": "HISTÓRICO ADMINISTRATIVO",
+   "trecho": "Você sabe o motivo da negativa? ... nao sei te dizer nao",
+   "valor": "Não sabe informar"
+  },
+  {
+   "campo": "Comprovante de inscrição no CadÚnico / NIS",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "A família tem o CadÚnico atualizado? ... tem, a moça do cras atualizou em novembro",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Laudos médicos, relatórios e exames",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "o laudo é da doutora Simone lá do CAPSi saiu em 2022",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Termo de guarda / tutela (se aplicável)",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "Termo de guarda definitiva expedido pela Vara da Infância e Juventude de Aparecida de Goiânia em 12/06/2019",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "a mae dele pediu em 2021 e foi negado, depois ela foi embora pra Goiânia e largou ele",
+   "texto": "Pedido anterior feito pela mãe em 2021 foi negado; a mãe não mora com a criança."
+  },
+  {
+   "trecho": "eu recebo pensão do meu finado marido, 1 salario",
+   "texto": "Avó recebe pensão por morte de 1 salário mínimo: verificar se entra no cálculo da renda (art. 20, §14, Lei 8.742/93)."
+  },
+  {
+   "trecho": "saiu em 2022 mas a escola pediu um novo e eu ainda não consegui consulta",
+   "texto": "Laudo de 2022 desatualizado: providenciar laudo novo."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta certidão de nascimento do menor e comprovante de endereço."
+  }
+ ]
+}

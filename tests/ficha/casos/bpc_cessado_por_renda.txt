@@ -1,0 +1,84 @@
+📋 Ficha Cadastral (BPC Suspenso)
+
+MODALIDADE DO BENEFÍCIO
+Tipo de BPC: PESSOA COM DEFICIÊNCIA
+
+DADOS DO REQUERENTE (titular do benefício)
+Nome completo: Lorenzo Moreira Dias
+CPF: 168.995.350-09
+RG / Certidão de nascimento: NÃO INFORMADO
+Data de nascimento / Idade: 02/10/2020 (6 anos)
+Sexo: MASCULINO
+Estado civil: NÃO INFORMADO
+Profissão: NÃO INFORMADO
+Telefone: NÃO INFORMADO
+E-mail: NÃO INFORMADO
+Nacionalidade: NÃO INFORMADO
+Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP): Rua das Palmeiras, 250, Jardim São Marcos, Sumaré/SP, CEP 13170-250
+
+DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)
+Nome completo: Aline Cristina Moreira
+Parentesco com o requerente: Mãe
+CPF: 935.411.347-80
+RG: NÃO INFORMADO
+Estado civil: Casada
+Profissão / ocupação atual: Do lar
+Telefone / WhatsApp: (19) 99888-7766
+E-mail: NÃO INFORMADO
+Possui termo de guarda, tutela ou curatela: NÃO INFORMADO
+Possui acesso ao aplicativo Meu INSS: NÃO INFORMADO
+
+SUSPENSÃO OU CESSAÇÃO DO BENEFÍCIO
+Situação atual: CESSADO
+NB (número do benefício): 87/712.345.678-9
+Recebia o benefício desde: 2022
+Data do corte ou do último pagamento: Último pagamento em 07/2026; ofício de cessação de 18/08/2026
+Motivo informado: RENDA DA FAMÍLIA
+Motivo nas palavras do cliente: Falaram que a renda passou porque o marido foi registrado em janeiro
+Carta ou aviso do INSS: Ofício de 18/08/2026: cessação por superação de renda per capita familiar; cobrança de R$ 9.726,00 (02/2026 a 07/2026); prazo de 30 dias para recurso à Junta de Recursos
+Defesa ou recurso já apresentado: SIM
+Data e resposta da defesa ou do recurso: Defesa feita no CRAS em setembro, com a assistente social; sem resposta até agora (dito em 26/12/2026)
+Valor que ainda cai na conta: Nenhum (parou tudo)
+Cobrança de devolução pelo INSS: SIM
+
+CADÚNICO, GRUPO FAMILIAR E RENDA (todos que residem no mesmo domicílio)
+CadÚnico: ATUALIZADO
+Data da última atualização do CadÚnico: Fevereiro (dito em 26/12/2026)
+Total de pessoas na residência: 4
+Membro 1 – Nome / parentesco / idade / renda: Lorenzo Moreira Dias / titular / 6 anos / renda não informada
+Membro 2 – Nome / parentesco / idade / renda: Aline Cristina Moreira / mãe / idade não informada / do lar, sem renda
+Membro 3 – Nome / parentesco / idade / renda: Rodrigo / parentesco a conferir / idade não informada / operador de empilhadeira, R$ 2.300
+Membro 4 – Nome / parentesco / idade / renda: Helena / parentesco a conferir / 1 ano / renda não informada
+O que mudou na casa ou na renda desde a concessão: O marido foi registrado em janeiro e ganha R$ 2.300 como operador de empilhadeira
+Gastos fixos por causa da condição: Terapia ABA R$ 900 por mês e fraldas cerca de R$ 250; fono
+
+DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)
+Diagnóstico / CID: Autismo nível 3, não verbal, e epilepsia
+Possui laudo médico: SIM - ATUALIZADO
+Tratamento e medicação: Fonoaudiologia e terapia ABA
+Limitações e barreiras no dia a dia: Não verbal; usa fralda
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO BPC
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo / situação: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG e/ou CPF do requerente: NÃO INFORMADO
+RG e CPF do representante legal: NÃO INFORMADO
+Certidão de nascimento (se menor): NÃO INFORMADO
+Comprovante de endereço: NÃO INFORMADO
+Comprovante de inscrição no CadÚnico / NIS: NÃO INFORMADO
+Carta de suspensão, cessação ou cobrança: DISPONÍVEL/MENCIONADO
+Extrato de pagamento do benefício: NÃO INFORMADO
+Laudos médicos, relatórios e exames: DISPONÍVEL/MENCIONADO
+Comprovantes de renda do grupo familiar: NÃO INFORMADO
+Termo de guarda, tutela ou curatela (se aplicável): NÃO INFORMADO
+
+Atendido por / Data: Emma / 26/12/2026
+
+OBSERVAÇÕES
+- Ofício de 18/08/2026 com prazo de 30 dias para recurso: conferir com urgência se o prazo já venceu.
+- Cobrança de devolução de R$ 9.726,00 (02/2026 a 07/2026).
+- A defesa foi feita no CRAS em setembro, e não no INSS: conferir se foi protocolada.
+- O benefício era recebido desde 2022.
+- Falta comprovante dos gastos com terapia e fraldas e o holerite do marido.

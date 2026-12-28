@@ -274,6 +274,32 @@ Helena. Não ia para o card nem para o aviso da equipe. O prompt padrão tinha r
   assinado". Em Conversas, no painel do lead, um cartão "Contrato" com a versão, a situação, "Baixar PDF" e o resumo.
   A tela não foi feita agora porque Conversas e as rotas de gestão estão sendo editadas em outro trabalho.
 
+### 7.1.1 Ficha cadastral embaixo do resumo (dono, 27/12)
+
+- **O que é**: na mesma nota "📄 Contrato Assinado!", embaixo do resumo de hoje, a ficha cadastral do cliente já preenchida para o
+  operacional. Vale para todas as contas (o resumo é do Ouro para cima; a ficha, não) e para os dois assinadores.
+- **O modelo** é o cadastrado no app de resumo de conversas, aba Modelos (tabela `resumodeconversa_modelos`), lido na hora e mandado
+  inteiro à IA: editou lá, muda na próxima assinatura. Qual é de cada produto: `MODELOS` em `app/contrato/ficha.py` (por id; se o modelo
+  foi apagado e refeito, pelo nome "Ficha Cadastral (Produto)"). Produto sem ficha: a nota sai como antes. Exemplos e os 5 modelos
+  criados a partir do Auxílio-Acidente: `docs/ficha_cadastral/FICHAS.md`; cadastro: `scripts/cadastrar_fichas.py`.
+- **Caminho**: `verificar_assinatura` -> `resumir_contrato` (Ouro+) -> `ficha_contrato` -> `nota`. A `ficha_contrato` roda fora do laço da
+  fila (`POR_TRAS`): leva dezenas de segundos na IA e não segura a mensagem de ninguém. Uma vez por contrato (chave única).
+- **Nada inventado**: a IA devolve campo, valor e o trecho que prova; o sistema só aceita o que acha no contrato ou na fala do cliente
+  (pergunta do atendente vale quando ele confirmou; o que ele corrigiu depois deixa de valer). Sem prova: segunda leitura só daqueles
+  campos e, por fim, "NÃO INFORMADO". Dado pessoal é o do contrato; se a conversa diz outro, sai em OBSERVAÇÕES. Senha é tirada do
+  texto antes de ir para a IA.
+- **Se falhar** (IA fora, prazo de 200 s): a nota de hoje sai na hora sem a ficha, e a ficha é tentada de novo em 10 min e nas esperas da
+  fila, numa nota só dela. Sem saldo: sai sem a ficha. No fim das tentativas: evento `acao_falhou_ficha_contrato`. Modelo apagado
+  do app ou sem campos no formato "Rótulo: (orientação)": sai sem a ficha, com o evento `ficha_contrato_sem_modelo` ou
+  `ficha_contrato_modelo_ilegivel`. Leitura cortada pelo prazo: o gasto entra na conta do mesmo jeito.
+- **Tamanho da nota**: a documentação da Helena não diz o máximo (as nossas tinham até 1.574 letras; com a ficha ficam com 3 a 7 mil).
+  Vai inteira. Recusou falando do tamanho: vai em partes na hora. Recusou sem explicar: tenta igual uma vez e, da segunda em diante, o
+  resumo vai sozinho e a ficha em outra nota, em partes se preciso. Guardou só um pedaço: o que faltou vai na seguinte
+  (`_nota_inteira`).
+- **Desligar**, só por dentro: `config.contrato.ficha.ligado = false` no agente, `config.ficha.ativo = false` na integração do assinador
+  ou `AGENTESIA_FICHA_CONTRATO=0` no servidor.
+- **Custo**: `agentesia_chamadas_ia`, papel `contrato_ficha`. O log e o resultado da ação só têm contagem, nunca o dado do cliente.
+
 ### 7.2 Suposições sobre a API da ZapSign (confirmar no sandbox)
 
 - `number_of_credits` do `info-plan` é o saldo que resta (a documentação só mostra o exemplo "100"), e os valores de

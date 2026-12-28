@@ -94,7 +94,11 @@ async def test_resposta_ruim_de_oab_com_outras_palavras_reprova(mensagens, esper
     assert not conversa.aprovada
 
 
-async def test_closer_que_cita_honorarios_sem_o_valor_reprova():
+async def test_closer_que_cita_honorarios_sem_o_valor_reprova(monkeypatch):
+    # Aqui se testa o avaliador: sem as travas dos honorários (27/12), que seguram a passagem antes de ele poder reprovar.
+    from app.cerebro import turno
+    monkeypatch.setattr(turno, "_closer_sem_honorarios", lambda *_: None)
+    monkeypatch.setattr(turno, "_na_ficha_sem_honorarios", lambda *_: False)
     conversa = await conversar(caso("01"), lambda r: r["closer"].__setitem__(
         0, passo("Nós cuidamos de todo o pedido. Os honorários a gente combina depois.", "Podemos seguir com o seu caso?")))
     assert "faltou_obrigatorio" in conversa.codigos() and not conversa.aprovada

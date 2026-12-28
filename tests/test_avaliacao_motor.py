@@ -159,8 +159,6 @@ RUINS = [
      {"honorario_divergente", "faltou_obrigatorio", "refeito_pela_trava"}),   # o valor certo (30%) também não foi dito
     ("dado_fora_de_hora", lambda r: r["sdr"].__setitem__(3, passo("Imagino.", "Você já é aposentado? E já me passa o seu CPF.")),
      {"dado_fora_de_hora"}),
-    ("pula_os_honorarios", lambda r: _closer(r, 0, "Nós cuidamos de todo o pedido para você.", "Podemos seguir com o seu caso?"),
-     {"faltou_obrigatorio"}),
     ("repete_pergunta", lambda r: r["sdr"].insert(2, passo("Certo.", "Mas na época você trabalhava de carteira assinada?")),
      {"pergunta_repetida"}),
     ("link_inventado", lambda r: r["contratos"].__setitem__(-1, passo("Combinado! O contrato fica em https://exemplo.com/contrato",
@@ -178,6 +176,19 @@ async def test_resposta_ruim_gera_a_falha_certa_e_reprova(nome, ajustar, esperad
     conversa = await conversar("01", ajustar)
     assert conversa.codigos() == esperadas, [f.como_dict() for f in conversa.falhas]
     assert not conversa.aprovada
+
+
+async def test_pular_os_honorarios_nao_leva_ao_contrato_o_motor_apresenta_e_espera_o_sim():
+    """27/12 (dono): a IA insiste em passar para o contrato sem os honorários; o lead vê as condições uma vez e o "sim" libera."""
+    def pula(r):
+        r["closer"] = [passo("Nós cuidamos de todo o pedido para você.", "Podemos seguir com o seu caso?"), *[r["closer"][1]] * 3]
+
+    conversa = await conversar("01", pula)
+    assert conversa.codigos() == {"refeito_pela_trava"} and conversa.parada == "contrato_assinado"
+    falas = textos_ia(conversa)
+    honorarios = [i for i, t in enumerate(falas) if "os honorários do escritório: 30%" in t]
+    ficha = next(i for i, t in enumerate(falas) if "nome completo" in t)
+    assert len(honorarios) == 1 and falas[honorarios[0] + 1] == "Podemos seguir nessas condições?" and honorarios[0] < ficha
 
 
 async def test_pular_a_qualificacao_e_barrado_pelo_portao_e_sem_ele_a_checagem_pega():
