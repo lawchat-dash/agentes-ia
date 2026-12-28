@@ -53,7 +53,7 @@ const emReais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", cu
 /** O comando que a equipe cola no Claude Code (conta interna). A skill mora no projeto, então ele diz onde ela está. */
 const comando = (r?: Item) => "No projeto \"IA de atendimento\", rode git fetch e siga a skill relatorio-trafego do origin/main (.claude/skills/relatorio-trafego/SKILL.md) para analisar "
   + (r ? `o relatório ${r.id} (${r.escritorio}, ${periodo(r)}).` : "todos os relatórios de tráfego que estão aguardando o Claude, um cliente por vez.")
-  + " Se ainda estiver gerando, espere. Grave a análise sem me perguntar nada; não envie ao cliente.";
+  + " Grave a análise sem me perguntar nada; não envie ao cliente.";
 
 function useRepetir(ligado: boolean, ms: number, fn: () => void) {
   const atual = useRef(fn);
@@ -70,20 +70,38 @@ function useCopiar() {
   return (texto: string) => navigator.clipboard.writeText(texto).then(() => avisar("Comando copiado. Cole no Claude Code e envie."), () => avisar("Não deu para copiar. Selecione o texto do comando.", "bad"));
 }
 
-/** O comando, à vista: de um cliente só ou de todos os que esperam. */
-function Comando({ esperando, foco, aoEscolher }: { esperando: Item[]; foco: string | null; aoEscolher: (id: string | null) => void }) {
+const ETAPAS = ["Puxando os dados", "Mandar ao Claude", "Baixar o PDF"];
+
+/** O caminho do pedido (dono, 28/12): carrega os dados, mostra o comando, espera o Claude e entrega o PDF. Um cliente ou vários. */
+function Caminho({ alvo, esperando, aoVerTodos }: { alvo: Item[]; esperando: number; aoVerTodos: () => void }) {
   const copiar = useCopiar();
-  const um = esperando.find((r) => r.id === foco) ?? (esperando.length === 1 ? esperando[0] : undefined);
+  const validos = alvo.filter((r) => r.situacao !== "erro");
+  if (!validos.length) return null;
+  const um = validos.length === 1 ? validos[0] : undefined;
+  const gerando = validos.filter(calculando);
+  const faltam = validos.filter((r) => r.situacao === "aguardando_analise");
+  const etapa = gerando.length ? 0 : faltam.length ? 1 : 2;
   const texto = comando(um);
+  const agora = gerando.find((r) => r.situacao === "gerando");
+  const parte = um ? (um.total ? (um.feito ?? 0) / um.total : null) : (validos.length - gerando.length) / validos.length;
   return (
-    <div className="rp-claude">
+    <div className="rp-claude" aria-live="polite">
       <div className="rp-claude-topo">
-        <div><b>{um ? `Comando de ${um.escritorio}` : `Comando para os ${esperando.length} relatórios`}</b>
-          <p>Copie, cole no Claude Code e envie. Quando ele terminar, o botão de baixar aparece na lista.</p></div>
-        {esperando.length > 1 && um && <button type="button" className="btn" onClick={() => aoEscolher(null)}>Ver o de todos ({esperando.length})</button>}
+        <b>{um ? um.escritorio : `${validos.length} clientes`}<small>{periodo(validos[0])}</small></b>
+        {um && esperando > 1 && <button type="button" className="btn" onClick={aoVerTodos}>Ver os {esperando} que esperam</button>}
       </div>
-      <code className="rp-comando">{texto}</code>
-      <button type="button" className="btn pri" onClick={() => void copiar(texto)}><Copy size={15} />Copiar comando</button>
+      <ol className="rp-etapas">{ETAPAS.map((nome, i) => <li key={nome} className={i < etapa ? "feita" : i === etapa ? "agora" : ""} aria-current={i === etapa ? "step" : undefined}><i>{i < etapa ? <Check size={13} /> : i + 1}</i>{nome}</li>)}</ol>
+      {etapa === 0 && <>
+        <p><RefreshCw size={14} className="rp-gira" /> {um ? (um.situacao === "na_fila" ? "Na fila, começa em instantes." : andamento(um))
+          : `${validos.length - gerando.length} de ${validos.length} prontos${agora ? `. Agora: ${agora.escritorio}` : ""}.`} O comando aparece aqui quando terminar.</p>
+        <div className={`rp-barra ${parte === null ? "solta" : ""}`}><i style={parte === null ? undefined : { width: `${Math.round(100 * parte)}%` }} /></div></>}
+      {etapa === 1 && <>
+        <p>Copie, cole no Claude Code e envie. {um ? "" : faltam.length < validos.length ? `Já analisados: ${validos.length - faltam.length} de ${validos.length}. ` : ""}Quando ele terminar, esta tela mostra o PDF sozinha.</p>
+        <code className="rp-comando">{texto}</code>
+        <button type="button" className="btn pri" onClick={() => void copiar(texto)}><Copy size={15} />Copiar comando</button></>}
+      {etapa === 2 && (um ? um.pdf_em_dia ? <><p>Análise pronta.</p><a className="btn pri" href={`/api${BASE}/${um.id}/pdf`}><Download size={15} />Baixar PDF</a></>
+        : um.pdf_erro ? <p>{um.pdf_erro}</p> : <p><RefreshCw size={14} className="rp-gira" /> Análise pronta. Preparando o PDF…</p>
+        : <p>Análises prontas. Baixe o PDF de cada cliente na lista abaixo.</p>)}
     </div>
   );
 }
@@ -94,7 +112,7 @@ export function SecaoRelatoriosPdf({ tipo }: { tipo: string }) {
   const { ocupado, executar } = useAcao();
   const [confirmar, janela] = useConfirmar();
   const [sabado, setSabado] = useState(false);
-  const [foco, setFoco] = useState<string | null>(null);
+  const [pedidos, setPedidos] = useState<string[] | null>(null);              // o que a pessoa acabou de pedir; sem pedido, os que esperam
   const [aEnviar, setAEnviar] = useState<Aberto | null>(null);
   const copiar = useCopiar();
   const itens = useMemo(() => (dados?.relatorios ?? []).filter((r) => r.tipo === tipo), [dados, tipo]);
@@ -102,6 +120,7 @@ export function SecaoRelatoriosPdf({ tipo }: { tipo: string }) {
   const reler = useCallback(async () => {
     const r = await api<{ relatorios: Item[] }>(`${BASE}?leve=true`).catch(() => null);
     if (r) setDados((d) => d && { ...d, relatorios: r.relatorios });
+    return r?.relatorios ?? [];
   }, [setDados]);
   const andando = itens.some((r) => calculando(r) || imprimindo(r));
   useRepetir(andando || esperando.length > 0, andando ? 3500 : 15000, () => void reler());      // o Claude termina fora daqui: a lista percebe sozinha
@@ -110,12 +129,11 @@ export function SecaoRelatoriosPdf({ tipo }: { tipo: string }) {
   const gerarTodos = async () => {
     const r = await executar(() => enviar<{ criados: number }>(`${BASE}/semana`, { tipo }));
     if (!r) return;
-    setFoco(null);
     await executar(async () => r, r.criados ? `${r.criados} relatório${r.criados === 1 ? "" : "s"} na fila.` : esperando.length ? "Todos já foram pedidos: é só mandar o comando." : "Todas as contas com anúncio já têm o relatório dessa semana.");
-    void reler();
+    setPedidos((await reler()).filter((x) => x.tipo === tipo && esperaClaude(x)).map((x) => x.id));
   };
   const fazer: Fazer = {
-    comando: (r) => { setFoco(r.id); void copiar(comando(r)); },
+    comando: (r) => { setPedidos([r.id]); void copiar(comando(r)); },
     enviar: async (r) => { const a = await executar(() => api<Aberto>(`${BASE}/${r.id}`)); if (a) setAEnviar(a); },
     imprimir: async (r) => { await executar(() => enviar(`${BASE}/${r.id}/imprimir`, {}), "Preparando o PDF."); void reler(); },
     refazer: async (r) => {
@@ -124,7 +142,7 @@ export function SecaoRelatoriosPdf({ tipo }: { tipo: string }) {
         if (r.situacao === "pronto") await enviar(`${BASE}/${r.id}/reabrir`, {});
         return enviar(`${BASE}/${r.id}/refazer`, { investimento: r.investimento });
       }, "Gerando de novo.");
-      if (ok) setFoco(r.id);
+      if (ok) setPedidos([r.id]);
       void reler();
     },
     excluir: async (r) => {
@@ -137,8 +155,8 @@ export function SecaoRelatoriosPdf({ tipo }: { tipo: string }) {
     <>
       {janela}
       {!dados.gera_pdf && <Alerta tipo="warn" titulo="Este servidor ainda não gera o arquivo PDF">Avise o suporte: sem isso, não há o que baixar.</Alerta>}
-      <Gerar tela={dados} tipo={tipo} ocupado={ocupado} aoGerar={(r) => { setDados((d) => d && { ...d, relatorios: [r, ...d.relatorios] }); setFoco(r.id); }} aoGerarTodos={() => void gerarTodos()}>
-        {esperando.length > 0 && <Comando esperando={esperando} foco={foco} aoEscolher={setFoco} />}
+      <Gerar tela={dados} tipo={tipo} ocupado={ocupado} aoGerar={(r) => { setDados((d) => d && { ...d, relatorios: [r, ...d.relatorios] }); setPedidos([r.id]); }} aoGerarTodos={() => void gerarTodos()}>
+        <Caminho alvo={pedidos?.length ? itens.filter((r) => pedidos.includes(r.id)) : esperando} esperando={esperando.length} aoVerTodos={() => setPedidos(null)} />
       </Gerar>
 
       <section className="cfg-bloco">
@@ -220,7 +238,7 @@ function Gerar({ tela, tipo, ocupado: ocupadoFora, aoGerar, aoGerarTodos, childr
   return (
     <section className="cfg-bloco">
       <h2 className="cfg-bloco-tit">Novo relatório</h2>
-      <p className="cfg-bloco-txt">Gere o comando, mande ao Claude e baixe o PDF aqui quando ele terminar. Nada vai para o cliente.</p>
+      <p className="cfg-bloco-txt">Os dados carregam, o comando aparece para você mandar ao Claude e o PDF fica pronto para baixar. Nada vai para o cliente.</p>
       <div className="seg rp-quem" role="group" aria-label="Para quem">
         <button type="button" className={todos ? "" : "on"} aria-pressed={!todos} onClick={() => setTodos(false)}>Um cliente</button>
         <button type="button" className={todos ? "on" : ""} aria-pressed={todos} onClick={() => setTodos(true)}>Todos os clientes</button>
@@ -246,7 +264,7 @@ function Gerar({ tela, tipo, ocupado: ocupadoFora, aoGerar, aoGerarTodos, childr
       </div>}
       {!todos && escolhida && escolhida.leads_7_dias < POUCOS_LEADS && total <= 7 && <p className="rp-aviso">Esta conta recebeu {escolhida.leads_7_dias} lead{escolhida.leads_7_dias === 1 ? "" : "s"} de anúncio
         nos últimos 7 dias. Com tão pouco, quase tudo sai como “Cedo para dizer”: prefira 15 ou 30 dias.</p>}
-      <button className="btn pri" disabled={ocupado || ocupadoFora || (!todos && (!conta || Boolean(motivo)))} onClick={() => (todos ? aoGerarTodos() : void gerar())}><FileText size={15} />Gerar comando</button>
+      <button className="btn pri" disabled={ocupado || ocupadoFora || (!todos && (!conta || Boolean(motivo)))} onClick={() => (todos ? aoGerarTodos() : void gerar())}><FileText size={15} />Gerar relatório</button>
       {!todos && motivo && <span className="rp-motivo">{motivo}</span>}
       {children}
     </section>
@@ -263,6 +281,7 @@ type Fazer = Record<"comando" | "enviar" | "imprimir" | "refazer" | "excluir", (
 
 function Acao({ r, ocupado, fazer }: { r: Item; ocupado: boolean; fazer: Fazer }) {
   if (r.situacao === "erro") return <button className="btn" disabled={ocupado} onClick={() => void fazer.refazer(r)}><RefreshCw size={14} />Tentar de novo</button>;
+  if (calculando(r)) return null;
   if (!analisado(r)) return <button className="btn" onClick={() => void fazer.comando(r)}><Copy size={14} />Copiar comando</button>;
   if (r.pdf_em_dia) return <>
     <button className="btn" disabled={ocupado} onClick={() => void fazer.enviar(r)}><Send size={14} />Enviar</button>

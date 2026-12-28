@@ -284,6 +284,8 @@ async def esperar(id_relatorio: str | None, minutos: float = 9, passo: float = 8
             await asyncio.sleep(passo)
     finally:
         await con.close()
+    if not any(r["situacao"] == "aguardando_analise" for r in todos):
+        print("Nenhum relatório esperando o Claude.")
     for r in todos:
         if r["situacao"] == "erro":
             print(f"NÃO GEROU  {r['id']}  {r['escritorio']}: {r['erro']}")

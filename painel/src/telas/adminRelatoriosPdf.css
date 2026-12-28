@@ -20,6 +20,16 @@
 .rp-claude-topo { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
 .rp-claude b { font-size: 14px; color: #101828; }
 .rp-claude p { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: #475467; }
+.rp-claude b small { margin-left: 8px; font-size: 12.5px; font-weight: 400; color: #667085; }
+.rp-claude p svg { display: inline; vertical-align: -2px; margin-right: 4px; }
+.rp-etapas { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: #667085; }
+.rp-etapas li { display: flex; align-items: center; gap: 7px; }
+.rp-etapas i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 99px; background: #fff; border: 1px solid #cfd8e3; font-size: 12px; font-style: normal; font-weight: 600; }
+.rp-etapas .agora { color: #101828; font-weight: 600; } .rp-etapas .agora i { background: #00a32c; border-color: #00a32c; color: #fff; }
+.rp-etapas .feita { color: #0b5e27; } .rp-etapas .feita i { background: #e3f6e8; border-color: #bfe6ca; color: #0b5e27; }
+.rp-barra { width: 100%; height: 6px; border-radius: 6px; background: #dfe9f7; overflow: hidden; }
+.rp-barra i { display: block; height: 100%; background: #00a32c; border-radius: 6px; transition: width .4s ease; }
+.rp-barra.solta i { width: 35%; animation: rp-vai 1.4s ease-in-out infinite alternate; }
 .rp-comando { width: 100%; padding: 12px 14px; border-radius: 10px; background: #fff; border: 1px solid #cfe0fb; font-size: 12.5px; line-height: 1.55; color: #101828; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .rp-grupos { display: flex; flex-direction: column; gap: 20px; }
 .rp-grupo-tit { font-size: 13.5px; font-weight: 700; color: #101828; margin-bottom: 8px; }
@@ -47,7 +57,8 @@
 
 .rp-gira { animation: rp-gira 1.1s linear infinite; color: #00a32c; }
 @keyframes rp-gira { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .rp-gira { animation: none; } }
+@keyframes rp-vai { from { transform: translateX(-10%); } to { transform: translateX(195%); } }
+@media (prefers-reduced-motion: reduce) { .rp-gira, .rp-barra.solta i { animation: none; } }
 
 .rp-form .cfg-gatilho-txt.vazio { display: block; padding: 0; text-align: left; }
 @media (max-width: 760px) { .cfg { flex-direction: column; } .cfg-menu { width: 100% !important; border-right: 0; border-bottom: 1px solid #eef1f5; } .cfg-corpo { padding: 20px 16px 32px; } }
