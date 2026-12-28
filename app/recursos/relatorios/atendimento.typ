@@ -14,7 +14,10 @@
 #let tons = (verde: (cor: verde-esc, barra: verde, claro: menta, borda: rgb("#bfe6cf")),
              amarelo: (cor: rgb("#8f6409"), barra: rgb("#e0a637"), claro: rgb("#fdf3dc"), borda: rgb("#f0dcae")),
              vermelho: (cor: rgb("#b8434c"), barra: rgb("#d9626a"), claro: rgb("#fdecee"), borda: rgb("#f3c9cd")))
-#let cores-funil = (sdr: rgb("#d6f2e2"), closer: rgb("#a3e2be"), contratos: rgb("#4cc783"), assinatura: rgb("#2ba265"), assinado: rgb("#1e8f54"), outra: rgb("#cbd3da"), perda: rgb("#f3b9bc"))
+#let cores-funil = (sdr: rgb("#c4eed7"), closer: rgb("#8bdcb0"), contratos: rgb("#4ecb8a"), assinatura: rgb("#1fae66"), assinado: rgb("#0c7d45"), outra: rgb("#cbd3da"), perda: rgb("#f3b9bc"))
+// Degradês da marca: do claro para o cheio, sempre no mesmo sentido.
+#let degrade(cor, angulo: 0deg) = gradient.linear(cor.lighten(38%), cor, angle: angulo)
+#let verde-barra = gradient.linear(rgb("#8ce6b5"), rgb("#2fc078"), rgb("#0f9552"))
 #let emoji = "Noto Color Emoji"
 #let titulos = ("Poppins", "Inter", emoji)
 #let lateral = 48pt
@@ -53,7 +56,7 @@
 
 // ------------------------------------------------------------------------------------------------ capa
 #let c = d.capa
-#page(paper: "a4", margin: (x: 50pt, top: 46pt, bottom: 40pt), background: pdf.artifact(image("/capa.png", width: 100%, height: 100%, fit: "cover")))[
+#page(paper: "a4", margin: (x: 50pt, top: 46pt, bottom: 40pt), background: pdf.artifact(image("/capa.jpg", width: 100%, height: 100%, fit: "cover")))[
   #set text(fill: white)
   #grid(columns: (1fr, auto), align: (left + top, right + top), image("/logo-dark.png", height: 19pt, alt: "LawChat"),
     { set par(leading: 0.9em); text(7.2pt, fill: rgb("#8fa89a"), tracking: 1.9pt, [RELATÓRIO CONFIDENCIAL\ #upper(c.mes)]) })
@@ -98,7 +101,7 @@
 #secao("Sumário executivo", [O que a #destaque[auditoria] encontrou])
 #if s.receita != none {
   let r = s.receita
-  block(width: 100%, radius: 14pt, fill: gradient.linear(rgb("#e6f7ed"), rgb("#d6f0e1"), angle: 20deg), stroke: 0.75pt + rgb("#bfe6cf"), inset: (x: 20pt, y: 17pt), above: 0pt, below: 13pt, {
+  block(width: 100%, radius: 14pt, fill: gradient.linear(rgb("#f1fcf6"), rgb("#d3f5e2"), rgb("#9fe6c0"), angle: 24deg), stroke: 0.75pt + rgb("#a5dfbf"), inset: (x: 20pt, y: 17pt), above: 0pt, below: 13pt, {
     grid(columns: (1.05fr, 1fr), column-gutter: 0pt,
       block(inset: (right: 14pt), {
         caixa-alta("Receita projetada")
@@ -109,10 +112,10 @@
         v(9pt, weak: true)
         box(stroke: 0.75pt + rgb("#7fcba0"), fill: rgb("#f3fbf6"), radius: 20pt, inset: (x: 9pt, y: 4pt), text(font: titulos, 7.8pt, weight: "medium", fill: verde-esc, r.selo))
       }),
-      block(stroke: (left: 0.75pt + rgb("#a9dabd")), inset: (left: 18pt, y: 3pt), stack(spacing: 11pt, ..r.lados.map(x =>
-        grid(columns: (auto, 1fr), column-gutter: 12pt, align: horizon, text(font: titulos, 13.5pt, weight: "regular", fill: verde-noite, x.valor), text(8.6pt, x.texto))).intersperse(traco(cor: rgb("#a9dabd"))))))
+      block(stroke: (left: 0.75pt + rgb("#86cfa6")), inset: (left: 18pt, y: 3pt), stack(spacing: 11pt, ..r.lados.map(x =>
+        grid(columns: (auto, 1fr), column-gutter: 12pt, align: horizon, text(font: titulos, 13.5pt, weight: "regular", fill: verde-noite, x.valor), text(8.6pt, x.texto))).intersperse(traco(cor: rgb("#86cfa6"))))))
     v(13pt, weak: true)
-    traco(cor: rgb("#a9dabd"))
+    traco(cor: rgb("#86cfa6"))
     v(9pt, weak: true)
     miudo("Métrica em cima dos contratos fechados. Falta de documentação ou indeferimento na perícia podem alterar o resultado, por isso o aproveitamento real estimado de 40% a 60% ao final do processo.", cor: texto)
   })
@@ -120,34 +123,38 @@
 #let termo = s.termometro
 #let bloco-notas = {
   [== Nota por pilar]
-  grid(columns: (auto, 1fr), column-gutter: 8pt, align: bottom, text(font: titulos, 30pt, weight: "light", fill: tinta, s.geral), block(inset: (bottom: 3pt), miudo("nota geral de 10 · avaliação LawChat")))
-  v(8pt, weak: true)
+  v(4pt)
+  grid(columns: (auto, 1fr), column-gutter: 9pt, align: bottom, text(font: titulos, 34pt, weight: "light", fill: tinta, s.geral), block(inset: (bottom: 2pt), miudo("nota geral de 10 · avaliação LawChat")))
+  v(11pt, weak: true)
   miudo("Crítico até 3,9 · Atenção de 4 a 6,9 · Saudável 7 ou mais", tam: 7pt)
   for p in s.pilares {
     let t = tons.at(p.tom)
-    block(above: 13pt, below: 0pt, {
-      grid(columns: (1fr, auto), align: horizon, { text(9.2pt, weight: "medium", fill: tinta, p.nome); h(5pt); selo(upper(p.nivel), p.tom, tam: 5.8pt) }, text(font: titulos, 11pt, fill: tinta, p.nota))
-      v(6pt, weak: true)
-      // três faixas: até 4, até 7 e até 10
-      pdf.artifact(grid(columns: (4fr, 3fr, 3fr), column-gutter: 1.5pt, ..((0, 4, tons.vermelho), (4, 3, tons.amarelo), (7, 3, tons.verde)).map(((ini, tam, faixa)) =>
-        barra(calc.clamp((p.n - ini) / tam, 0, 1), t.barra, sobre: faixa.borda.lighten(35%), alto: 5pt))))
-      v(3.5pt, weak: true)
+    let cheio = (verde: gradient.linear(rgb("#8ce6b5"), rgb("#2fc078"), rgb("#0f9552")), amarelo: gradient.linear(rgb("#f7d58c"), rgb("#e39a1f")), vermelho: gradient.linear(rgb("#f5a9ae"), rgb("#d2515b"))).at(p.tom)
+    block(above: 19pt, below: 0pt, {
+      grid(columns: (1fr, auto), align: horizon, { text(9.2pt, weight: "medium", fill: tinta, p.nome); h(6pt); selo(upper(p.nivel), p.tom, tam: 5.8pt) }, text(font: titulos, 12.5pt, fill: t.cor, p.nota))
+      v(8pt, weak: true)
+      // Fundo com as três faixas (até 4, até 7, até 10) e, por cima, uma barra só até a nota.
+      pdf.artifact(block(width: 100%, height: 7pt, {
+        place(top + left, box(width: 100%, height: 7pt, radius: 3.5pt, clip: true, grid(columns: (4fr, 3fr, 3fr), column-gutter: 1.5pt, ..(tons.vermelho, tons.amarelo, tons.verde).map(f => rect(width: 100%, height: 7pt, fill: f.borda.lighten(45%))))))
+        place(top + left, rect(width: calc.max(p.n / 10, 0.025) * 100%, height: 7pt, radius: 3.5pt, fill: cheio))
+      }))
+      v(4.5pt, weak: true)
       pdf.artifact(grid(columns: (4fr, 3fr, 3fr), miudo("0", tam: 6pt), miudo("4", tam: 6pt), grid(columns: (1fr, auto), miudo("7", tam: 6pt), miudo("10", tam: 6pt))))
-      v(4pt, weak: true)
+      v(7pt, weak: true)
       miudo(p.base, tam: 7.6pt)
-      if p.falta != "" { v(3.5pt, weak: true); miudo(p.falta, tam: 7.6pt, cor: t.cor) }
+      if p.falta != "" { v(6pt, weak: true); text(7.6pt, weight: "medium", fill: t.cor, p.falta) }
     })
   }
 }
 #let bloco-termometro(altura) = {
   [== Termômetro de resultados]
   miudo("Cada métrica comparada às faixas de referência LawChat", tam: 7.6pt)
-  v(10pt, weak: true)
+  v(15pt, weak: true)
   { caixa-alta("Leitura geral", cor: apagado, tam: 6.8pt); h(7pt); selo(termo.geral, termo.tom) }
-  v(12pt, weak: true)
+  v(17pt, weak: true)
   let cores = (rgb("#6fcf97"), rgb("#bfe9cf"), rgb("#f3d58a"), rgb("#f0aeb3"))
   let cada = 52pt
-  let itens = termo.itens.map(i => block(width: 100%, height: 62pt, radius: 9pt, fill: rgb("#eef6fb"), stroke: 0.75pt + rgb("#cfe3ef"), inset: (x: 11pt, y: 9pt), {
+  let itens = termo.itens.map(i => block(width: 100%, height: 74pt, radius: 9pt, fill: gradient.linear(rgb("#f5fafd"), rgb("#e3f0f8"), angle: 35deg), stroke: 0.75pt + rgb("#cfe3ef"), inset: (x: 11pt, y: 13pt), {
     place(top + right, selo(i.faixa, i.tom, tam: 6.8pt))
     text(font: titulos, 17pt, weight: "light", fill: tons.at(i.tom).cor, i.valor)
     v(6.5pt, weak: true)
@@ -155,7 +162,7 @@
     v(6.8pt, weak: true)
     miudo(i.base, tam: 7.6pt)
   }))
-  let alto = itens.len() * 62pt + (itens.len() - 1) * 8pt
+  let alto = itens.len() * 74pt + (itens.len() - 1) * 11pt
   let passo = alto / 4
   grid(columns: (64pt, 1fr), column-gutter: 6pt, block(width: 100%, height: alto, {
     for (i, nome) in ("Ótimo", "Bom", "Pode\u{a0}melhorar", "Ruim").enumerate() {
@@ -163,7 +170,7 @@
       place(top + left, dy: i * passo + passo / 2 - 5pt, dx: 12pt, text(7.2pt, weight: if i == termo.posicao { "semibold" } else { "regular" }, fill: if i == termo.posicao { tinta } else { apagado }, nome))
     }
     place(top + left, dy: termo.posicao * passo + passo / 2 - 6pt, dx: -0.8pt, pdf.artifact(circle(radius: 5pt, fill: white, stroke: 1.3pt + tinta)))
-  }), stack(spacing: 8pt, ..itens))
+  }), stack(spacing: 11pt, ..itens))
 }
 #if s.pilares.len() > 0 and termo != none {
   layout(tam => {
@@ -201,7 +208,7 @@
       v(6pt, weak: true)
       miudo(f.pct, tam: 7pt)
       v(6pt, weak: true)
-      barra(f.largura, rgb("#7fd0a2"), alto: 3pt)
+      barra(f.largura, verde-barra, alto: 3.5pt)
     })
   }
   grid(columns: colunas, ..pecas)
@@ -215,7 +222,7 @@
     grid(columns: (1fr, auto), align: (left, right + horizon), [== Distribuição por etapa], miudo([Contagem de cada etapa em #q.em], tam: 7.6pt))
     v(5pt)
     let com = q.colunas.filter(x => x.q > 0)
-    pdf.artifact(grid(columns: com.map(x => calc.max(x.q, 1) * 1fr), column-gutter: 1.5pt, ..com.map(x => block(width: 100%, height: 25pt, radius: 3.5pt, fill: cores-funil.at(x.cor), align(center + horizon, text(8pt, weight: "semibold", fill: tinta, x.inteiro))))))
+    pdf.artifact(grid(columns: com.map(x => calc.max(x.q, 1) * 1fr), column-gutter: 1.5pt, ..com.map(x => block(width: 100%, height: 25pt, radius: 3.5pt, fill: degrade(cores-funil.at(x.cor)), align(center + horizon, text(8pt, weight: "semibold", fill: if x.cor in ("assinado", "assinatura") { white } else { tinta }, x.inteiro))))))
     v(6.8pt, weak: true)
     grid(columns: (1fr, auto), miudo("0%", tam: 7.2pt), miudo([100% · #q.total], tam: 7.2pt))
     v(6.8pt, weak: true)
@@ -250,12 +257,12 @@
 #cartao({
   let teto = 44pt
   let b = n.dias
-  grid(columns: (1fr, auto), align: (left, right + horizon), [== Leads por #b.por], { ponto(rgb("#a3e2be"), lado: 5pt); h(3pt); miudo("Leads", tam: 7.2pt); h(8pt); ponto(verde-esc, lado: 5pt); h(3pt); miudo("Contratos assinados", tam: 7.2pt) })
+  grid(columns: (1fr, auto), align: (left, right + horizon), [== Leads por #b.por], { ponto(rgb("#4ecb8a"), lado: 5pt); h(3pt); miudo("Leads", tam: 7.2pt); h(8pt); ponto(verde-esc, lado: 5pt); h(3pt); miudo("Contratos assinados", tam: 7.2pt) })
   v(6pt)
   grid(columns: (1fr,) * b.colunas.len(), column-gutter: 7pt, align: center + bottom, ..b.colunas.map(x => {
     titulo(x.leads, tam: 9pt, peso: "medium")
     v(4pt, weak: true)
-    pdf.artifact(rect(width: 100%, height: calc.max(x.altura * teto, 2pt), radius: (top: 4pt), fill: rgb("#a3e2be")))
+    pdf.artifact(rect(width: 100%, height: calc.max(x.altura * teto, 2pt), radius: (top: 4pt), fill: gradient.linear(rgb("#22b36b"), rgb("#8ce6b5"), rgb("#cdf5de"), angle: 90deg)))
     v(6.8pt, weak: true)
     miudo([#x.cima #x.baixo], tam: 7.2pt)
     v(4pt, weak: true)
@@ -265,7 +272,7 @@
 
 // ------------------------------------------------------------------------------------------------ 03 análise
 #secao("Análise dos atendimentos", [Análise dos #destaque[atendimentos]])
-#let cor-situacao = (fechamento: (rgb("#6fcf97"), verde), andamento: (rgb("#c4ecd5"), rgb("#8fd9ae")), parado: (rgb("#dfe5ea"), rgb("#b9c4cd")), perda: (rgb("#f6c6c9"), rgb("#e58a90")))
+#let cor-situacao = (fechamento: (rgb("#5fd699"), rgb("#0c8a4a")), andamento: (rgb("#c4f2d9"), rgb("#5fd097")), parado: (rgb("#dfe5ea"), rgb("#b9c4cd")), perda: (rgb("#f6c6c9"), rgb("#e58a90")))
 #if d.situacao != none {
   cartao(above: 0pt, {
     grid(columns: (1fr, auto), align: (left, right + horizon), [== Situação das conversas], {
@@ -285,7 +292,7 @@
     [== Por que os qualificados ainda não assinaram]
     miudo(d.motivos.sub, tam: 7.8pt)
     v(5pt)
-    for x in d.motivos.lista { block(above: 8pt, below: 0pt, grid(columns: (1.05fr, 1.1fr, 26pt), column-gutter: 12pt, align: (left + horizon, horizon, right + horizon), text(8.8pt, fill: tinta, x.nome), barra(x.largura, rgb("#e0a637")), titulo(x.n, tam: 9.4pt, peso: "medium"))) }
+    for x in d.motivos.lista { block(above: 8pt, below: 0pt, grid(columns: (1.05fr, 1.1fr, 26pt), column-gutter: 12pt, align: (left + horizon, horizon, right + horizon), text(8.8pt, fill: tinta, x.nome), barra(x.largura, degrade(rgb("#e0a637"))), titulo(x.n, tam: 9.4pt, peso: "medium"))) }
   })
 }
 #if n.antes != none {
