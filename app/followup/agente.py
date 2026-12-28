@@ -1025,17 +1025,19 @@ def planejar(lead: dict[str, Any], config: regras.Config, passo: int, total: int
              enviados: list[str] | None = None, usadas: list[str] | None = None, recentes: list[str] | None = None,
              agora: Any = None) -> Toque:
     """O plano do toque para este lead (sem IA)."""
-    from app.cerebro import catalogo
+    from app.cerebro import bpc_tod, catalogo
 
     horas = config.passos[passo].apos_horas if passo < len(config.passos) else 1.0
     depois = config.passos[passo + 1].apos_horas if passo + 1 < len(config.passos) else None
     familia = catalogo.familia_do_produto(lead.get("config_agente") or {})
     if familia == "previdenciario" and "acidente" in str(lead.get("produto") or "").lower():
         familia = "auxilio_acidente"                  # produto próprio, sem slug do catálogo
+    familia = bpc_tod.chave_do_followup(familia, lead.get("config_agente"))
     if _fala_de_outro_beneficio(familia, historico):
         familia = "previdenciario"                    # sem fato pronto: não vende o BPC a quem perguntou do auxílio-acidente
     fatos = dict(lead.get("fatos_ditos") or {})
-    falas = [str(m.get("texto") or "") for m in historico or [] if m.get("autor") == "lead"]
+    falas = bpc_tod.falas_do_lead(lead.get("config_agente"),
+                                  [str(m.get("texto") or "") for m in historico or [] if m.get("autor") == "lead"])
     junto = _normal(" ".join(falas))
     if _SEM_TRABALHAR.search(junto):
         fatos[estrategia.SEM_TRABALHAR] = "sim"

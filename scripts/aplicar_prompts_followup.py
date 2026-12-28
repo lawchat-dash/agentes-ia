@@ -22,7 +22,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.cerebro import catalogo  # noqa: E402
+from app.cerebro import bpc_tod, catalogo  # noqa: E402
 from app.followup import padrao, prompts_por_produto as pp, regras  # noqa: E402
 
 
@@ -32,7 +32,8 @@ def _obj(valor: Any) -> dict[str, Any]:
 
 def padrao_novo(atual: dict[str, Any], slug: str) -> dict[str, Any] | None:
     """padrao_followup do produto com os prompts novos. None se a família não tem."""
-    etapas = pp.PROMPTS.get(catalogo.familia_do_produto({"catalogo": {"slug": slug}}))
+    config = {"catalogo": {"slug": slug}}
+    etapas = pp.PROMPTS.get(bpc_tod.chave_do_followup(catalogo.familia_do_produto(config), config))
     if not etapas:
         return None
     agentes = {k: dict(v or {}) for k, v in _obj(atual.get("agentes")).items()}
@@ -56,7 +57,7 @@ def passos_do_oficial(passos: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def followup_novo(config: dict[str, Any], oficial: bool) -> dict[str, Any] | None:
     """config.followup com os prompts da família; None se não há o que mudar (sem follow-up ou fora do catálogo)."""
     atual = config.get("followup")
-    textos = pp.por_etapa(catalogo.familia_do_produto(config))
+    textos = pp.por_etapa(bpc_tod.chave_do_followup(catalogo.familia_do_produto(config), config))
     if not isinstance(atual, dict) or not textos:
         return None
     novo = {**atual, "prompt": regras.PROMPT_PADRAO, "por_etapa": textos}

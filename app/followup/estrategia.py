@@ -274,6 +274,12 @@ FATOS: dict[str, dict[str, list[tuple[str, Condicao]]]] = {
                  ("Estudar em escola comum ou melhorar na terapia não tira a possibilidade do BPC.", None),
                  ("Dá para começar a conversa mesmo com o laudo ainda em andamento.", None)],
     },
+    "bpc_tod": {                                      # o medo de quem cuida: "é só para autista"
+        "ganho": _BPC_COMUM["ganho"], "urgencia": _BPC_COMUM["urgencia"],
+        "mito": [("O BPC não é só para autismo: o que conta é o quanto a condição atrapalha a vida no dia a dia.", None),
+                 ("Estudar em escola comum ou melhorar com o tratamento não tira a possibilidade do BPC.", None),
+                 ("Dá para começar a conversa mesmo com o laudo ainda em andamento.", None)],
+    },
     "bpc_idoso": {**_BPC_COMUM, "urgencia": [(texto, lambda f, c=condicao: c(f) and (_numero(f.get("beneficiario_idade")) or 0) >= 65)
                                              for texto, condicao in _BPC_COMUM["urgencia"]]},      # antes dos 65 não há o que pedir
     "bpc_geral": _BPC_COMUM,

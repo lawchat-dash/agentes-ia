@@ -244,9 +244,11 @@ _PRODUTO_DA_FAMILIA = {"auxilio_acidente": ("🦺", "Auxílio-Acidente"), "bpc_i
 
 def etiqueta_do_agente(nome_agente: str, config: dict[str, Any] | None) -> str:
     """"🦺 Júlia · Auxílio-Acidente": emoji e nome curto do produto (pela família) com o nome do agente."""
-    from app.cerebro import catalogo
+    from app.cerebro import bpc_tod, catalogo
 
     emoji, produto = _PRODUTO_DA_FAMILIA.get(catalogo.familia_do_produto(config or {}), _PRODUTO_DA_FAMILIA["previdenciario"])
+    if bpc_tod.e_tod(config):
+        produto = "BPC TOD"
     nome = " ".join(str(nome_agente or "IA").split())[:20]
     return f"{emoji} {nome} · {produto}"
 

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.cerebro import auxilio_acidente as aa
+from app.cerebro import bpc_tod
 from app.cerebro import contexto, sinais as sinais_catalogo, triagem_bpc as triagem
 from app.cerebro.produto import DESCRICAO_INTENCOES_BASE, INTENCOES_BASE, EtapaDoProduto, esquema_extrator
 from app.contrato import dados as cdados
@@ -469,6 +470,7 @@ _PREFIXOS_DA_FAMILIA = (("bpc_suspenso", "reativacao_bpc"), ("reativacao_bpc", "
                         ("auxilio_acidente", "auxilio_acidente"), ("bpc_loas_autismo", "bpc_infantil"),
                         ("bpc_loas_infantil", "bpc_infantil"), ("bpc_loas_idoso", "bpc_idoso"),
                         ("bpc_loas_geral", "bpc_geral"), ("salario_maternidade", "salario_maternidade"),
+                        ("bpc_loas_tod", "bpc_infantil"),
                         ("pedido_em_analise", "pedido_em_analise"))
 # Fatos que entram SEMPRE no esquema do extrator da família, mesmo com o portão de fatos desligado (o portão continua
 # desligado: nada segura a passagem por eles). Com o portão desligado o esquema só tinha o contrato, e o lead que dizia
@@ -905,6 +907,7 @@ class ProdutoCatalogo:
         regra = triagem_bpc(self.config)
         conhecidos = (set(aa.FATOS) | set(FATOS_EXTRAS) | set(FATOS_BPC) | set(FATOS_MATERNIDADE) | set(FATOS_REATIVACAO)
                       | {triagem.FATO})
+        conhecidos |= set(bpc_tod.fatos_do_extrator(self.config))
         contrato = set(cdados.CAMPOS.values()) | {"nome"}
         vistos: list[str] = []
         for cfg in papeis.values():
@@ -916,6 +919,7 @@ class ProdutoCatalogo:
         vistos += list(FATOS_DA_FAMILIA.get(self.familia, ()))
         if regra and regra.laudo_com_cid:
             vistos.append(triagem.FATO)
+        vistos += list(bpc_tod.fatos_do_extrator(self.config))
         return tuple(f for f in dict.fromkeys(vistos)
                      if f in conhecidos and f not in contrato and f not in self.fatos_do_periodo)
 
@@ -985,9 +989,11 @@ class ProdutoCatalogo:
                     **(GUIA_DA_REATIVACAO if self.familia == "reativacao_bpc" else {})}
             if regra := triagem_bpc(self.config):
                 guia[triagem.FATO] = regra.guia_do_extrator()
+            guia.update(bpc_tod.guia_do_extrator(self.config))
             linhas += [f"- {fato}: {guia.get(fato, fato)}" for fato in self.fatos_de_qualificacao]
             if e_bpc(self.familia) or self.familia == "reativacao_bpc":
                 linhas.append(GLOSSARIO_BPC)
+                linhas += bpc_tod.glossario(self.config)
         linhas.append(sinais_catalogo.guia_do_extrator(self.beneficio, descricoes_dos_sinais(self.config)))
         linhas.append("Intenções:")
         linhas += [f"- {n}: {d}" for n, d in DESCRICAO_INTENCOES_BASE.items()]
@@ -1019,6 +1025,8 @@ class ProdutoCatalogo:
         if chave == triagem.FATO:
             texto = _sem_acento_minusculo(str(valor or "")).strip().replace(" ", "_")
             return texto if texto in triagem.VALORES and chave in self.fatos_de_qualificacao else None
+        if chave in (do_tod := bpc_tod.fatos_do_extrator(self.config)):
+            return _validar_pela_regra(do_tod[chave], valor)
         if chave in FATOS_BPC and chave not in aa.FATOS and chave in self.fatos_de_qualificacao:
             return _validar_pela_regra(FATOS_BPC[chave], valor)
         if chave in self.fatos_do_periodo or chave in self.fatos_de_qualificacao:

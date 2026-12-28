@@ -834,7 +834,7 @@ def _numero_ilegivel(trecho: str, novas: list[str]) -> bool:
 def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], produto: Any,
                   texto_lead: str, fatos_conhecidos: dict[str, Any] | None = None) -> None:
     """Conferências determinísticas dos fatos do BPC (pedido de aposentar, renda de programa social, carnê)."""
-    from app.cerebro import catalogo
+    from app.cerebro import bpc_tod, catalogo
 
     if not catalogo.e_bpc(catalogo.familia_do_produto(getattr(produto, "config", {}) or {})):
         return
@@ -863,10 +863,11 @@ def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: li
             # outro formato que não é valor) não vira renda: a IA pergunta de novo (turno.LINHA_VALOR_ILEGIVEL).
             _descartar(extracao, fato, MOTIVO_VALOR_ILEGIVEL)
         elif fato.chave == "renda_total_reais" and str(fato.valor) != "0":
+            trecho, texto_lead_renda = bpc_tod.frase_da_renda(produto, trecho, novas, texto_lead)
             if _PROGRAMA_SOCIAL.search(trecho) or _CONTRIBUICAO_AO_INSS.search(trecho):
                 _descartar(extracao, fato, "renda_de_programa_social")
-            elif _numero_solto(trecho) and (_PROGRAMA_SOCIAL.search(pergunta) or _PROGRAMA_SOCIAL.search(texto_lead)
-                                            or _CONTRIBUICAO_AO_INSS.search(texto_lead)):
+            elif _numero_solto(trecho) and (_PROGRAMA_SOCIAL.search(pergunta) or _PROGRAMA_SOCIAL.search(texto_lead_renda)
+                                            or _CONTRIBUICAO_AO_INSS.search(texto_lead_renda)):
                 _descartar(extracao, fato, "renda_de_programa_social")
     if "outro_beneficio" in extracao.sinais and _BPC_COM_OUTRO_NOME.search(texto_lead) \
             and not _OUTRO_BENEFICIO_NOMEADO.search(texto_lead):
