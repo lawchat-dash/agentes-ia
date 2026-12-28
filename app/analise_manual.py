@@ -41,7 +41,7 @@ GATILHOS = (ENTRA, SAI)
 FASES_FINAIS = ("assinado", "desqualificado", "nao_assinou")
 TIPOS_FINAIS = ("CONTRATO_ASSINADO", "DESQUALIFICADO")
 # Regra nova não mexe no passado: quem já estava em análise antes só entra com o ok do dono (mover_antigos).
-DESDE = datetime(2026, 12, 28, 0, 0, tzinfo=timezone.utc)
+DESDE = datetime(2026, 12, 28, 3, 45, tzinfo=timezone.utc)
 
 # Motivo de pausa da LawChat, em SQL (a mesma lista de ia_controle.pausa_da_lawchat).
 _MOTIVOS = "(" + " or ".join(
