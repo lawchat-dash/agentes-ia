@@ -49,12 +49,15 @@ ROTULOS_FATO = {
     "beneficiario_idade": "Idade de quem vai receber", "crianca_mora_com": "Com quem a criança mora",
     "pessoas_na_casa": "Pessoas na casa", "renda_casa": "Renda da casa (por mês)",
     "renda_total_reais": "Renda total da casa (por mês)", "recebe_beneficio": "Já recebe algum benefício",
-    "cadunico": "CadÚnico",
+    "cadunico": "CadÚnico", "laudo_com_cid": "Laudo com CID",
     "guarda_com_quem_fala": "Quem fala tem a guarda da criança",
     # Contrato por caso (BPC com modelo de criança, adulto e a rogo).
     "beneficiario_maior": "Quem vai receber já tem 18 anos", "titular_assina": "Quem vai receber lê e assina",
     "titular_decide": "Quem vai receber decide por si", "rogo_nome": "Quem assina por ele(a)",
     "rogo_parentesco": "Parentesco de quem assina por ele(a)",
+    # BPC TOD (27/12)
+    "beneficiario_faixa_idade": "Idade (faixa do formulário)", "documentos_do_caso": "Documentos que já tem",
+    "advogado_anterior": "Já teve advogado neste pedido", "dificuldades_desde": "Dificuldades desde",
 }
 # Valor de cada fato do BPC em português, não o código interno.
 VALORES_DO_FATO = {
@@ -62,6 +65,8 @@ VALORES_DO_FATO = {
                              "conjuge": "cônjuge do lead", "pai_mae": "pai ou mãe do lead"},
     "crianca_mora_com": {"quem_fala": "com o lead (quem está falando)", "mae_pai": "com a mãe ou o pai",
                          "outro": "com outra pessoa"},
+    "documentos_do_caso": {"laudo": "laudo ou relatório médico", "so_relatorio": "só relatório (sem laudo do médico)",
+                           "providenciando": "providenciando", "nenhum": "nenhum ainda"},
 }
 ROTULOS_VALOR = {"sim": "sim", "nao": "não", "nao_sabe": "não sabe", "clt": "carteira assinada", "desempregado": "desempregado",
                  "mei_autonomo_ci": "MEI / autônomo", "rural": "trabalho rural", "servidor_estatutario": "servidor público",

@@ -48,7 +48,8 @@ DURO: dict[str, str] = {
     "resposta_identica_trocada": "resposta inteira igual à pergunta que o lead acabou de responder",
     "balao_repetido_retirado": "mensagem idêntica já enviada",
     "midia_repetida": "mídia idêntica já enviada",
-    "conta_de_honorario_errada": "valor em reais dos honorários que o sistema não calculou: vai a conta pronta (dono, 26/12)",
+    "conta_de_honorario_errada": "valor em reais dos honorários fora do cadastro: a conta sai (dono, 26/12)",
+    "pergunta_dos_honorarios_incluida": "áudio ou vídeo dos honorários sem o fecho do roteiro: a pergunta sempre vai (dono, 28/12)",
     # ---- contrato
     "resumo_repetido_retirado": "resumo do contrato idêntico ao já enviado",
     "proximo_passo_incluido": "coleta do contrato parada: pede o dado obrigatório que falta",
@@ -88,7 +89,7 @@ DURO: dict[str, str] = {
     # ---- renda do BPC
     "renda_sem_valor_do_mes": "renda por semana ou por dia, sem o valor do mês",
     "closer_adiado_falta_pergunta": "a do advogado ou a da renda do BPC, nunca feita",
-    "falta_antes_do_closer_bpc": "a renda da casa nunca foi perguntada",
+    "falta_antes_do_closer_bpc": "a renda da casa (ou o laudo, no escritório que o exige) nunca foi perguntada",
     "renda_nao_desqualifica": "renda na faixa que qualifica",
     "renda_falada_ao_lead": "diz que a renda passa do limite (a conta é do sistema)",
     "bpc_sem_situacao_do_pedido": "sem saber se já foi negado não dá para aplicar a regra abaixo",
@@ -123,7 +124,6 @@ MECANICA: dict[str, str] = {
     "_pausa_sem_pergunta": "a IA sai agora: uma pergunta ficaria sem resposta",
     "outro_caminho_pela_saude": "aviso à equipe sobre outro benefício",
     "audio_para_lead_surdo": "o lead não pode ouvir: vai o texto do áudio",
-    "_com_exemplo_dos_honorarios": "a conta pronta vai logo depois do áudio de honorários (dono, 26/12)",
     "_audio_junto_do_texto": "o áudio não abriu antes: vai com o texto dele",
     "limitar_audios": "limite de áudios por resposta",
     "passagem_cancelada_pela_pausa": "a equipe assume agora: a frase da passagem que não vai acontecer não sai",

@@ -4,6 +4,7 @@
 // com os leads (etapa, termômetro e o que falta); "Ver chat" abre a conversa do lead na própria Central (o mesmo
 // caminho do "Assumir conversa" do sino: /atendimento?lead=<id>) e fecha o pop-up.
 // Do plano Ouro para cima (a rota /api/ao-vivo diz "liberado"); abaixo, o pop-up mostra o aviso do plano.
+// 27/12: a versão nova da lateral (Supervisao.tsx) usa os mesmos painéis e buscas daqui; por isso os "export".
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -22,6 +23,9 @@ const ORDEM: Record<Fase, number> = { sdr: 1, closer: 2, analise: 2, contratos: 
 const ETIQUETA: Record<Fase, string> = {
   sdr: "SDR", closer: "Comercial", contratos: "Contrato", assinatura: "Assinatura", analise: "Análise humana",
 };
+// Na versão nova da lateral (27/12) as etapas têm o nome do resto do painel: quem abre pela primeira vez não sabe o que é SDR.
+const POR_EXTENSO: Record<Fase, string> = { ...ETIQUETA, sdr: "Qualificação", closer: "Proposta" };
+const naVersaoNova = (l: Lead) => ({ etapa: POR_EXTENSO[l.fase], botao: "Abrir conversa" });
 const PROXIMA: Record<Fase, string> = { sdr: "a Proposta", closer: "o Contrato", contratos: "a Assinatura", assinatura: "o contrato assinado", analise: "a próxima etapa" };
 
 const ESPERA_DA_IA_MIN = 15;      // com a IA ligada, até aqui é o tempo normal de ela responder
@@ -46,8 +50,8 @@ function recadoDoLead(l: Lead, agora: number): { texto: string; tom: "pronto" | 
 
 /** Cartão do lead (Ao vivo e Follow-up). O anel em volta do emoji é o % da etapa, na cor da etiqueta dela.
  * 19/12 (dono): cartões arredondados no lugar da lista corrida. */
-export function CartaoLead({ l, ordem, botao = "Ver chat", aberto = false, novo = false, alerta = false, etiquetas, children, rodape, aoAbrir }: {
-  l: Lead; ordem: number; botao?: string; aberto?: boolean; novo?: boolean; alerta?: boolean; etiquetas?: ReactNode; children?: ReactNode; rodape: ReactNode; aoAbrir: () => void;
+export function CartaoLead({ l, ordem, botao = "Ver chat", etapa = ETIQUETA[l.fase], aberto = false, novo = false, alerta = false, etiquetas, children, rodape, aoAbrir }: {
+  l: Lead; ordem: number; botao?: string; etapa?: string; aberto?: boolean; novo?: boolean; alerta?: boolean; etiquetas?: ReactNode; children?: ReactNode; rodape: ReactNode; aoAbrir: () => void;
 }) {
   const pct = l.pct ?? 0;
   return (
@@ -63,7 +67,7 @@ export function CartaoLead({ l, ordem, botao = "Ver chat", aberto = false, novo 
         </span>
         <div className="aov-cartao-quem">
           <b title={l.nome}>{l.nome}</b>
-          <span className="aov-tags"><span className={`aov-tag e-${l.fase}`}>{ETIQUETA[l.fase]}</span>{etiquetas}</span>
+          <span className="aov-tags"><span className={`aov-tag e-${l.fase}`}>{etapa}</span>{etiquetas}</span>
         </div>
         {l.pct !== null && <strong className={pct >= 100 ? "completo" : ""}><Numero valor={pct} />%</strong>}
       </div>
@@ -84,18 +88,18 @@ function Recado({ l, agora }: { l: Lead; agora: number }) {
   return r && <p className={`aov-cartao-recado tom-${r.tom}`}>{r.tom === "pronto" ? <Check size={14} /> : r.tom === "alerta" ? <Clock3 size={14} /> : <BotOff size={14} />}{r.texto}</p>;
 }
 
-type Filtro = "todos" | "potencial" | "analise" | "desativada";
+export type Filtro = "todos" | "potencial" | "analise" | "desativada";
 const TITULO: Record<Filtro, string> = { todos: "Ao vivo com a IA", potencial: "Leads com potencial", analise: "Análise humana", desativada: "IA desativada" };
 const ROTULO: Record<Filtro, string> = { todos: "Todos", potencial: "🔥 Potencial", analise: "🙋 Análise humana", desativada: "IA desativada" };
 // Potencial (dono, 17/12): quem está do Closer para frente (Proposta, Dados do contrato e Assinatura), para a equipe
 // ir acompanhando os leads mais perto de fechar.
 const POTENCIAL: Fase[] = ["closer", "contratos", "assinatura"];
-const ePotencial = (l: Lead) => POTENCIAL.includes(l.fase);
+export const ePotencial = (l: Lead) => POTENCIAL.includes(l.fase);
 /** O lead entra na aba? Análise humana (dono, 21/12): a IA saiu e pediu a equipe, como a etiqueta "🙋 Análise Humana". */
-const naAba = (l: Lead, f: Filtro) => f === "todos" || (f === "potencial" ? ePotencial(l) : f === "analise" ? !!l.analise_humana : l.situacao_ia === "desativada");
+export const naAba = (l: Lead, f: Filtro) => f === "todos" || (f === "potencial" ? ePotencial(l) : f === "analise" ? !!l.analise_humana : l.situacao_ia === "desativada");
 
 /** Os leads ao vivo (o trilho e o pop-up usam a mesma busca): de novo a cada 20 s com a aba visível. */
-function useLeadsAoVivo() {
+export function useLeadsAoVivo() {
   const visivel = useVisivel();
   const [dados, setDados] = useState<Resposta | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -120,7 +124,7 @@ interface LeadFollowup extends Lead {
 }
 interface RespostaFollowup { liberado: boolean; aviso?: string; leads: LeadFollowup[] }
 
-function useLeadsFollowup() {
+export function useLeadsFollowup() {
   const visivel = useVisivel();
   const [dados, setDados] = useState<RespostaFollowup | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -154,19 +158,20 @@ function quandoVem(iso: string | null, agora: number): string {
 /** Com espaço na tela, o painel ENCAIXA: a Central (ou o Tempo real) encolhe para o lado e volta ao fechar (dono, 19/12).
  * Em tela estreita ele continua flutuando por cima, senão a conversa ficaria espremida. */
 const CABE_ENCAIXADO = "(min-width: 1100px)";
-function useEncaixado(): boolean {
-  const [cabe, setCabe] = useState(() => window.matchMedia(CABE_ENCAIXADO).matches);
+export function useEncaixado(medida = CABE_ENCAIXADO): boolean {
+  const [cabe, setCabe] = useState(() => window.matchMedia(medida).matches);
   useEffect(() => {
-    const m = window.matchMedia(CABE_ENCAIXADO);
+    const m = window.matchMedia(medida);
     const mudou = () => setCabe(m.matches);
     m.addEventListener("change", mudou);
     return () => m.removeEventListener("change", mudou);
-  }, []);
+  }, [medida]);
   return cabe;
 }
 
-/** Trilho escuro na lateral do Atendimento. `atual`: em que tela está (Central ou Tempo real). */
-export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
+/** Trilho escuro na lateral do Atendimento. `atual`: em que tela está (Central ou Tempo real).
+ * `noFim`: botão a mais no pé do trilho (hoje, só o de ir para a versão nova, para quem pode abrir). */
+export function TrilhoDaIA({ atual, noFim }: { atual: "central" | "tempo"; noFim?: ReactNode }) {
   const navegar = useNavigate();
   const { dados, erro } = useLeadsAoVivo();
   const followup = useLeadsFollowup();
@@ -218,6 +223,7 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
         <span className="aov-trilho-sep" />
         {item("tempo", "Tempo real", Radio, atual === "tempo" && !aberto, () => { setAberto(null); navegar("/atendimento/tempo-real"); })}
         {bloqueado && <span className="aov-trilho-cadeado" title={dados?.aviso}><Lock size={13} /></span>}
+        {noFim}
       </nav>
       {/* O lugar do painel dentro da tela: abre e fecha junto com ele, e quem está ao lado encolhe e volta. */}
       <span className={`aov-encaixe${aberto && encaixado ? " aberto" : ""}`} aria-hidden />
@@ -263,13 +269,16 @@ export function useAvisos() {
   return { avisos, mais, erro };
 }
 
-/** Pop-up dos leads ao vivo, ao lado do trilho. "Ver chat" abre a conversa na Central e fecha o pop-up. */
-function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
+/** Pop-up dos leads ao vivo, ao lado do trilho. "Ver chat" abre a conversa na Central e fecha o pop-up.
+ * `nova`: na versão nova o trilho já tem as quatro abas com nome; repetir em cima da lista só empurrava os leads.
+ * `marcado`: o lead que está aberto, quando quem chama sabe (o endereço só mostra ?lead= por um instante). */
+export function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado, nova = false, marcado }: {
   filtroInicial: Filtro; dados: Resposta | null; erro: string | null; fechar: () => void; lugar: CSSProperties; encaixado: boolean;
+  nova?: boolean; marcado?: string | null;
 }) {
   const navegar = useNavigate();
   const local = useLocation();
-  const leadAberto = new URLSearchParams(local.search).get("lead");
+  const leadAberto = marcado ?? new URLSearchParams(local.search).get("lead");
   const [filtro, setFiltro] = useState<Filtro>(filtroInicial);
   const [fase, setFase] = useState<Fase | "todas">("todas");
   const [busca, setBusca] = useState("");
@@ -280,7 +289,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
     const fora = (e: MouseEvent) => {
       if (encaixado) return;                  // encaixado não cobre nada: só fecha no X, no Esc ou no próprio ícone
       const alvo = e.target as HTMLElement;
-      if (caixa.current && !caixa.current.contains(alvo) && !alvo.closest(".aov-trilho")) fechar();
+      if (caixa.current && !caixa.current.contains(alvo) && !alvo.closest(".aov-trilho, .sup-trilho")) fechar();
     };
     document.addEventListener("keydown", tecla);
     document.addEventListener("mousedown", fora);
@@ -357,7 +366,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
       ) : (
         <>
           {/* abas com fundo que desliza e números que contam (dono, 17/12: "mais animado") */}
-          <div className="aov-pop-lado-abas quatro">
+          {!nova && <div className="aov-pop-lado-abas quatro">
             {(["todos", "potencial", "analise", "desativada"] as Filtro[]).map((f) => {
               const n = conta((l) => naAba(l, f));
               return (
@@ -370,7 +379,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
                 </button>
               );
             })}
-          </div>
+          </div>}
           <div className="aov-score" title="Média do % da etapa dos leads desta aba. Atualiza sozinho.">
             <span className="aov-score-anel" style={{ ["--p" as string]: `${score}%` } as CSSProperties}><b className="num"><Numero valor={score} /></b></span>
             <span className="aov-score-txt">
@@ -416,7 +425,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
             {((!dados && !erro) || trocando) && [0, 1, 2, 3].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
             {dados && !trocando && !leads.length && <div className="aov-vazio">Nenhum lead aqui agora.</div>}
             {!trocando && leads.slice(0, mostrar).map((l, i) => (
-              <CartaoLead key={`${filtro}-${fase}-${l.id}`} l={l} ordem={i} aberto={leadAberto === l.id} novo={novos.has(l.id)} alerta={semResposta(l, agora)} aoAbrir={() => verChat(l)}
+              <CartaoLead key={`${filtro}-${fase}-${l.id}`} l={l} ordem={i} {...(nova ? naVersaoNova(l) : {})} aberto={leadAberto === l.id} novo={novos.has(l.id)} alerta={semResposta(l, agora)} aoAbrir={() => verChat(l)}
                 etiquetas={<>
                   {l.situacao_ia === "desativada" && <span className="aov-tag t-off">IA desativada</span>}
                   {l.analise_humana ? <span className="aov-tag t-analise">Análise humana</span>
@@ -469,8 +478,8 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
 type FiltroFu = "todos" | "concluidos" | "na_fila";
 
 /** Pop-up da aba Follow-up: os leads concluídos e os que têm toque na fila, com a etapa, o toque e o que falta. */
-function PopupFollowup({ dados, erro, fechar, lugar, encaixado }: {
-  dados: RespostaFollowup | null; erro: string | null; fechar: () => void; lugar: CSSProperties; encaixado: boolean;
+export function PopupFollowup({ dados, erro, fechar, lugar, encaixado, nova = false }: {
+  dados: RespostaFollowup | null; erro: string | null; fechar: () => void; lugar: CSSProperties; encaixado: boolean; nova?: boolean;
 }) {
   const navegar = useNavigate();
   const [filtro, setFiltro] = useState<FiltroFu>("todos");
@@ -481,7 +490,7 @@ function PopupFollowup({ dados, erro, fechar, lugar, encaixado }: {
     const fora = (e: MouseEvent) => {
       if (encaixado) return;                  // encaixado não cobre nada: só fecha no X, no Esc ou no próprio ícone
       const alvo = e.target as HTMLElement;
-      if (caixa.current && !caixa.current.contains(alvo) && !alvo.closest(".aov-trilho")) fechar();
+      if (caixa.current && !caixa.current.contains(alvo) && !alvo.closest(".aov-trilho, .sup-trilho")) fechar();
     };
     document.addEventListener("keydown", tecla);
     document.addEventListener("mousedown", fora);
@@ -543,7 +552,7 @@ function PopupFollowup({ dados, erro, fechar, lugar, encaixado }: {
             {!dados && !erro && [0, 1, 2].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
             {dados && !leads.length && <div className="aov-vazio">Nenhum lead em follow-up agora.</div>}
             {leads.slice(0, mostrar).map((l, i) => (
-              <CartaoLead key={`${filtro}-${l.id}`} l={l} ordem={i} aoAbrir={() => verChat(l)}
+              <CartaoLead key={`${filtro}-${l.id}`} l={l} ordem={i} {...(nova ? naVersaoNova(l) : {})} aoAbrir={() => verChat(l)}
                 etiquetas={l.concluido ? <span className="aov-tag t-concluido">Concluído</span> : <span className="aov-tag t-aberto">Aberto</span>}
                 rodape={l.concluido ? `Concluído ${haQuanto(l.concluido_em, agora)}` : `Última mensagem ${haQuanto(l.ultima_em, agora)}`}>
                 <span className="aov-fu-ciclo">

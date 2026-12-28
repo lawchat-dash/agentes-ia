@@ -755,17 +755,19 @@ async def test_roteiro_manda_audio_e_video_como_arquivo(e2e: Cenario):
     await e2e.chega(e2e.do_lead("como funciona e quanto custa?"))
 
     envios = e2e.helena.envios()[1:]
+    pergunta = "Conseguiu entender certinho as condições dos honorários?"
     assert envios == [
         {"text": "Vou te mandar um áudio explicando como funciona:", "channelId": e2e.ids["id_canal_helena"]},
         {"fileUrl": AUDIO_ROTEIRO, "channelId": e2e.ids["id_canal_helena"]},
         {"text": "E aqui um vídeo sobre os honorários:", "channelId": e2e.ids["id_canal_helena"]},
         {"fileUrl": VIDEO_ROTEIRO, "channelId": e2e.ids["id_canal_helena"]},
+        {"text": pergunta, "channelId": e2e.ids["id_canal_helena"]},                       # 28/12: nunca termina no vídeo
     ]
     assert not any("http" in t for t in e2e.helena.textos())           # link nunca vai como texto
     ia = [m for m in await e2e.mensagens() if m["autor"] == "ia"][1:]
     assert [(m["tipo"], m["url_midia"], m["texto"]) for m in ia] == [
         ("texto", None, "Vou te mandar um áudio explicando como funciona:"), ("audio", AUDIO_ROTEIRO, None),
-        ("texto", None, "E aqui um vídeo sobre os honorários:"), ("video", VIDEO_ROTEIRO, None)]
+        ("texto", None, "E aqui um vídeo sobre os honorários:"), ("video", VIDEO_ROTEIRO, None), ("texto", None, pergunta)]
 
 
 async def test_link_de_midia_fora_do_roteiro_nao_e_enviado(e2e: Cenario):

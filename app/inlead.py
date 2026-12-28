@@ -501,6 +501,16 @@ async def comecou(pool: Any, id_recebido: str) -> None:
 
 
 # ----------------------------------------------------------------------------- recepção
+async def _contato_nao_autorizado(pool: Any, id_agente: Any, f: Formulario) -> bool:
+    """Só o BPC TOD (27/12): o quiz dele pede autorização de contato, e quem marca "não" não é chamado."""
+    from app.cerebro import bpc_tod
+
+    if bpc_tod.autoriza_contato(f.respostas):
+        return False
+    config = await pool.fetchval("select config from agentesia_agentes where id = $1::uuid", id_agente)
+    return bpc_tod.e_tod(json.loads(config) if isinstance(config, str) else config)
+
+
 async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, Any],
                   helena_por_token: Any = None) -> dict[str, Any]:
     """Um POST da Inlead no link `id_link` (segredo já conferido). Responde rápido; a IA roda em segundo plano."""
@@ -549,6 +559,8 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
                                           "escolha a mensagem no link (Integrações › Inlead).")
     if f.telefone == canal.numero_normalizado:
         return await falhou("ignorado", "O telefone do formulário é o próprio número do escritório.")
+    if await _contato_nao_autorizado(pool, ln["id_agente"], f):
+        return await falhou("ignorado", "O lead não autorizou o contato no formulário: a IA não começou a conversa.")
     # Dono, 17/12: todo lead do formulário ganha a etiqueta 📝Formulário (para filtrar), aconteça o que acontecer depois
     # (agente pausado, modo teste, já era lead, número oficial).
     _soltar(_etiquetar(atendimento, escritorio, f, helena_por_token))

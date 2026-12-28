@@ -68,19 +68,6 @@ class LeitorExportar:
         atual = {"nome": escritorio["plano"], "selo": escritorio.get("selo_do_plano")} if escritorio.get("plano") else None
         return {"atual": atual, "liberam": [dict(p) for p in liberam]}
 
-    async def contas_liberadas(self) -> list[dict[str, Any]]:
-        """As contas que podem usar (para gerar os links): escritório ativo, com conta na Helena, no Ouro ou acima."""
-        async with self.pool.acquire() as conexao, conexao.transaction(readonly=True):
-            linhas = await conexao.fetch(
-                """select e.nome, e.id_conta_helena::text as id_conta, p.nome as plano
-                     from agentesia_escritorios e
-                     join agentesia_carteiras c on c.id_escritorio = e.id
-                     join agentesia_planos p on p.id = c.id_plano
-                    where e.situacao = 'ativo' and e.id_conta_helena is not null
-                      and p.ordem >= coalesce((select ordem from agentesia_planos where codigo = $1), $2)
-                    order by lower(e.nome)""", PLANO_MINIMO, ORDEM_DO_OURO)
-        return [dict(l) for l in linhas]
-
     async def token(self, id_escritorio: str) -> str | None:
         async with self.pool.acquire() as conexao, conexao.transaction(readonly=True):
             return await token_helena(conexao, id_escritorio)

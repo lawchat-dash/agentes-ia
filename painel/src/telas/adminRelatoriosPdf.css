@@ -1,0 +1,64 @@
+/* Superadmin > Configurações > relatórios em PDF. As peças comuns (cfg-*, rd-pill) vêm de adminRelatorioDiario.css. */
+.rp-form { display: flex; flex-wrap: wrap; gap: 18px 22px; align-items: flex-start; margin-bottom: 14px; }
+.rp-form > .cfg-campo { flex: 1 1 240px; }
+.rp-form > .rp-periodo { flex: 2 1 380px; }
+.rp-form .inp { height: 40px; background: #fff; }
+.rp-form .seg { align-self: flex-start; }
+.rp-datas { display: flex; align-items: center; gap: 8px; max-width: 360px; }
+.rp-nota { font-size: 12px; color: #667085; }
+.rp-motivo { margin-left: 12px; font-size: 13px; color: #b54708; }
+.rp-op-leads { color: #667085; font-size: 12px; white-space: nowrap; font-weight: 400; }
+.rp-aviso { font-size: 13px; line-height: 1.5; margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: #fffaeb; color: #7a4a05; border: 1px solid #fbe3ae; max-width: 760px; }
+.rp-aviso.ok { background: #f1faf4; border-color: #cfe9d9; color: #14532d; }
+
+/* a lista */
+.rp-lista-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.rp-lista-topo .cfg-bloco-tit { margin: 0; }
+.rp-claude { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; background: #f1f6fe; border: 1px solid #cfe0fb; border-radius: 12px; padding: 14px 16px; margin-top: 18px; }
+.rp-quem { align-self: flex-start; width: fit-content; margin-bottom: 18px; }
+.rp-todos { margin: 0 0 16px; font-size: 13.5px; line-height: 1.5; color: #475467; }
+.rp-claude-topo { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
+.rp-claude b { font-size: 14px; color: #101828; }
+.rp-claude p { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: #475467; }
+.rp-claude b small { margin-left: 8px; font-size: 12.5px; font-weight: 400; color: #667085; }
+.rp-claude p svg { display: inline; vertical-align: -2px; margin-right: 4px; }
+.rp-etapas { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: #667085; }
+.rp-etapas li { display: flex; align-items: center; gap: 7px; }
+.rp-etapas i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 99px; background: #fff; border: 1px solid #cfd8e3; font-size: 12px; font-style: normal; font-weight: 600; }
+.rp-etapas .agora { color: #101828; font-weight: 600; } .rp-etapas .agora i { background: #00a32c; border-color: #00a32c; color: #fff; }
+.rp-etapas .feita { color: #0b5e27; } .rp-etapas .feita i { background: #e3f6e8; border-color: #bfe6ca; color: #0b5e27; }
+.rp-barra { width: 100%; height: 6px; border-radius: 6px; background: #dfe9f7; overflow: hidden; }
+.rp-barra i { display: block; height: 100%; background: #00a32c; border-radius: 6px; transition: width .4s ease; }
+.rp-barra.solta i { width: 35%; animation: rp-vai 1.4s ease-in-out infinite alternate; }
+.rp-comando { width: 100%; padding: 12px 14px; border-radius: 10px; background: #fff; border: 1px solid #cfe0fb; font-size: 12.5px; line-height: 1.55; color: #101828; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.rp-grupos { display: flex; flex-direction: column; gap: 20px; }
+.rp-grupo-tit { font-size: 13.5px; font-weight: 700; color: #101828; margin-bottom: 8px; }
+.rp-grupo-tit small { font-weight: 400; color: #667085; margin-left: 8px; }
+.rp-linhas { background: #fff; border: 1px solid #e4e9ee; border-radius: 12px; overflow: hidden; }
+.rp-linha { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) 400px; gap: 14px; align-items: center; text-align: left; padding: 12px 16px; background: #fff; font-size: 13.5px; color: #344054; }
+.rp-linha + .rp-linha { border-top: 1px solid #eef1f5; }
+.rp-linha-nome { min-width: 0; }
+.rp-linha-nome b { display: block; color: #101828; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-linha small { font-size: 12px; color: #667085; }
+.rp-linha small.erro { color: #b42318; }
+.rp-linha-num { font-variant-numeric: tabular-nums; }
+.rp-linha-num small { display: block; }
+.rp-icones { display: flex; gap: 2px; }
+.rp-icones button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #667085; cursor: pointer; }
+.rp-icones button:hover:not(:disabled) { background: #f2f4f7; color: #101828; }
+.rp-icones button:disabled { opacity: .35; cursor: not-allowed; }
+.rp-linha-pe { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 1100px) { .rp-linha { grid-template-columns: 1fr; gap: 4px; } .rp-linha-pe { justify-content: flex-start; } }
+.rp-sabado { display: flex; flex-direction: column; gap: 16px; }
+.rp-sabado > div { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.rp-sabado b { display: block; font-size: 14px; color: #101828; }
+.rp-sabado small { display: block; font-size: 12.5px; color: #667085; line-height: 1.45; }
+.rp-sabado .inp { width: 110px; }
+
+.rp-gira { animation: rp-gira 1.1s linear infinite; color: #00a32c; }
+@keyframes rp-gira { to { transform: rotate(360deg); } }
+@keyframes rp-vai { from { transform: translateX(-10%); } to { transform: translateX(195%); } }
+@media (prefers-reduced-motion: reduce) { .rp-gira, .rp-barra.solta i { animation: none; } }
+
+.rp-form .cfg-gatilho-txt.vazio { display: block; padding: 0; text-align: left; }
+@media (max-width: 760px) { .cfg { flex-direction: column; } .cfg-menu { width: 100% !important; border-right: 0; border-bottom: 1px solid #eef1f5; } .cfg-corpo { padding: 20px 16px 32px; } }

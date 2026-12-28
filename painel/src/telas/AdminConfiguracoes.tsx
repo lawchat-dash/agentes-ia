@@ -3,9 +3,12 @@
 // grupo de WhatsApp de cada cliente com plano ativo (app/gestao/relatorio_diario.py).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { CalendarClock, Check, CheckCircle2, ChevronDown, Clock, History, MessageSquareText, PlugZap, RefreshCw, Search, Send, Users, type LucideIcon } from "lucide-react";
+import { CalendarClock, Check, CheckCircle2, ListTodo, ChevronDown, Clock, FileText, History, Megaphone, MessageSquareText, PlugZap, RefreshCw, Search, Send, Users, type LucideIcon } from "lucide-react";
 import { api, enviar } from "../api";
 import { Alerta, Interruptor, Modal, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
+import { SecaoRelatoriosPdf } from "./AdminRelatoriosPdf";
+import { ResumoDaFila } from "./AdminResumoFila";
+import { RelatoriosPdf as RelatoriosDeAtendimento } from "./relatorios/RelatoriosPdf";
 import "./adminRelatorioDiario.css";
 
 type Grupo = { id: string; nome: string };
@@ -21,10 +24,13 @@ type Tela = {
 };
 type Envio = { id: string; escritorio: string; dia: string; automatico: boolean; situacao: string; erro: string | null; texto: string | null; criado_em: string };
 type Previa = { texto: string; tipo: string; tipo_nome: string; dia: string; periodo: string; sem_movimento: boolean; fim_de_semana_hoje?: boolean };
-type Secao = { codigo: string; rotulo: string; resumo: string; icone: LucideIcon };
+type Secao = { codigo: string; rotulo: string; resumo: string; icone: LucideIcon; pdf?: string };      // pdf: tipo do relatório em PDF (app/relatorio_pdf/tipos.py)
 
 const SECOES: Secao[] = [
   { codigo: "relatorio", rotulo: "Relatório diário", resumo: "Grupo, hora e envio de cada cliente, e as mensagens de cada tipo de dia.", icone: CalendarClock },
+  { codigo: "fila", rotulo: "Resumo da fila", resumo: "Quem espera a equipe, de manhã, no grupo de alerta de cada conta.", icone: ListTodo },
+  { codigo: "trafego", rotulo: "Relatório de tráfego pago", resumo: "PDF da semana por cliente: criativos, contratos e ajustes nos anúncios.", icone: Megaphone, pdf: "trafego" },
+  { codigo: "atendimento", rotulo: "Relatório de atendimento", resumo: "PDF por conta e período: o que funcionou, o que melhorar e quem chamar.", icone: FileText },
 ];
 
 const quando = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -33,14 +39,14 @@ const ROTULO_ENVIO: Record<string, string> = { enviado: "Enviado", erro: "Erro",
 const ICONE_TIPO: Record<string, string> = { fechou: "✍️", avancou: "🚀", atendeu: "💬", calmo: "☕" };
 const classeSituacao = (s: string) => (s === "enviado" ? "ok" : s === "erro" ? "erro" : "");
 
-function Balao({ texto }: { texto: string }) {
+export function Balao({ texto }: { texto: string }) {
   const html = texto
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/_([^_\n]+)_/g, "<i>$1</i>");
   return <div className="rd-balao" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-function Bloco({ titulo, texto, children }: { titulo: string; texto?: ReactNode; children: ReactNode }) {
+export function Bloco({ titulo, texto, children }: { titulo: string; texto?: ReactNode; children: ReactNode }) {
   return (
     <section className="cfg-bloco">
       <h2 className="cfg-bloco-tit">{titulo}</h2>
@@ -150,18 +156,9 @@ function SeletorHora({ valor, aoEscolher }: { valor: number; aoEscolher: (h: num
 export function TelaAdminConfiguracoes() {
   const { secao } = useParams();
   const atual = SECOES.find((s) => s.codigo === secao);
-  const { dados, erro, setDados, recarregar } = useCarregar<Tela>("/admin/relatorio-diario");
-  const envios = useCarregar<Envio[]>("/admin/relatorio-diario/envios");
-  const { ocupado, executar } = useAcao();
-  const [confirmar, janela] = useConfirmar();
-  const [popup, setPopup] = useState<"modelos" | "conexao" | "historico" | null>(null);
   if (!atual) return <Navigate to="/admin/configuracoes/relatorio" replace />;
-
-  const ctx = { dados, setDados, recarregar, envios, ocupado, executar, confirmar };
-  const fechar = () => setPopup(null);
   return (
     <div className="cfg">
-      {janela}
       <aside className="lc-conta-menu cfg-menu" aria-label="Configurações">
         <div className="lc-conta-menu-tit">Configurações</div>
         {SECOES.map((s) => (
@@ -173,25 +170,45 @@ export function TelaAdminConfiguracoes() {
         ))}
       </aside>
       <main className="cfg-corpo">
-        <div className="cfg-cabeca">
-          <h1 className="cfg-tit">{atual.rotulo}</h1>
-          {dados && <div className="cfg-botoes">
-            <button className="btn" onClick={() => setPopup("modelos")}><MessageSquareText size={15} />Modelos de mensagem</button>
-            <button className="btn" onClick={() => setPopup("conexao")}><PlugZap size={15} />Conexão e grupos
-              <span className={`rd-pill ${dados.situacao === "ok" ? "ok" : dados.situacao === "erro" ? "erro" : ""}`}>{dados.situacao === "ok" ? `${dados.grupos.length} grupos` : "desconectada"}</span></button>
-            <button className="btn" onClick={() => setPopup("historico")}><History size={15} />Histórico de envios</button>
-          </div>}
-        </div>
-        {!dados ? <div className="cfg-carregando">{erro ?? "Carregando…"}</div> : <SecaoRelatorio {...ctx} dados={dados} abrirConexao={() => setPopup("conexao")} />}
-        {dados && popup === "modelos" && <Modal titulo="Modelos de mensagem" largura={980} aoFechar={fechar}
-          texto="A mensagem é montada com os números reais do cliente e muda conforme o que aconteceu no dia. A abertura e o fecho mudam de um dia para o outro."
-          rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoMensagens {...ctx} dados={dados} /></Modal>}
-        {dados && popup === "conexao" && <Modal titulo="Conexão e grupos" largura={760} aoFechar={fechar}
-          rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoZapi {...ctx} dados={dados} /></Modal>}
-        {dados && popup === "historico" && <Modal titulo="Histórico de envios" largura={860} aoFechar={fechar}
-          rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoHistorico envios={envios.dados} erro={envios.erro} /></Modal>}
+        {atual.pdf ? <><div className="cfg-cabeca"><h1 className="cfg-tit">{atual.rotulo}</h1></div><SecaoRelatoriosPdf key={atual.pdf} tipo={atual.pdf} /></>
+          : atual.codigo === "atendimento" ? <RelatoriosDeAtendimento titulo={atual.rotulo} />
+          : atual.codigo === "fila" ? <ResumoDaFila titulo={atual.rotulo} />
+          : <RelatorioDiario titulo={atual.rotulo} />}
       </main>
     </div>
+  );
+}
+
+function RelatorioDiario({ titulo }: { titulo: string }) {
+  const { dados, erro, setDados, recarregar } = useCarregar<Tela>("/admin/relatorio-diario");
+  const envios = useCarregar<Envio[]>("/admin/relatorio-diario/envios");
+  const { ocupado, executar } = useAcao();
+  const [confirmar, janela] = useConfirmar();
+  const [popup, setPopup] = useState<"modelos" | "conexao" | "historico" | null>(null);
+
+  const ctx = { dados, setDados, recarregar, envios, ocupado, executar, confirmar };
+  const fechar = () => setPopup(null);
+  return (
+    <>
+      {janela}
+      <div className="cfg-cabeca">
+        <h1 className="cfg-tit">{titulo}</h1>
+        {dados && <div className="cfg-botoes">
+          <button className="btn" onClick={() => setPopup("modelos")}><MessageSquareText size={15} />Modelos de mensagem</button>
+          <button className="btn" onClick={() => setPopup("conexao")}><PlugZap size={15} />Conexão e grupos
+            <span className={`rd-pill ${dados.situacao === "ok" ? "ok" : dados.situacao === "erro" ? "erro" : ""}`}>{dados.situacao === "ok" ? `${dados.grupos.length} grupos` : "desconectada"}</span></button>
+          <button className="btn" onClick={() => setPopup("historico")}><History size={15} />Histórico de envios</button>
+        </div>}
+      </div>
+      {!dados ? <div className="cfg-carregando">{erro ?? "Carregando…"}</div> : <SecaoRelatorio {...ctx} dados={dados} abrirConexao={() => setPopup("conexao")} />}
+      {dados && popup === "modelos" && <Modal titulo="Modelos de mensagem" largura={980} aoFechar={fechar}
+        texto="A mensagem é montada com os números reais do cliente e muda conforme o que aconteceu no dia. A abertura e o fecho mudam de um dia para o outro."
+        rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoMensagens {...ctx} dados={dados} /></Modal>}
+      {dados && popup === "conexao" && <Modal titulo="Conexão e grupos" largura={760} aoFechar={fechar}
+        rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoZapi {...ctx} dados={dados} /></Modal>}
+      {dados && popup === "historico" && <Modal titulo="Histórico de envios" largura={860} aoFechar={fechar}
+        rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoHistorico envios={envios.dados} erro={envios.erro} /></Modal>}
+    </>
   );
 }
 

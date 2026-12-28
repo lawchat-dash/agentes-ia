@@ -100,7 +100,7 @@ async def test_ultima_porta_o_contrato_espera_os_honorarios():
     resumo = _m("você", "Confira: Ana Teste Lima, CPF 529.982.247-25. Está tudo certo?")
     saida, modelo = await _rodar(_na_ficha([_m("você", CINCO_ANOS[0]), resumo]), gera)
     assert saida.motivo != "dados_confirmados" and "contratos_sem_honorarios" in tipos(saida)
-    assert c.ABERTURA in _final(saida) and textos(saida)[-1] == turno.PERGUNTA_SEGUIR_NESSAS_CONDICOES
+    assert c.ABERTURA not in _final(saida) and textos(saida)[-1] == turno.PERGUNTA_SEGUIR_NESSAS_CONDICOES
     assert "sem saber quanto o escritório cobra" in str(modelo.pedidos)
     # Honorários já explicados: o contrato sai como sempre.
     saida, _ = await _rodar(_na_ficha([_m("você", EXPLICADOS), resumo]), gera)

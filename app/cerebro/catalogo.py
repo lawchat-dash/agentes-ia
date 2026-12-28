@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.cerebro import auxilio_acidente as aa
-from app.cerebro import contexto, guia_do_caso, sinais as sinais_catalogo
+from app.cerebro import bpc_tod
+from app.cerebro import contexto, guia_do_caso, sinais as sinais_catalogo, triagem_bpc as triagem
 from app.cerebro.produto import DESCRICAO_INTENCOES_BASE, INTENCOES_BASE, EtapaDoProduto, esquema_extrator
 from app.contrato import dados as cdados
 
@@ -469,6 +470,7 @@ _PREFIXOS_DA_FAMILIA = (("bpc_suspenso", "reativacao_bpc"), ("reativacao_bpc", "
                         ("auxilio_acidente", "auxilio_acidente"), ("bpc_loas_autismo", "bpc_infantil"),
                         ("bpc_loas_infantil", "bpc_infantil"), ("bpc_loas_idoso", "bpc_idoso"),
                         ("bpc_loas_geral", "bpc_geral"), ("salario_maternidade", "salario_maternidade"),
+                        ("bpc_loas_tod", "bpc_infantil"),
                         ("pedido_em_analise", "pedido_em_analise"))
 # Fatos que entram SEMPRE no esquema do extrator da família, mesmo com o portão de fatos desligado (o portão continua
 # desligado: nada segura a passagem por eles). Com o portão desligado o esquema só tinha o contrato, e o lead que dizia
@@ -728,8 +730,17 @@ def portao_de_fatos(config: dict[str, Any] | None) -> dict[str, list[list[str]]]
     return {d: grupos for d, v in regras.items() if (grupos := _grupos_de_fatos(v))}
 
 
+def triagem_bpc(config: dict[str, Any] | None) -> triagem.Triagem | None:
+    """A regra de BPC deste escritório (config.ajustes.triagem_bpc), ou None: sem ela, ou em produto que não é BPC novo."""
+    if _familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config) != "bpc":
+        return None
+    return triagem.da_config(config)
+
+
 def motivos_de_desqualificar(config: dict[str, Any] | None) -> dict[str, tuple[str, ...]]:
-    return MOTIVOS_DE_DESQUALIFICAR[_familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config)]
+    motivos = MOTIVOS_DE_DESQUALIFICAR[_familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config)]
+    regra = triagem_bpc(config)
+    return {**motivos, triagem.FATO: ("nao",)} if regra and regra.laudo_com_cid else motivos
 
 
 def _vale(fatos: dict[str, Any], alternativa: str) -> bool:
@@ -772,6 +783,9 @@ def motivo_vale(config: dict[str, Any] | None, chave: str, valor: Any, fatos: di
     texto = str(valor or "").strip().lower()
     if texto not in motivos_de_desqualificar(config).get(chave, ()):
         return False
+    if chave == triagem.FATO:                # só decide para quem ainda não tem a idade do idoso deste escritório
+        regra = triagem_bpc(config)
+        return bool(regra and regra.laudo_decide(fatos))
     familia = _familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config)
     if familia == "bpc" and chave == "recebe_beneficio" and (fatos or {}).get(MARCA_BENEFICIO_A_CONFIRMAR):
         return False
@@ -787,7 +801,8 @@ def motivo_de_desqualificar(config: dict[str, Any] | None, fatos: dict[str, Any]
     for chave in motivos_de_desqualificar(config):
         if motivo_vale(config, chave, fatos.get(chave), fatos):
             return chave, fatos.get(chave)
-    return None
+    regra = triagem_bpc(config)
+    return regra.motivo_pela_ficha(fatos) if regra else None
 
 
 def fatos_do_portao(config: dict[str, Any] | None, papeis: list[str] | tuple[str, ...]) -> list[str]:
@@ -898,7 +913,10 @@ class ProdutoCatalogo:
         """Fatos que algum papel exige antes de transferir (perguntar_antes_de_transferir) e os do portão de fatos dos
         papéis ativos (sempre, salvo portao_de_fatos=false), que o extrator sabe preencher."""
         papeis = (self.config.get("catalogo") or {}).get("papeis") or {}
-        conhecidos = set(aa.FATOS) | set(FATOS_EXTRAS) | set(FATOS_BPC) | set(FATOS_MATERNIDADE) | set(FATOS_REATIVACAO)
+        regra = triagem_bpc(self.config)
+        conhecidos = (set(aa.FATOS) | set(FATOS_EXTRAS) | set(FATOS_BPC) | set(FATOS_MATERNIDADE) | set(FATOS_REATIVACAO)
+                      | {triagem.FATO})
+        conhecidos |= set(bpc_tod.fatos_do_extrator(self.config))
         contrato = set(cdados.CAMPOS.values()) | {"nome"}
         vistos: list[str] = []
         for cfg in papeis.values():
@@ -912,6 +930,9 @@ class ProdutoCatalogo:
             do_caso = (*guia_do_caso.FATOS, *(guia_do_caso.FATOS_DO_ROGO if self.coleta_contrato else ()))
             vistos += do_caso
             conhecidos |= set(do_caso)
+        if regra and regra.laudo_com_cid:
+            vistos.append(triagem.FATO)
+        vistos += list(bpc_tod.fatos_do_extrator(self.config))
         return tuple(f for f in dict.fromkeys(vistos)
                      if f in conhecidos and f not in contrato and f not in self.fatos_do_periodo)
 
@@ -983,9 +1004,13 @@ class ProdutoCatalogo:
             guia = {**GUIA_DA_QUALIFICACAO, **(GUIA_DA_MATERNIDADE if self.familia == "salario_maternidade" else {}),
                     **(GUIA_DA_REATIVACAO if self.familia == "reativacao_bpc" else {}),
                     **(guia_do_caso.GUIA if self.casos_do_contrato else {})}
+            if regra := triagem_bpc(self.config):
+                guia[triagem.FATO] = regra.guia_do_extrator()
+            guia.update(bpc_tod.guia_do_extrator(self.config))
             linhas += [f"- {fato}: {guia.get(fato, fato)}" for fato in self.fatos_de_qualificacao]
             if e_bpc(self.familia) or self.familia == "reativacao_bpc":
                 linhas.append(GLOSSARIO_BPC)
+                linhas += bpc_tod.glossario(self.config)
         descricoes = {**({"contrato_manual": guia_do_caso.CONTRATO_MANUAL} if self.casos_do_contrato else {}),
                       **descricoes_dos_sinais(self.config)}
         linhas.append(sinais_catalogo.guia_do_extrator(self.beneficio, descricoes))
@@ -1018,6 +1043,11 @@ class ProdutoCatalogo:
             return _validar_pela_regra(FATOS_REATIVACAO[chave], valor)
         if chave == "renda_casa" and not _FALA_DE_RENDA.search(_sem_acento_minusculo(str(valor or ""))):
             return None      # 07/12 (lead real): "mas sou da paraiba" virou renda_casa; renda fala de dinheiro ou de quem ganha
+        if chave == triagem.FATO:
+            texto = _sem_acento_minusculo(str(valor or "")).strip().replace(" ", "_")
+            return texto if texto in triagem.VALORES and chave in self.fatos_de_qualificacao else None
+        if chave in (do_tod := bpc_tod.fatos_do_extrator(self.config)):
+            return _validar_pela_regra(do_tod[chave], valor)
         if chave in FATOS_BPC and chave not in aa.FATOS and chave in self.fatos_de_qualificacao:
             return _validar_pela_regra(FATOS_BPC[chave], valor)
         if chave in self.fatos_do_periodo or chave in self.fatos_de_qualificacao:

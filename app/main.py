@@ -206,7 +206,10 @@ async def _ciclo(app: FastAPI):
         from app.gestao.acesso_senha import SincronizadorUsuarios
         tarefa_usuarios = asyncio.create_task(SincronizadorUsuarios(
             repo._pool, cfg.helena_url, float(os.environ.get("AGENTESIA_SYNC_USUARIOS_H", "6"))).rodar())
-        app.state.tarefas = {"executor": tarefa_executor, "followup": tarefa_followup, "retomar": tarefa_esperas,
+        # Resumo da fila no grupo de alerta (dono, 28/12): desligado em todas as contas até ligar uma a uma.
+        from app.gestao import resumo_da_fila
+        tarefa_fila = asyncio.create_task(resumo_da_fila.rodar(repo._pool))
+        app.state.tarefas = {"resumo_fila": tarefa_fila, "executor": tarefa_executor, "followup": tarefa_followup, "retomar": tarefa_esperas,
                              "central": tarefa_central, "indice": tarefa_indice, "cobranca": tarefa_cobranca,
                              "crm": tarefa_crm, "contas": tarefa_contas, "relatorio": tarefa_relatorio,
                              "usuarios": tarefa_usuarios, "fechados": tarefa_fechados}
@@ -221,6 +224,7 @@ async def _ciclo(app: FastAPI):
         tarefa_esperas.cancel()
         tarefa_central.cancel()
         tarefa_fechados.cancel()
+        tarefa_fila.cancel()
         tarefa_indice.cancel()
         tarefa_contas.cancel()
         tarefa_usuarios.cancel()
@@ -228,7 +232,7 @@ async def _ciclo(app: FastAPI):
         reconciliador.parar()
         envio_diario.parar()
         await asyncio.gather(tarefa_executor, tarefa_followup, tarefa_esperas, tarefa_central, tarefa_indice, tarefa_cobranca,
-                             tarefa_crm, tarefa_contas, tarefa_relatorio, tarefa_usuarios, tarefa_fechados,
+                             tarefa_crm, tarefa_contas, tarefa_relatorio, tarefa_usuarios, tarefa_fechados, tarefa_fila,
                              return_exceptions=True)
         # Turnos em andamento terminam (até 30 s) antes de fechar o banco; o que for cortado vira 'turno_interrompido'.
         try:
@@ -274,6 +278,9 @@ from app.gestao.rotas_equipe_ia import api as api_equipe_ia; app.include_router(
 from app.gestao.rotas_contrato_caso import api as api_contrato_caso; app.include_router(api_contrato_caso)  # noqa: E402,E702  Contrato de criança, adulto e a rogo
 from app.gestao.rotas_tramitasign import api as api_tramitasign; app.include_router(api_tramitasign)  # noqa: E402,E702  Integrações: TramitaSign e a escolha do assinador
 from app.gestao.rotas_ao_vivo import api as api_ao_vivo; app.include_router(api_ao_vivo)  # noqa: E402,E702  Ao vivo com a IA (conta do escritório, Ouro+)
+from app.gestao.rotas_supervisao import api as api_supervisao; app.include_router(api_supervisao)  # noqa: E402,E702  Atendimento: versão nova da supervisão (quem espera a equipe e contratos)
+from app.gestao.rotas_resposta_equipe import api as api_resposta_equipe; app.include_router(api_resposta_equipe)  # noqa: E402,E702  Placar: tempo de resposta da equipe
+from app.gestao.resumo_da_fila import api as api_resumo_fila; app.include_router(api_resumo_fila)  # noqa: E402,E702  Superadmin > Configurações > Resumo da fila
 from app.gestao.rotas_sem_resposta import api as api_sem_resposta; app.include_router(api_sem_resposta)  # noqa: E402,E702  Placar: quem não respondeu
 from app.gestao.rotas_analise_manual import api as api_analise_manual; app.include_router(api_analise_manual)  # noqa: E402,E702  Superadmin: etapa Análise Manual do CRM
 from app.gestao.rotas_tempo_real import api as api_tempo_real; app.include_router(api_tempo_real)  # noqa: E402,E702  Superadmin > Tempo real
@@ -300,6 +307,8 @@ from app.gestao.rotas_log_plataforma import api as api_log_plataforma; app.inclu
 from app.gestao.rotas_placar import api as api_placar; app.include_router(api_placar)  # noqa: E402,E702  Superadmin > Placar da IA (qualidade, contratos e custo por semana)
 from app.gestao.rotas_placar_escritorios import api as api_placar_esc; app.include_router(api_placar_esc)  # noqa: E402,E702  Placar da IA > Performance dos escritórios (12/12)
 from app.gestao.relatorio_diario import api as api_relatorio_diario; app.include_router(api_relatorio_diario)  # noqa: E402,E702  Superadmin > Relatório diário (024)
+from app.relatorio_pdf.rotas import api as api_relatorios_pdf; app.include_router(api_relatorios_pdf)  # noqa: E402,E702  Superadmin > Configurações > Relatórios em PDF (038)
+from app.gestao.rotas_relatorios_atendimento import api as api_relatorios_atendimento; app.include_router(api_relatorios_atendimento)  # noqa: E402,E702  Superadmin > Configurações > Relatório de atendimento (039)
 from app.gestao.rotas_status import api as api_status; app.include_router(api_status)  # noqa: E402,E702  Superadmin > Status da plataforma (13/12)
 from app.gestao.rotas_relatorios import api as api_relatorios; app.include_router(api_relatorios)  # noqa: E402,E702  Relatórios: Dashboard e Rastreamento de campanhas
 from app.gestao.rotas_controle_ia import api as api_controle_ia; app.include_router(api_controle_ia)  # noqa: E402,E702  bolinha da IA na Central

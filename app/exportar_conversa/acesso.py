@@ -1,17 +1,13 @@
 """Quem pode abrir o app, e só a conversa da própria conta. Tudo é conferido no servidor, a cada pedido.
 
-1. O link traz a assinatura da conta: um código que só o servidor sabe fazer (HMAC do id da conta com
-   AGENTESIA_EXPORTAR_SEGREDO). O link de um escritório não vale para outro, nem trocando o id no endereço. Sem poder pôr
-   um link por conta, serve a chave única (AGENTESIA_EXPORTAR_CHAVE), mais fraca. Sem nenhuma das duas, o app fica
-   fechado: a conversa tem dado de saúde, então faltar configuração nunca pode abrir.
+1. O link é um só para todas as contas, igual ao do resumo, do analista e da mensagem agendada: sem chave e sem login
+   (dono, 28/12). Traz o id da conta e o do atendimento, que o botão da Helena preenche. Quem tiver os dois ids abre.
 2. A conta é de um escritório nosso, ativo, no plano Ouro ou acima. Erro na conferência fecha.
 3. O atendimento é lido com o token DAQUELE escritório, e a Helena tem de dizer que ele é da mesma conta.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import logging
 import os
 import time
@@ -38,37 +34,7 @@ class ErroAcesso(Exception):
         self.situacao, self.texto, self.status, self.extra = situacao, texto, status, extra
 
 
-SEM_PERMISSAO = "Este link não tem permissão para abrir a conversa. Abra pelo botão do atendimento."
 NAO_ACHADO = "Não encontrei este atendimento na sua conta. Abra de novo pelo botão do atendimento."
-
-
-# ----------------------------------------------------------------------------------------------- link assinado
-def segredo() -> str:
-    return os.environ.get("AGENTESIA_EXPORTAR_SEGREDO", "").strip()
-
-
-def chave_unica() -> str:
-    return os.environ.get("AGENTESIA_EXPORTAR_CHAVE", "").strip()
-
-
-def configurado() -> bool:
-    return bool(segredo() or chave_unica())
-
-
-def assinar(id_conta: str, chave: str | None = None) -> str:
-    chave = segredo() if chave is None else chave
-    return hmac.new(chave.encode(), f"exportar:{id_conta.strip().lower()}".encode(), hashlib.sha256).hexdigest()[:32]
-
-
-def _iguais(dada: str, certa: str) -> bool:
-    return hmac.compare_digest(dada.strip().encode(), certa.encode())
-
-
-def permitido(id_conta: str, assinatura: str, chave: str) -> bool:
-    """Com segredo, vale a assinatura desta conta e nada mais; a chave única só vale quando não há segredo."""
-    if segredo():
-        return bool(assinatura) and _iguais(assinatura.lower(), assinar(id_conta))
-    return bool(chave_unica()) and bool(chave) and _iguais(chave, chave_unica())
 
 
 # ---------------------------------------------------------------------------------------------------- ids do link
@@ -78,8 +44,6 @@ class Ids:
     sessao: str = ""
     usuario: str = ""
     nome_usuario: str = ""
-    assinatura: str = ""
-    chave: str = ""
 
 
 def _valor(origem: Mapping[str, Any], *nomes: str) -> str:
@@ -97,8 +61,7 @@ def ler_ids(origem: Mapping[str, Any]) -> Ids:
     return Ids(conta=_valor(origem, "id_da_conta", "companyId", "id_conta").lower(),
                sessao=_valor(origem, "id_do_atendimento", "id_da_sessao", "id_da_sessão", "sessionId"),
                usuario=_valor(origem, "id_do_usuario", "id_do_usuário", "userId"),
-               nome_usuario=_valor(origem, "nome_usuario", "nome_do_usuario")[:80],
-               assinatura=_valor(origem, "assinatura"), chave=_valor(origem, "chave"))
+               nome_usuario=_valor(origem, "nome_usuario", "nome_do_usuario")[:80])
 
 
 def _uuid(valor: str) -> str | None:
@@ -155,16 +118,11 @@ class Porteiro:
                       canal=atendimento.get("channelDetails") if isinstance(atendimento.get("channelDetails"), dict) else {})
 
     async def escritorio(self, ids: Ids) -> dict[str, Any]:
-        """A conta do link, conferida: permissão, cadastro e plano."""
-        if not configurado():
-            log.error("exportar: falta AGENTESIA_EXPORTAR_SEGREDO (ou AGENTESIA_EXPORTAR_CHAVE): o app fica fechado")
-            raise ErroAcesso("nao_configurado", "O app ainda não foi configurado. Fale com o suporte da LawChat.", 503)
+        """A conta do link, conferida: cadastro e plano."""
         if not ids.conta:
             raise ErroAcesso("sem_ids", "Abra pelo botão do atendimento.", 400)
         conta = _uuid(ids.conta)
-        if conta is None or not permitido(ids.conta, ids.assinatura, ids.chave):
-            raise ErroAcesso("sem_permissao", SEM_PERMISSAO, 401)
-        escritorio = await self.banco.escritorio(conta)
+        escritorio = await self.banco.escritorio(conta) if conta else None
         if escritorio is None or not escritorio.get("ativo"):
             raise ErroAcesso("sem_conta", "Esta conta não está ativa na LawChat. Fale com o suporte.", 403)
         if escritorio.get("liberado") is not True:

@@ -407,7 +407,7 @@ def sugerido_para(caso: str | None) -> str:
         return "auxilio_acidente"
     if "maternidade" in nome:
         return "salario_maternidade"
-    if "autis" in nome or re.search(r"(tdah|tod|tea)", nome):
+    if "autis" in nome or re.search(r"\b(tdah|tod|tea)\b", nome):
         return "bpc_autismo"
     if "bpc" in nome or "loas" in nome:
         return "bpc_idoso" if "idoso" in nome else "bpc_geral"
