@@ -2,9 +2,9 @@
 
 As faixas e as contas são as da auditoria antiga da LawChat, que o dono mandou seguir (28/12):
   Receita projetada    contratos assinados no período x ticket do produto (o do escritório ou, sem ele, o do catálogo).
-  Notas (0 a 10)       taxa de resposta      leads que conversaram / leads que chegaram
-                       intervenção humana    mensagens à equipe respondidas em até 1 hora de expediente
-                       IA na qualificação    conversas lidas sem ponto de atenção da IA
+  Notas (0 a 10)       leads que conversaram leads que conversaram / leads que chegaram
+                       resposta da equipe    mensagens à equipe respondidas em até 1 hora de expediente
+                       atendimento da IA     conversas lidas sem ponto de atenção da IA
                        qualidade dos leads   taxa de qualificação (30% vale 7,0)
   Termômetro           conversão em contratos, conversão dos qualificados e taxa de qualificação, cada uma na sua faixa.
 Nota sem base suficiente não aparece: é melhor faltar um pilar do que inventar um número.
@@ -113,13 +113,13 @@ def pilares(dados: dict[str, Any]) -> list[dict[str, Any]]:
     lidas = set(dados.get("leituras") or {})
     saida = []
     if e["esperas"] >= MIN_ESPERAS and e["ate_1h_pct"] is not None:
-        saida.append(("Intervenção humana", e["ate_1h_pct"] / 10, f"{e['ate_1h']} de {e['esperas']} mensagens respondidas em até 1 hora"))
+        saida.append(("Resposta da equipe", e["ate_1h_pct"] / 10, f"{e['ate_1h']} de {e['esperas']} mensagens respondidas em até 1 hora."))
     conversaram = next((x["n"] for x in n["funil"] if x["nome"] == "Conversaram"), None)
     if n["leads"] >= MIN_LEADS and conversaram is not None:
-        saida.append(("Taxa de resposta", conversaram / n["leads"] * 10, f"{conversaram} de {n['leads']} leads conversaram"))
+        saida.append(("Leads que conversaram", conversaram / n["leads"] * 10, f"{conversaram} de {n['leads']} leads passaram da primeira mensagem."))
     if len(lidas) >= MIN_LIDAS:
         limpas = len(lidas - {p["lead"] for p in dados["pontos"] if p["lado"] == "ia"})          # conta também o detalhe pequeno, que não vira caso no PDF
-        saida.append(("IA na qualificação", limpas / len(lidas) * 10, f"{limpas} de {len(lidas)} conversas lidas sem ponto de atenção da IA"))
+        saida.append(("Atendimento da IA", limpas / len(lidas) * 10, f"{limpas} de {len(lidas)} conversas lidas sem ponto de atenção."))
     if n["leads"] >= MIN_LEADS:
-        saida.append(("Tráfego e qualidade dos leads", n["qualificados"] / n["leads"] * 100 / 4.3, f"{n['qualificados']} de {n['leads']} leads qualificados"))
+        saida.append(("Qualidade dos leads", n["qualificados"] / n["leads"] * 100 / 4.3, f"{n['qualificados']} de {n['leads']} leads se qualificaram."))
     return [{"nome": nome, "nota": round(min(10.0, nota), 1), "base": base} for nome, nota, base in saida]

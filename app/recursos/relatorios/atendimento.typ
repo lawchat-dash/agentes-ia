@@ -121,28 +121,20 @@
   })
 }
 #let termo = s.termometro
+#let cheio(tom) = (verde: gradient.linear(rgb("#8ce6b5"), rgb("#2fc078"), rgb("#0f9552")), amarelo: gradient.linear(rgb("#f7d58c"), rgb("#e39a1f")), vermelho: gradient.linear(rgb("#f5a9ae"), rgb("#d2515b"))).at(tom)
 #let bloco-notas = {
   [== Nota por pilar]
   v(4pt)
-  grid(columns: (auto, 1fr), column-gutter: 9pt, align: bottom, text(font: titulos, 34pt, weight: "light", fill: tinta, s.geral), block(inset: (bottom: 2pt), miudo("nota geral de 10 · avaliação LawChat")))
-  v(11pt, weak: true)
-  miudo("Crítico até 3,9 · Atenção de 4 a 6,9 · Saudável 7 ou mais", tam: 7pt)
+  grid(columns: (auto, auto, 1fr), column-gutter: (5pt, 10pt), align: (bottom, bottom, right + horizon), text(font: titulos, 34pt, weight: "light", fill: tinta, s.geral.nota),
+    block(inset: (bottom: 2pt), miudo("de 10", tam: 9.5pt)), selo(s.geral.nivel, s.geral.tom))
+  v(13pt)
   for p in s.pilares {
-    let t = tons.at(p.tom)
-    let cheio = (verde: gradient.linear(rgb("#8ce6b5"), rgb("#2fc078"), rgb("#0f9552")), amarelo: gradient.linear(rgb("#f7d58c"), rgb("#e39a1f")), vermelho: gradient.linear(rgb("#f5a9ae"), rgb("#d2515b"))).at(p.tom)
-    block(above: 19pt, below: 0pt, {
-      grid(columns: (1fr, auto), align: horizon, { text(9.2pt, weight: "medium", fill: tinta, p.nome); h(6pt); selo(upper(p.nivel), p.tom, tam: 5.8pt) }, text(font: titulos, 12.5pt, fill: t.cor, p.nota))
-      v(8pt, weak: true)
-      // Fundo com as três faixas (até 4, até 7, até 10) e, por cima, uma barra só até a nota.
-      pdf.artifact(block(width: 100%, height: 7pt, {
-        place(top + left, box(width: 100%, height: 7pt, radius: 3.5pt, clip: true, grid(columns: (4fr, 3fr, 3fr), column-gutter: 1.5pt, ..(tons.vermelho, tons.amarelo, tons.verde).map(f => rect(width: 100%, height: 7pt, fill: f.borda.lighten(45%))))))
-        place(top + left, rect(width: calc.max(p.n / 10, 0.025) * 100%, height: 7pt, radius: 3.5pt, fill: cheio))
-      }))
-      v(4.5pt, weak: true)
-      pdf.artifact(grid(columns: (4fr, 3fr, 3fr), miudo("0", tam: 6pt), miudo("4", tam: 6pt), grid(columns: (1fr, auto), miudo("7", tam: 6pt), miudo("10", tam: 6pt))))
-      v(7pt, weak: true)
-      miudo(p.base, tam: 7.6pt)
-      if p.falta != "" { v(6pt, weak: true); text(7.6pt, weight: "medium", fill: t.cor, p.falta) }
+    block(above: 0pt, below: 0pt, width: 100%, stroke: (top: 0.75pt + linha-cor), inset: (top: 14pt, bottom: 14pt), {
+      grid(columns: (1fr, auto), align: (left + horizon, right + horizon), text(font: titulos, 9.6pt, weight: "medium", fill: tinta, p.nome), text(font: titulos, 15pt, weight: "medium", fill: tons.at(p.tom).cor, p.nota))
+      v(9pt, weak: true)
+      barra(p.n / 10, cheio(p.tom), alto: 7pt)
+      v(9pt, weak: true)
+      miudo(p.base, tam: 8pt)
     })
   }
 }

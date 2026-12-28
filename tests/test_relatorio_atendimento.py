@@ -564,7 +564,7 @@ def test_sumario_receita_quadro_e_notas():
     v = pdf.visao(dados)["sumario"]
     assert v["receita"]["cifra"] == "20" and v["receita"]["lados"][1]["valor"] == "R$ 8 a 12 mil"
     notas = {p["nome"]: p["nota"] for p in sumario.pilares(dados)}
-    assert notas["Intervenção humana"] == 7.1 and notas["Taxa de resposta"] == 7.8 and "IA na qualificação" not in notas       # três lidas não bastam
+    assert notas["Resposta da equipe"] == 7.1 and notas["Leads que conversaram"] == 7.8 and "Atendimento da IA" not in notas       # três lidas não bastam
     assert [i["faixa"] for i in sumario.termometro(NUMEROS)["itens"]][0] in sumario.FAIXAS
 
 
