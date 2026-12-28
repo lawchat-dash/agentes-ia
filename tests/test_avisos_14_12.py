@@ -201,7 +201,7 @@ MATRIZ = {  # sinal do extrator, fala, intenções, notificação do agente -> (
     "muitas_objecoes": ("muitas_objecoes", "não confio, vou pensar", {}, "", "SSSS", "sinal:muitas_objecoes"),
     "deficiencia_auditiva": ("deficiencia_auditiva", "sou surda, não escuto áudio", {}, "", "SSSS",
                              "sinal:deficiencia_auditiva"),
-    "foto_contrato": ("foto_contrato", "mandei a foto do contrato", {}, "", "SSPP", "sinal:foto_contrato"),
+    "foto_contrato": ("foto_contrato", "mandei a foto do contrato", {}, "", "SSSP", "sinal:foto_contrato"),
     "endereco": ("endereco_sem_falar", "não vou passar meu endereço", {}, "", "SSPP", "sinal:endereco_sem_falar"),
     "contrato_manual": ("contrato_manual", "quero assinar no papel", {}, "", "SSPP", "sinal:contrato_manual"),
     "dificuldade_assinatura": ("dificuldade_assinatura", "não consigo assinar, o link não abre", {}, "", "SSSS",
@@ -226,7 +226,8 @@ async def test_matriz_de_avisos_por_etapa(nome):
             {"funcoes": {"avisos": True}}, {}, gatilhos, id_lead="l", id_turno="t", avisos=_TODOS_OS_AVISOS)
             if a["tipo"] == "preparar_aviso"]
         so_no_contrato = nome in ("foto_contrato", "endereco", "contrato_manual", "dificuldade_assinatura")
-        esperado = [] if so_no_contrato and etapa in ("sdr", "closer") else [evento]
+        antes_do_nosso = nome == "foto_contrato" and etapa == "contratos"      # 28/12: o contrato do escritório ainda não foi
+        esperado = [] if antes_do_nosso or (so_no_contrato and etapa in ("sdr", "closer")) else [evento]
         assert eventos == esperado, (nome, etapa, eventos)
 
 

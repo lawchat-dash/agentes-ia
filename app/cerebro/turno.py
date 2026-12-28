@@ -903,6 +903,11 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         extracao.sinais = sinais_catalogo.ordenar([s for s in extracao.sinais if s in produto.sinais_do_papel(papel)])
         if papel == "desqualificado" and _ja_avisou_outro_beneficio(entrada):
             extracao.sinais = [s for s in extracao.sinais if s != "outro_beneficio"]     # o aviso já foi na passagem
+    if catalogo and "foto_contrato" in extracao.sinais and not _nosso_contrato_ja_foi(entrada):
+        # 28/12 (Sousa & Costa acbeb18b): na coleta dos dados, o contrato de TRABALHO dela virou "foto do contrato" e a IA parou.
+        extracao.sinais = [s for s in extracao.sinais if s != "foto_contrato"]
+        saida.eventos.append(_evento("sinal_recusado", "info", "lawchat", "Sinal foto_contrato não vale: o contrato do "
+                                     "escritório ainda não foi enviado a este lead.", sinal="foto_contrato"))
     if "deficiencia_auditiva" in extracao.sinais and _surdez_de_outra_pessoa(entrada.novas):
         # BPC Autismo P27 (conversas reais): "meu filho é surdo" é a condição de saúde do beneficiário, não o lead que
         # não ouve áudio. O sinal não vale (a conversa segue com áudio).
@@ -1073,7 +1078,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.intencoes = extracao.intencoes
         saida.eventos.append(_evento("parar_recusado", "info", "lawchat", "O lead pediu sossego só por um período: a IA "
                                      "volta a chamar depois dele.", texto=" ".join(entrada.novas)[:200]))
-    if extracao.intencoes.get("engano") and not engano_explicito(entrada.novas):
+    if extracao.intencoes.get("engano") and not engano_explicito(entrada.novas) and not _engano_do_jeito_dele(entrada):
         # Dono (15/12, todos os clientes): "fui enganado" foi lido como "foi engano" e o lead foi encerrado. Só encerra
         # por engano com frase explícita do lead ("foi engano", "cliquei errado", "número errado"...).
         extracao.intencoes["engano"] = False
@@ -3569,6 +3574,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "a escrever, a equipe responde."))
     _com_proximo_passo(entrada, saida, produto, etapa, ferramenta, acoes)
     saida.mensagens = _com_exemplo_dos_honorarios(entrada, saida, produto, saida.mensagens)
+    saida.mensagens = _com_a_pergunta_dos_honorarios(entrada, saida, etapa, saida.mensagens)
     if etapa == "assinatura" and not saida.intencoes.get("diz_que_assinou"):
         if not saida.intencoes.get("pediu_link") and _prometeu_o_link(
                 [str(m.get("texto") or "") for m in saida.mensagens if m.get("tipo") == "texto"]):
@@ -6771,6 +6777,29 @@ def engano_explicito(novas: list[str]) -> bool:
     return False
 
 
+# 28/12 (dono): em 10 dias a lista de frases recusou 41 leads que a IA leu como engano, e 34 eram mesmo ("Foi ingano",
+# "Desculpa foi.erro", "acessei sem querer", "perdi errado" no áudio); 24 ainda ouviram pergunta do acidente. Com a marca da
+# IA, na triagem, basta a palavra de engano escrita do jeito que der. "Fui enganado" e "se não me engano" seguem de fora.
+_PALAVRA_DE_ENGANO = re.compile(
+    r"\b[aei]ng[ae]n+[aou]\b|\berr?ad[oau]\b|\berrei\b|\bfoi\W{0,3}(?:um |so )?erro\b|\bsem (?:querer|qrer|quere|qerer|kerer|ver|perceber)\b|"
+    r"\b(?:crianca|bebe|filh\w+|net[oa]\w*|sobrinh\w+)\b.{0,40}\b(?:mex\w+|apert\w+|clic\w+|brinca\w+)|"
+    r"\bdedo (?:que )?(?:tocou|bateu|passou|esbarrou|encostou)\b")
+_ENGANO_DE_OUTRA_COISA = re.compile(
+    r"\bme engan\w*|\benganad\w*|\benganaram\b|\berro (?:medic\w*|d[oae]s?)\b|\b(?:data|ano|mes|cpf|nome|laudo|exame|remedio|diagnostico)\b.{0,15}\berrad[oa]\b")
+
+
+def _engano_do_jeito_dele(entrada: Entrada) -> bool:
+    """A IA marcou engano e o lead usou uma palavra de engano, na triagem, sem trazer assunto."""
+    if (entrada.etapa or "sdr") != "sdr":
+        return False
+    fala = "\n".join(_do_proprio_lead([str(f)]) for f in entrada.novas or [])
+    partes = [p for p in re.split(r"[\n.!?;]+", fala) if p.strip()]
+    ultima = max((i for i, p in enumerate(partes) if _PALAVRA_DE_ENGANO.search(normalizar_texto(p))), default=-1)
+    # O texto pronto do anúncio vem antes ("Sofri um acidente, tenho direito?" / "Sem querer"): só o que vem depois é assunto.
+    return (ultima >= 0 or bool(_PALAVRA_DE_ENGANO.search(normalizar_texto(fala)))) and not _traz_assunto(partes[ultima + 1:]) \
+        and not any(r.search(normalizar_texto(fala)) for r in (_ENGANO_DE_OUTRA_COISA, _ENGANO_NEGADO, _MACHUCOU_SEM_QUERER))
+
+
 # Só reabre com sinal claro de assunto: explicar o engano ("meu neto mexeu no celular"), despedida e negação não contam.
 _ASSUNTO_DEPOIS_DO_ENGANO = re.compile(
     r"\b(?:queria|gostaria de|quero|preciso) (?:saber|entender|ver|tirar|me aposent\w*|aposent\w*)\b|\b(?:estava|tava) vendo\b|"
@@ -8807,6 +8836,19 @@ def _contrato_enviado_pela_equipe(entrada: Entrada, etapa: str) -> bool:
         # 24/12 (Sousa & Costa c91bd5f0): "ainda hoje irei fazer o seu contrato e encaminhar para sua assinatura" é promessa.
         and not situacoes.equipe_vai_fazer_o_contrato(m.get("texto"))
         for m in entrada.historico or [])
+
+
+_LINK_DO_NOSSO_CONTRATO = re.compile(r"zapsign\.com\.br/\S+|tramitacaointeligente\.com\.br/assinar/\S+", re.I)
+
+
+def _nosso_contrato_ja_foi(entrada: Entrada) -> bool:
+    """O contrato do escritório já chegou ao lead: pela etapa, pelo link na conversa ou mandado pela equipe."""
+    return entrada.etapa in ("assinatura", "contrato_assinado") or any(
+        m.get("autor") != "lead" and (_LINK_DO_NOSSO_CONTRATO.search(str(m.get("texto") or ""))
+                                      or (m.get("autor") == "atendente"
+                                          and _EQUIPE_MANDOU_O_CONTRATO.search(normalizar_texto(str(m.get("texto") or "")))
+                                          and not situacoes.equipe_vai_fazer_o_contrato(m.get("texto"))))
+        for m in [*_conversa_toda(entrada), *(entrada.historico or [])])
 
 
 # Fabrício e9963091: "ele sente dor ainda" / "A esposa dele, do Caio." e a IA perguntou do acidente "da esposa do Caio".
@@ -19056,6 +19098,42 @@ def _com_exemplo_dos_honorarios(entrada: Entrada, saida: Saida, produto: Any,
             or not (exemplo := _exemplo_dos_honorarios(entrada, produto)):
         return mensagens
     return [*mensagens[:onde + 1], {"tipo": "texto", "texto": exemplo, "espera_s": 2.0}, *mensagens[onde + 1:]]
+
+
+_FALA_ENTRE_ASPAS = re.compile(r"[“\"]([^”\"\n]{8,240})[”\"]")
+
+
+def _falas_depois_dos_honorarios(entrada: Entrada, etapa: str) -> tuple[str, str]:
+    """(frase, pergunta) que o roteiro deste escritório manda logo depois da mídia dos honorários. A frase só existe onde ele
+    escreve "No balão seguinte" (Sousa & Costa, o 12x); sem pergunta no roteiro, vale a de sempre."""
+    achado = re.search(r"\[\[[^\]\n]*honor[aá]ri[^\]\n]*\]\]|https?://\S*honorari\S*", str(entrada.instrucoes.get(etapa) or ""), re.I)
+    if not achado:
+        return "", PERGUNTA_ENTENDEU_OS_HONORARIOS
+    bloco = re.split(r"\n\s*(?:#|- )", str(entrada.instrucoes.get(etapa))[achado.end():achado.end() + 900])[0]
+    falas = [f.strip() for f in _FALA_ENTRE_ASPAS.findall(bloco)]
+    seguinte = re.search(r"no bal[aã]o seguinte:?\s*\**[“\"]([^”\"\n?]{8,240})[”\"]", bloco, re.I)
+    return (seguinte[1].strip() if seguinte else ""), next((f for f in falas if f.endswith("?")), PERGUNTA_ENTENDEU_OS_HONORARIOS)
+
+
+def _com_a_pergunta_dos_honorarios(entrada: Entrada, saida: Saida, etapa: str,
+                                   mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """28/12 (dono): a IA mandava só o áudio ou o vídeo, o sistema punha o exemplo e a conversa parava sem pergunta (8 de 65,
+    cinco escritórios). Depois da mídia dos honorários vai sempre a pergunta do roteiro (e a frase dele, onde houver)."""
+    onde = next((i for i, m in enumerate(mensagens) if m.get("tipo") == "midia" and "honorari" in str(m.get("url") or "").lower()), None)
+    if onde is None or etapa != "closer" or saida.estado_lead or saida.etapa_depois != etapa or entrada.novas_antes_da_pergunta \
+            or _nao_cabe_pergunta(entrada, saida):
+        return mensagens
+    frase, pergunta = _falas_depois_dos_honorarios(entrada, etapa)
+    ficam, depois = list(mensagens[:onde + 1]), list(mensagens[onde + 1:])
+    if frase and normalizar_texto(frase)[:40] not in normalizar_texto(" ".join(str(m.get("texto") or "") for m in depois)):
+        antes = next((i for i, m in enumerate(depois) if "?" in str(m.get("texto") or "")), len(depois))
+        depois.insert(antes, {"tipo": "texto", "texto": frase})
+    if not _resposta_pede_algo(depois):
+        depois.append({"tipo": "texto", "texto": pergunta})
+    if len(depois) != len(mensagens) - onde - 1:
+        saida.eventos.append(_evento("pergunta_dos_honorarios_incluida", "info", "lawchat",
+                                     "Os honorários saíram sem o fecho do roteiro: o sistema completou.", etapa=etapa))
+    return ficam + depois
 
 
 def _apresenta_os_honorarios(entrada: Entrada, mensagens: list[dict[str, Any]], permitidas: set[str], produto: Any,

@@ -49,6 +49,7 @@ DURO: dict[str, str] = {
     "balao_repetido_retirado": "mensagem idêntica já enviada",
     "midia_repetida": "mídia idêntica já enviada",
     "conta_de_honorario_errada": "valor em reais dos honorários que o sistema não calculou: vai a conta pronta (dono, 26/12)",
+    "pergunta_dos_honorarios_incluida": "áudio ou vídeo dos honorários sem o fecho do roteiro: a pergunta sempre vai (dono, 28/12)",
     # ---- contrato
     "resumo_repetido_retirado": "resumo do contrato idêntico ao já enviado",
     "proximo_passo_incluido": "coleta do contrato parada: pede o dado obrigatório que falta",
