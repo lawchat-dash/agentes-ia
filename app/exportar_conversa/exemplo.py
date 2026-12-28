@@ -49,7 +49,7 @@ class _Conversa:
 
 def _arquivo(nome: str, mime: str, tamanho: int, quadro: str | None = None) -> dict[str, Any]:
     return {"id": "arq-" + nome, "name": nome, "extension": "." + nome.rsplit(".", 1)[-1], "mimeType": mime, "size": tamanho,
-            "publicUrl": ARQUIVOS + nome.replace(" ", "%20"), "thumbnail": {"publicUrl": ARQUIVOS + quadro} if quadro else None}
+            "publicUrl": ARQUIVOS + nome.replace(" ", "%20") + "?Expires=1830000000", "thumbnail": {"publicUrl": ARQUIVOS + quadro} if quadro else None}
 
 
 def com_ia() -> dict[str, Any]:

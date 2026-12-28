@@ -353,7 +353,10 @@ class Exportador:
             parada.parar()                                     # prazo vencido ou app parando: o montador para junto
         t.nome = pdf.nome_do_arquivo(contato, datetime.now(BRASILIA))
         t.numeros["paginas"] = await asyncio.to_thread(pdf.paginas, t.pdf)
-        if mudos := numeros["audios_sem_texto"]:
+        mudos = [f for f in falas if f.tipo == "audio" and not f.transcricao]
+        if mudos and all(any(a.link for a in f.arquivos) for f in mudos):
+            t.avisos.append(_plural(len(mudos), "áudio sem transcrição sai com o link para ouvir.", "áudios sem transcrição saem com o link para ouvir."))
+        elif mudos := numeros["audios_sem_texto"]:
             t.avisos.append(_plural(mudos, "áudio sem transcrição aparece só como indicação.",
                                     "áudios sem transcrição aparecem só como indicação."))
 

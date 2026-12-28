@@ -5,8 +5,8 @@ nosso banco só completa, pelo id da mensagem: qual fala é da IA (e o nome do a
 tem. Conversa sem IA não tem nada no banco e sai completa do mesmo jeito.
 
 Nunca vai para o PDF: nota interna, troca de equipe, rastreio de anúncio, o que a IA anotou para ela mesma
-(texto_extraido tem instruções do motor) e o endereço dos arquivos. Nada some calado: o que não dá para mostrar vira uma
-indicação ("Áudio sem transcrição", "Mensagem apagada").
+(texto_extraido tem instruções do motor). Nada some calado: o que não dá para mostrar vira uma indicação ("Áudio sem
+transcrição", "Mensagem apagada"), e o arquivo leva o link da plataforma para ouvir ou abrir (dono, 28/12).
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
+from urllib.parse import SplitResult, parse_qs, quote, urlsplit
 
 from app.exportar_conversa.texto import limpar, nome as nome_limpo, simples
 
@@ -31,7 +32,7 @@ EQUIPE = "Equipe"
 
 @dataclass
 class Arquivo:
-    """Um arquivo da conversa. `url` e `quadro` só servem para baixar a miniatura: nunca vão para o PDF."""
+    """Um arquivo da conversa. `quadro` só serve para baixar a miniatura; `url` também vira o link de abrir (`link`)."""
 
     tipo: str                                   # imagem | figurinha | audio | video | documento
     nome: str = ""
@@ -46,6 +47,33 @@ class Arquivo:
     @property
     def endereco(self) -> str:
         return self.url if self.tipo in ("imagem", "figurinha") else self.quadro
+
+    @property
+    def vence(self) -> datetime | None:
+        """Até quando o link funciona: a plataforma assina cada um e escreve o prazo nele (hoje, 1 ano)."""
+        prazo = parse_qs(_partes(self.url).query).get("Expires", [""])[0]
+        try:
+            return datetime.fromtimestamp(int(prazo), timezone.utc) if prazo.isdecimal() else None
+        except (OverflowError, OSError, ValueError):
+            return None
+
+    @property
+    def link(self) -> str:
+        """O endereço para ouvir ou abrir o arquivo; vazio quando não é um endereço da internet ou já venceu."""
+        partes = _partes(self.url)
+        if self.tipo == "figurinha" or partes.scheme != "https" or "." not in partes.netloc or "@" in partes.netloc or len(self.url) > 2000:
+            return ""
+        vence = self.vence
+        if vence and vence <= datetime.now(timezone.utc):
+            return ""
+        return quote(self.url, safe="%/:?#[]@!$&'()*+,;=~")         # nome de arquivo com acento ou espaço
+
+
+def _partes(url: str) -> SplitResult:
+    try:
+        return urlsplit(url)
+    except ValueError:
+        return urlsplit("")
 
 
 @dataclass

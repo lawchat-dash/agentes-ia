@@ -491,11 +491,12 @@ async def test_pdf_da_conversa_com_ia():
                   "Paula Souza", "coloquei placa e oito parafusos", "transcrição automática", "sem transcrição", "CAT - Maria Aparecida.pdf",
                   "Mensagem apagada", "Não entregue", "Exportado em", "27/12/2026 às 18:40", "resposta da assistente virtual"):
         assert certo in tudo, certo
-    for errado in ("NOTA INTERNA", "Transferido para", "anuncio-interno", "arquivos.exemplo.com", "us-paula"):
+    for errado in ("NOTA INTERNA", "Transferido para", "anuncio-interno", "quadro.jpg", "us-paula"):
         assert errado not in tudo and errado.encode() not in leitor.stream.getvalue()
     for n, pagina in enumerate(paginas, 1):
         assert f"Página {n} de {len(paginas)}" in pagina
-        assert n == 1 or "(continuação)" in pagina.split("\n")[0] + pagina.split("\n")[1]       # o dia se repete no alto
+        alto = "".join(pagina.split("\n")[:2])
+        assert n == 1 or "(continuação)" in alto or alto.startswith("Quarta-feira, 9")      # o dia se repete no alto, ou começa ali
     assert sum(len(p.images) for p in leitor.pages) >= 4                     # 2 fotos, a figurinha e o quadro do vídeo
     assert leitor.metadata.title == "Conversa com Maria Aparecida dos Santos"
     assert "https://www.planalto.gov.br/ccivil_03/leis/l8213cons.htm" in str(
@@ -1245,3 +1246,45 @@ async def test_ponta_a_ponta_com_o_banco(banco_real, caplog):
     assert json.loads(registro["payload"])["por"] == "Paula Souza" and json.loads(registro["resultado"])["mensagens"] == 3
     nosso = " ".join(r.getMessage() for r in caplog.records if r.name.startswith("agentesia"))
     assert "Maria" not in nosso + str(registro) and "tk-a" not in nosso
+
+
+# ------------------------------------------------------------------------------- links para ouvir e abrir (dono, 28/12)
+def _links_do_pdf(leitor):
+    return [str(a.get_object()["/A"].get("/URI")) for p in leitor.pages for a in p.get("/Annots", []) if "/A" in a.get_object()]
+
+
+async def test_pdf_leva_o_link_para_ouvir_e_abrir_cada_arquivo():
+    pytest.importorskip("typst")
+    falas = _falas(exemplo.com_ia())
+    async with exemplo.http_de_mentira() as http:
+        fotos, _ = await imagens.preparar(falas, http, conferir=exemplo.sempre_publico)
+    leitor, paginas = _ler_pdf(await asyncio.to_thread(pdf.gerar, falas, _capa(), fotos, BRT))
+    tudo, links_no_pdf = " ".join(" ".join(paginas).split()), set(_links_do_pdf(leitor))
+    for escrito in ("Ouvir o áudio", "Abrir o documento", "Assistir ao vídeo", "Os links para ouvir e abrir os arquivos funcionam até"):
+        assert escrito in tudo, escrito
+    esperados = {a.link for f in falas for a in f.arquivos if a.tipo != "figurinha"}
+    assert len(esperados) >= 5 and esperados <= links_no_pdf               # áudio, vídeo, documento e foto
+    assert not any(a.url in links_no_pdf for f in falas for a in f.arquivos if a.tipo == "figurinha")
+
+
+@pytest.mark.parametrize("url", ["", "http://cdn.exemplo.com/a.mp3", "javascript:alert(1)", "https://localhost/a.mp3", "https://[::1",
+                                 "https://a@b.com/a.mp3", "https://cdn.exemplo.com/a.mp3?Expires=1600000000", "https://a.com/" + "x" * 2100])
+def test_link_vencido_ou_estranho_nao_vai_para_o_pdf(url):
+    arquivo = conversa.Arquivo("audio", url=url)
+    assert arquivo.link == ""
+    fala = conversa.Fala(id="x", em=datetime(2026, 12, 8, 12, tzinfo=timezone.utc), papel="contato", quem="João", tipo="audio", arquivos=[arquivo])
+    dados = pdf.montar_dados([fala], _capa(), BRT)
+    assert dados["itens"][1]["ms"][0]["cartoes"][0]["l"] == "" and "funcionam até" not in dados["notas"]
+
+
+def test_prazo_do_link_e_o_que_a_plataforma_escreveu():
+    boa = conversa.Arquivo("audio", url="https://cdn.exemplo.com/a.mp3?Expires=1830000000&Signature=x%2Fy")
+    assert conversa.Arquivo("documento", url="https://a.com/laudo é%20.pdf?x=1").link == "https://a.com/laudo%20%C3%A9%20.pdf?x=1"
+    assert boa.link == boa.url and boa.vence == datetime.fromtimestamp(1830000000, timezone.utc)
+    assert conversa.Arquivo("audio", url="https://cdn.exemplo.com/a.mp3?Expires=99999999999999999999").vence is None
+
+
+def test_mensagem_apagada_nao_leva_link():
+    itens = [_item(1, None, type="AUDIO", status="DELETED", details={"file": {"id": "1", "mimeType": "audio/ogg", "publicUrl": "https://a.com/x.ogg"}})]
+    falas = conversa.montar(itens, nome_contato="Maria", equipe=conversa.Equipe({}), do_banco={})
+    assert falas[0].tipo == "apagada" and "https://a.com" not in str(pdf.montar_dados(falas, _capa(), BRT))

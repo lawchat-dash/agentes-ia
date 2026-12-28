@@ -191,6 +191,9 @@ conversa, **com ou sem IA**. Não usa IA, não gasta saldo e não manda nada soz
 Sem migração e sem mounts: lê a conversa na Helena, com o token da integração do escritório, e só completa com o nosso
 banco (qual fala é da IA e a transcrição de áudio que faltar). O PDF fica 15 minutos na memória do app e some.
 
+No PDF, cada áudio, vídeo, documento e foto leva o link para ouvir ou abrir. O link é da plataforma, abre sem login e vale
+1 ano (o prazo sai escrito no PDF): **quem receber o PDF consegue abrir os arquivos**.
+
 **Subir o app**
 
 1. **+ Service > App**, nome `exportar`, **no mesmo servidor dos outros apps** (a chave da Helena só aceita o IP dele).

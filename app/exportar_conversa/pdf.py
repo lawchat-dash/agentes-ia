@@ -128,9 +128,9 @@ def _cabe(largura: int, altura: int, max_l: float, max_a: float) -> tuple[float,
     return round(max(largura * escala, 8), 1), round(max(altura * escala, 8), 1)
 
 
-def _cartao(icone: str, titulo: Any, detalhe: str = "", *, fundo: bool = False, mapa: str = "") -> dict[str, Any]:
-    return {"ic": icone, "t": titulo if isinstance(titulo, list) else trechos_simples(titulo), "s": detalhe, "l": mapa,
-            "fundo": fundo}
+def _cartao(icone: str, titulo: Any, detalhe: str = "", *, fundo: bool = False, link: str = "", abrir: str = "") -> dict[str, Any]:
+    return {"ic": icone, "t": titulo if isinstance(titulo, list) else trechos_simples(titulo), "s": detalhe, "l": link,
+            "lt": abrir, "fundo": fundo}
 
 
 def _dos_arquivos(fala: Fala, quando: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -140,16 +140,16 @@ def _dos_arquivos(fala: Fala, quando: str) -> tuple[list[dict[str, Any]], list[d
         if a.imagem:
             imagem = {"figurinha": "Figurinha", "video": "Quadro do vídeo", "documento": "Primeira página do documento"}.get(
                 a.tipo, "Foto")
-            fotos.append({"img": a.imagem, "de": (a.largura, a.altura), "fig": a.tipo == "figurinha",
+            fotos.append({"img": a.imagem, "de": (a.largura, a.altura), "fig": a.tipo == "figurinha", "l": a.link,
                           "alt": f"{imagem} de {fala.quem}, {quando}"})
         if a.tipo in ("documento", "video"):
             cartoes.append(_do_arquivo(a))
         elif a.tipo == "audio":
             detalhe = "transcrição automática" if fala.transcricao else "sem transcrição"
-            cartoes.append(_cartao("audio", "Áudio", detalhe))
+            cartoes.append(_cartao("audio", "Áudio", detalhe, link=a.link, abrir="Ouvir o áudio"))
         elif not a.imagem:
             cartoes.append(_cartao("figurinha", "Figurinha") if a.tipo == "figurinha" else
-                           _cartao("imagem", "Foto", "não incluída neste PDF"))
+                           _cartao("imagem", "Foto", "não incluída neste PDF", link=a.link, abrir="Abrir a foto"))
     if not fala.arquivos and fala.tipo in ("audio", "video", "imagem", "documento", "figurinha"):
         nomes = {"audio": "Áudio", "video": "Vídeo", "imagem": "Foto", "documento": "Documento", "figurinha": "Figurinha"}
         detalhe = "" if fala.tipo == "figurinha" else "arquivo não disponível"
@@ -181,7 +181,8 @@ def _so_fotos(fala: Fala) -> bool:
 def _do_arquivo(a: Arquivo) -> dict[str, Any]:
     detalhes = [a.extensao.upper() if a.tipo == "documento" else "", tamanho_legivel(a.tamanho)]
     titulo = a.nome if a.tipo == "documento" and a.nome else ("Documento" if a.tipo == "documento" else "Vídeo")
-    return _cartao(a.tipo, titulo, " · ".join(x for x in detalhes if x), fundo=a.tipo == "documento")
+    return _cartao(a.tipo, titulo, " · ".join(x for x in detalhes if x), fundo=a.tipo == "documento",
+                   link=a.link, abrir="Abrir o documento" if a.tipo == "documento" else "Assistir ao vídeo")
 
 
 def _balao(fala: Fala, fuso: tzinfo) -> dict[str, Any]:
@@ -190,7 +191,7 @@ def _balao(fala: Fala, fuso: tzinfo) -> dict[str, Any]:
     if fala.tipo == "localizacao":
         local = fala.local or {}
         cartoes.append(_cartao("localizacao", local.get("nome") or "Localização",
-                               local.get("endereco") or "", mapa=local.get("mapa") or ""))
+                               local.get("endereco") or "", link=local.get("mapa") or "", abrir="Ver no mapa"))
     if fala.tipo == "contato":
         for c in fala.contatos or [{}]:
             cartoes.append(_cartao("contato", c.get("nome") or "Contato",
@@ -262,7 +263,7 @@ def periodo(falas: list[Fala], fuso: tzinfo) -> str:
 
 
 def montar_dados(falas: list[Fala], capa: Capa, fuso: tzinfo) -> dict[str, Any]:
-    """Tudo que o molde escreve. Só texto, números e o nome das imagens: nenhum endereço de arquivo."""
+    """Tudo que o molde escreve. Só texto, números, o nome das imagens e os links de abrir."""
     total = contar(falas)
     contato, escritorio = nome(capa.contato) or "Contato", nome(capa.escritorio, 120) or "Escritório"
     exportado = (capa.exportado_em or datetime.now(fuso)).astimezone(fuso)
@@ -276,6 +277,8 @@ def montar_dados(falas: list[Fala], capa: Capa, fuso: tzinfo) -> dict[str, Any]:
     notas = ["Horários de Brasília."]
     if total.get("tipo_audio", 0) > total["audios_sem_texto"]:
         notas.append("O texto dos áudios é uma transcrição automática e pode ter erros.")
+    if prazos := [a.vence for f in falas for a in f.arquivos if a.link and a.vence]:
+        notas.append(f"Os links para ouvir e abrir os arquivos funcionam até {min(prazos).astimezone(fuso):%d/%m/%Y}.")
     if capa.mostrar_ia and total.get("ia"):
         notas.append("IA: resposta da assistente virtual do escritório.")
     utc = exportado.astimezone(timezone.utc)               # a data interna do PDF: o Typst grava como UTC

@@ -108,10 +108,13 @@
     {
       text(weight: "medium", trechos(c.t))
       if c.s != "" { if c.fundo { linebreak() } else { text(fill: tinta3, " · ") }; text(9pt, fill: tinta3, c.s) }
-      if c.l != "" { linebreak(); link(c.l, text(9.5pt, "Ver no mapa")) }
+      if c.l != "" { linebreak(); link(c.l, text(9.5pt, c.lt)) }
     }))
 
-#let foto(f) = box(clip: true, radius: 5pt, image(f.img + ".svg", width: f.w * 1pt, height: f.h * 1pt, alt: f.alt))
+#let foto(f) = {
+  let quadro = box(clip: true, radius: 5pt, image(f.img + ".svg", width: f.w * 1pt, height: f.h * 1pt, alt: f.alt))
+  if f.l != "" { link(f.l, quadro) } else { quadro }           // tocar na foto abre a original
+}
 
 #let balao(m, direita) = {
   let fim = if m.aviso == "" { m.h } else { "" }          // com aviso, a hora vai na linha dele
