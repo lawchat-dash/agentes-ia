@@ -136,6 +136,15 @@ def _capa(dados: dict[str, Any]) -> dict[str, Any]:
 _TOM_DA_FAIXA = {"Ótimo": "verde", "Bom": "verde", "Pode melhorar": "amarelo", "Ruim": "vermelho"}
 
 
+def _nota(v: float) -> str:
+    return f"{v:.1f}".replace(".", ",")
+
+
+def _nivel(v: float) -> dict[str, str]:
+    return ({"nivel": "Crítico", "tom": "vermelho"} if v < sumario.CRITICO else {"nivel": "Atenção", "tom": "amarelo"} if v < sumario.SAUDAVEL
+            else {"nivel": "Saudável", "tom": "verde"})
+
+
 def _sumario(dados: dict[str, Any]) -> dict[str, Any]:
     r, noite = dados.get("receita"), "da semana" if _semana(dados) else "do período"
     dinheiro = None
@@ -151,18 +160,12 @@ def _sumario(dados: dict[str, Any]) -> dict[str, Any]:
         dinheiro = {"cifra": cifra, "unidade": unidade, "contratos": _s(r["com_ticket"], "contrato assinado", "contratos assinados"), "vezes": f" × {ticket}", "selo": f"Resultado {noite}",
                     "lados": lados}
     notas = sumario.pilares(dados)
-    linhas = []
-    for p in notas:
-        v = p["nota"]
-        nivel, tom, alvo, nome = (("Crítico", "vermelho", sumario.CRITICO, "Atenção") if v < sumario.CRITICO else ("Atenção", "amarelo", sumario.SAUDAVEL, "Saudável") if v < sumario.SAUDAVEL
-                                  else ("Saudável", "verde", 0, ""))
-        falta = round(alvo - v, 1)
-        linhas.append({"nome": p["nome"], "nota": f"{v:.1f}".replace(".", ","), "n": v, "nivel": nivel, "tom": tom, "base": _t(p["base"]),
-                       "falta": f"{'Falta' if falta <= 1 else 'Faltam'} {calculo.virgula(falta)} para {nome}" if alvo else ""})
+    linhas = [{"nome": p["nome"], "nota": _nota(p["nota"]), "n": p["nota"], "base": _t(p["base"])} | _nivel(p["nota"]) for p in notas]
+    media = round(sum(p["nota"] for p in notas) / len(notas), 1) if notas else 0.0
     t = sumario.termometro(dados["numeros"])
     termo = {"geral": t["geral"], "tom": _TOM_DA_FAIXA[t["geral"]], "posicao": sumario.FAIXAS.index(t["geral"]),
              "itens": [{"valor": _pct(i["valor"]), "nome": i["nome"], "base": f"{_n(i['de'])} de {_n(i['base'])} {i['quem']}", "faixa": i["faixa"], "tom": _TOM_DA_FAIXA[i["faixa"]]} for i in t["itens"]]} if t else None
-    return {"receita": dinheiro, "geral": f"{sum(p['nota'] for p in notas) / len(notas):.1f}".replace(".", ",") if notas else "", "pilares": linhas, "termometro": termo}
+    return {"receita": dinheiro, "geral": {"nota": _nota(media)} | _nivel(media), "pilares": linhas, "termometro": termo}
 
 
 _COR_DA_COLUNA = {"sdr": "sdr", "closer": "closer", "contratos": "contratos", "assinatura": "assinatura", "assinado": "assinado", "desqualificado": "perda", "nao_assinou": "perda"}
@@ -401,8 +404,8 @@ def _chamar_sub(dados: dict[str, Any]) -> str:
 def _como_lemos(dados: dict[str, Any]) -> list[dict[str, str]]:
     n, l = dados["numeros"], dados["leitura"]
     linhas = [("Receita projetada", "Contratos assinados no período multiplicados pelo ticket médio do produto. Documentação e perícia podem mudar o resultado."),
-              ("Notas", "Intervenção humana: respostas da equipe em até 1 hora. Taxa de resposta: leads que conversaram. IA: conversas lidas sem ponto de atenção. "
-                        "Qualidade dos leads: 30% de qualificados vale 7,0."),
+              ("Notas", "De 0 a 10. Crítico até 3,9, atenção de 4 a 6,9 e saudável de 7 em diante. A nota geral é a média. "
+                        "Em qualidade dos leads, 30% de qualificados vale 7."),
               ("Leads", "Quem chegou pela primeira vez no período, por anúncio, indicação ou qualquer outro caminho."),
               ("Qualificados", "Quem respondeu às perguntas do caso e seguiu para a proposta."),
               ("Contratos", f"{_s(n['contratos'], 'contrato assinado', 'contratos assinados')} no período"
