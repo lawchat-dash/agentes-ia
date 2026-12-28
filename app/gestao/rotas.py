@@ -3383,9 +3383,24 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
             candidatos = [c for c in candidatos if c != email][:5]
         if not candidatos:
             if not ctx.lawchat:                         # cliente: sem termo técnico, diz quem resolve
-                raise HTTPException(409, f"O seu e-mail ({email}) ainda não é usuário do atendimento desta conta. Peça a "
-                                         "quem administra a conta para cadastrá-lo em Ajustes › Usuários, ou fale com a "
-                                         "equipe LawChat.") from erro
+                # 28/12 (Sousa & Costa): o e-mail era usuário da conta e a tela dizia que não era. A recusa real fica no
+                # log (Superadmin › Logs) e o aviso só fala em cadastro quando a plataforma disse que não achou o e-mail.
+                chave = _chave_da_helena(erro)
+                from app.gestao import log_plataforma
+                if not dados.pagina:                    # só a Central: as telas de trás repetiriam a mesma recusa
+                    await log_plataforma.registrar(
+                        pedido, funcao="acesso.atendimento_recusado", ctx=ctx, id_escritorio=id_escritorio, status="erro",
+                        rotulo="A plataforma recusou a entrada de um usuário da conta no atendimento",
+                        erro=f"{chave or erro.motivo}: {_texto_da_helena(erro)}")
+                if chave == "OTP_USER_NOT_FOUND" or erro.motivo == "nao_encontrado":
+                    texto = (f"O seu e-mail ({email}) ainda não é usuário do atendimento desta conta. Peça a quem administra "
+                             "a conta para cadastrá-lo em Ajustes › Usuários, ou fale com a equipe LawChat.")
+                else:
+                    texto = (f"O login integrado recusou o seu usuário ({email}). Clique em \"Entrar na Central de Atendimento\" "
+                             "e entre com o seu usuário e senha da plataforma, ou fale com a equipe LawChat.")
+                if ctx.usuario.get("suporte"):          # equipe LawChat dentro do usuário do cliente: vê a causa
+                    texto += f" Resposta da plataforma: {chave or ''} {_texto_da_helena(erro)}".rstrip()
+                raise HTTPException(409, texto) from erro
             raise HTTPException(409, f"O e-mail {email} não é usuário desta conta na LawChat e a conta não tem outro "
                                      "usuário ativo com e-mail. Cadastre um usuário em Ajustes › Usuários.") from erro
         resposta = None
@@ -3421,6 +3436,12 @@ def _texto_da_helena(erro: ErroHelenaApi) -> str:
     """O "text" da resposta de erro da Helena (sem token nem link), para a equipe LawChat ler a causa."""
     achado = re.search(r'"text"\s*:\s*"([^"]{1,300})', str(erro.detalhe or ""))
     return achado.group(1) if achado else str(erro.detalhe or "")[:200]
+
+
+def _chave_da_helena(erro: ErroHelenaApi) -> str | None:
+    """A "key" da recusa (OTP_USER_NOT_FOUND, ACCESS_DENIED...)."""
+    achado = re.search(r'"key"\s*:\s*"([A-Z_]+)"', str(erro.detalhe or ""))
+    return achado.group(1) if achado else None
 
 
 def _login_integrado_desligado(erro: ErroHelenaApi) -> bool:

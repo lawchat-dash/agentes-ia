@@ -208,6 +208,22 @@ async def test_equipe_lawchat_entra_como_admin_na_conta_do_cliente(ambiente, mon
     await _entrar(cliente, email_g, "senha-gestor-123")
     r = await cliente.post("/api/atendimento/entrar", json={})
     assert r.status_code == 409 and chamadas == [email_g]
+    assert "ainda não é usuário" in r.json()["detail"]
+
+    # 28/12 (Sousa & Costa): recusa que não é "e-mail não achado" não manda cadastrar quem já é usuário, leva ao login
+    # da Central e deixa a causa no log, uma vez (as telas de trás não repetem).
+    async def login_negado(self, *, email, id_conta, destino=None):
+        raise helena_conta.ErroHelenaApi("erro_helena", 'HTTP 400: {"key":"ACCESS_DENIED","text":"Acesso negado"}', 400)
+
+    monkeypatch.setattr(helena_conta.HelenaConta, "login_integrado", login_negado)
+    r = await cliente.post("/api/atendimento/entrar", json={})
+    texto = r.json()["detail"]
+    assert r.status_code == 409 and "login integrado" in texto and "Entrar na Central de Atendimento" in texto
+    assert "ainda não é usuário" not in texto and "ACCESS_DENIED" not in texto
+    assert (await cliente.post("/api/atendimento/entrar", json={"pagina": "modelos"})).status_code == 409
+    erros = await banco._pool.fetch("select erro from agentesia_log_plataforma where funcao = 'acesso.atendimento_recusado' "
+                                    "and id_escritorio = $1::uuid order by criado_em", esc["id"])
+    assert len(erros) == 2 and erros[-1]["erro"] == "ACCESS_DENIED: Acesso negado"
 
 
 @pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
