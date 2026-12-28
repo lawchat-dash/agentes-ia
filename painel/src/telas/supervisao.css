@@ -1,5 +1,5 @@
 /* Supervisão do Atendimento (componentes/Supervisao.tsx): a versão nova da lateral. Usa o painel lateral, a busca, os
-   botões e as cores que já existem (aoVivo.css e estilo.css); aqui só o que é novo. Vermelho só no número do "Fale agora" e em risco à vida. */
+   botões e as cores que já existem (aoVivo.css e estilo.css); aqui só o que é novo. As cores dos números são as do trilho de antes (dono, 28/12). */
 
 /* trilho com o nome embaixo de cada ícone */
 .sup-trilho { flex: none; width: 90px; margin: 8px 5px 8px 8px; padding: 8px 6px; border-radius: 18px; background: #101a14; z-index: 2;
@@ -16,17 +16,28 @@
   font-size: 10.5px; font-weight: 700; line-height: 1; color: #dfe8e2; background: #3a4a40; box-shadow: 0 0 0 2px #101a14; }
 .sup-i b.urgente { color: #fff; background: #d92d20; }
 .sup-i b.atrasado { color: #fff; background: var(--warn); }
+/* as cores de cada situação, as mesmas do trilho de antes */
+.sup-i b.verde { color: #fff; background: var(--brand-700); }
+.sup-i b.ambar { color: #fff; background: #b8740a; }
+.sup-i b.vermelho { color: #fff; background: var(--bad); }
+.sup-i b.azul { color: #fff; background: #2457c5; }
 .sup-sep { flex: none; align-self: center; width: 40px; height: 1px; margin: 4px 0; background: rgb(255 255 255 / .12); }
 .sup-resto { flex: 1; }
-/* na tela de antes: o botão que leva para a versão nova fica no pé do trilho, com nome (a dica dos ícones some atrás da conversa) */
-.aov-trilho-i.sup-ir-nova { margin-top: auto; width: 52px; height: auto; padding: 8px 0 7px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.sup-ir-nova span { font-size: 10.5px; font-weight: 500; line-height: 1.15; text-align: center; }
 @media (max-height: 760px) {
   .sup-trilho { padding: 6px; gap: 0; }
   .sup-i { min-height: 43px; gap: 3px; padding: 4px 2px; }
   .sup-i-t { font-size: 10.5px; }
   .sup-i-ic svg { width: 18px; height: 18px; }
   .sup-sep { margin: 2px 0; }
+}
+/* minimizada: só os ícones, na largura do trilho de antes (no celular a faixa continua com os nomes) */
+@media (min-width: 701px) {
+  .sup-trilho.mini { width: 60px; padding: 10px 9px; gap: 6px; }
+  .sup-trilho.mini .sup-i { position: relative; min-height: 42px; padding: 0; overflow: visible; }
+  .sup-trilho.mini .sup-i-t { display: none; }
+  .sup-trilho.mini .sup-i b { left: auto; right: -13px; top: -11px; }
+  .sup-trilho.mini .sup-i.on::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); }
+  .sup-trilho.mini .sup-sep { width: 26px; }
 }
 
 /* painel */
@@ -149,7 +160,7 @@ button.sup-grupo-topo:hover span { text-decoration: underline; text-underline-of
   .sup-trilho { flex-direction: row; width: auto; margin: 8px 8px 0; padding: 5px 26px 5px 5px; border-radius: 14px; overflow-x: auto; overflow-y: hidden;
     mask-image: linear-gradient(90deg, #000 calc(100% - 30px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 30px), transparent); }
   .sup-i { min-width: 78px; min-height: 52px; padding: 5px 4px; }
-  .sup-sep, .sup-resto, .lc-tela-lawchat-cheia.aov-central:has(> .sup-trilho) > .aov-encaixe { display: none; }
+  .sup-sep, .sup-resto, .sup-tamanho, .lc-tela-lawchat-cheia.aov-central:has(> .sup-trilho) > .aov-encaixe { display: none; }
   /* dedo no lugar do mouse: nada menor que 40 px */
   .sup-painel :is(.btn, .sup-telefone, .sup-resolvi), .sup-faixa :is(.btn, .sup-telefone, .sup-resolvi), .sup-recado button { min-height: 40px; }
   .sup-topo .btn { min-width: 40px; justify-content: center; }

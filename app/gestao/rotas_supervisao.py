@@ -27,8 +27,8 @@ tabela nova. Devolver para a IA passa pelo mesmo serviço do botão da conversa 
 A situação da conversa na plataforma (já encerrada? com quem está?) é lida em segundo plano, pouca coisa por vez; se ela
 não responder, a lista sai só com o banco.
 
-Quem vê: todas as contas com o Ao vivo (Ouro para cima), desde 28/12 (dono). "Tela de antes" volta na hora, por navegador.
-Config "supervisao": "atual" no escritório segura uma conta na de antes; AGENTESIA_SUPERVISAO_NOVA=0 segura todas.
+Quem vê: todas as contas com o Ao vivo (Ouro para cima), desde 28/12 (dono). A tela de antes saiu do painel.
+Config "supervisao": "atual" no escritório segura uma conta no trilho simples; AGENTESIA_SUPERVISAO_NOVA=0 segura todas.
 """
 
 from __future__ import annotations
