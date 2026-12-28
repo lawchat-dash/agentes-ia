@@ -1,12 +1,12 @@
 // Supervisão do Atendimento (dono, 27/12): a versão nova da lateral da aba Atendimento. O lado direito não muda: é sempre
 // o painel da plataforma, pelo login integrado. O que muda é a lateral:
 //   - cada ícone do trilho ganha o nome embaixo, e só "Fale agora" tem número vermelho;
-//   - "Fale agora" abre sozinho: quem está esperando uma pessoa, o que fazer e por quê, na ordem em que vale atender;
+//   - "Fale agora" (abre sozinho com a lateral aberta): quem está esperando uma pessoa, o que fazer e por quê, na ordem em que vale atender;
 //   - "Contratos": quem recebeu o contrato e não assinou, e quem parou nos dados;
 //   - a busca acha qualquer lead da conta e diz onde ele está;
 //   - Ao vivo, Potencial, Análise, IA desativada e Follow-up são os mesmos painéis de antes (MonitorDaCentral.tsx).
 // 28/12 (dono): a tela de antes saiu, e dela ficaram os números coloridos e os ícones sozinhos: "Minimizar", no pé da lateral,
-// fecha o painel e deixa só os ícones, com a conversa na tela inteira. A escolha fica neste navegador.
+// fecha o painel e deixa só os ícones, com a conversa na tela inteira. É assim que ela abre; a escolha fica neste navegador.
 // Quem tem o Ao vivo com a IA (Ouro para cima) o servidor diz (GET /api/supervisao/versao); os outros ficam com o trilho simples.
 // As regras da lista (ordem, textos, grupos) ficam no servidor: app/gestao/supervisao.py.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -32,6 +32,8 @@ type Tela = "central" | "tempo";
 // ------------------------------------------------------------------ quem tem a supervisão
 interface Liberacao { disponivel: boolean }
 const CHAVE_MINIMIZADA = "lc-supervisao:minimizada";
+/** Só os ícones por padrão (dono, 28/12); quem mostrar os nomes continua com eles neste navegador. */
+const estaMinimizada = () => lerGuardado<boolean>(CHAVE_MINIMIZADA) ?? true;
 const chaveLiberacao = (escritorio: string | null, visao: string) => `lc-supervisao:liberacao:${escritorio ?? ""}:${visao}`;
 
 function lerGuardado<T>(chave: string): T | null {
@@ -243,7 +245,7 @@ const DEITADO = "(max-width: 700px)";              // celular: o trilho vira uma
 const CABE_AO_LADO = "(min-width: 1440px)";
 
 function painelInicial(atual: Tela, encaixado: boolean): Painel | null {
-  if (atual === "tempo" || lerGuardado<boolean>(CHAVE_MINIMIZADA)) return null;
+  if (atual === "tempo" || estaMinimizada()) return null;
   if (!encaixado && new URLSearchParams(window.location.search).has("lead")) return null;     // por cima da conversa que acabou de abrir, não
   try {
     const [dia, painel] = (sessionStorage.getItem(CHAVE_PAINEL) ?? "").split("|");
@@ -291,7 +293,7 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
   const followup = useLeadsFollowup();
   const [aberto, setAberto] = useState<Painel | null>(() => painelInicial(atual, encaixado));
   const escolher = useCallback((p: Painel | null) => { setAberto(p); if (atual === "central") lembrarPainel(p); }, [atual]);
-  const [minimizada, setMinimizada] = useState(() => !!lerGuardado<boolean>(CHAVE_MINIMIZADA));
+  const [minimizada, setMinimizada] = useState(estaMinimizada);
   const trocarTamanho = () => {
     guardar(CHAVE_MINIMIZADA, !minimizada);
     setMinimizada(!minimizada);
