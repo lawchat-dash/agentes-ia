@@ -149,8 +149,11 @@ async def test_outra_resposta_le_a_mensagem_pela_pergunta_que_ela_respondeu(e2e:
     assert "Ficou com alguma sequela?" in conversa and "Sinto muito por isso." in conversa and "advogado neste caso?" not in conversa
     assert novas.strip().startswith("- sim") and LINHA_ANTES_DA_PERGUNTA not in lido
     assert e2e.helena.textos()[-2:] == ["Imagino como foi difícil.", "Qual era a sua profissão?"]
-    # A ordem vale para essa resposta só: a mensagem que cruzar com a próxima pergunta segue a regra de sempre.
-    assert not await e2e.repo.equipe_pediu_outra_resposta(lead["id"])
+    # A ordem vale só para a mensagem que voltou: outra que cruzar com a próxima pergunta segue a regra de sempre.
+    ids = {r["texto"]: str(r["id"]) for r in await e2e.pool.fetch(
+        "select id, texto from agentesia_mensagens where id_lead = $1::uuid and autor = 'lead'", lead["id"])}
+    assert await e2e.repo.equipe_pediu_outra_resposta(lead["id"], [ids["sim"]])
+    assert not await e2e.repo.equipe_pediu_outra_resposta(lead["id"], [ids["oi, caí da moto em 2021"]])
 
 
 async def test_desativar_cala_e_ativar_responde_o_que_esperava(e2e: Cenario, painel: Painel):  # noqa: F811

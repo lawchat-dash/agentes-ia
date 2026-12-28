@@ -105,7 +105,7 @@ class Reexecutar(Funcao):
             acontece=[] if impede else [
                 f"A mensagem volta para a fila e a IA responde como {etapa}, em até 1 minuto." if not atrasa
                 else f"A mensagem volta para a fila da IA, na etapa {etapa}.",
-                "O lead recebe outra resposta, além da que já recebeu." if de_novo else "O lead recebe a resposta no WhatsApp.",
+                "O lead recebe outra resposta, além da que já recebeu. Ela pode repetir a pergunta que já fez." if de_novo else "O lead recebe a resposta no WhatsApp.",
                 "Uma execução só: clicar de novo não manda duas mensagens."])
 
     async def executar(self, c: Comando, dados: dict[str, Any]) -> dict[str, Any]:

@@ -84,8 +84,9 @@ async def responder_agora(pool: Any, id_escritorio: str, id_lead: str, *, de_nov
         await conexao.execute("update agentesia_leads set responder_apos = now() where id = $1::uuid", id_lead)
         await conexao.execute(
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
-               values ($1::uuid, $2::uuid, 'reprocessado_pelo_painel', 'info', 'lawchat', $3, jsonb_build_object('de_novo', $4::bool))""",
-            id_escritorio, id_lead, f"Responder agora {quem}: {len(ids)} mensagem(ns) do lead voltaram para a IA.", de_novo)
+               values ($1::uuid, $2::uuid, 'reprocessado_pelo_painel', 'info', 'lawchat', $3, jsonb_build_object('de_novo', $4::bool, 'ids', $5::text[]))""",
+            id_escritorio, id_lead, f"Responder agora {quem}: {len(ids)} mensagem(ns) do lead voltaram para a IA.", de_novo,
+            [str(i) for i in ids])
     return len(ids)
 
 

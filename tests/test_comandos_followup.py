@@ -357,8 +357,9 @@ async def test_mensagem_pronta_sai_uma_vez_e_segura_a_ia(painel: Painel, agendad
     # Na hora, sai exatamente o texto, uma vez.
     await painel.pool.execute("update agentesia_agendador_itens set agendada_para = now() - interval '1 minute' where id_escritorio = $1::uuid", conta["id"])
     motor = Motor(ag, intervalo_s=1)
-    assert (await motor.rodada())["enviadas"] == 1 and (await motor.rodada())["enviadas"] == 0
-    assert [m["text"] for m in helena.enviados()] == [pedido["texto"]]
+    await motor.rodada()
+    await motor.rodada()
+    assert [m["text"] for m in helena.enviados()].count(pedido["texto"]) == 1        # a rodada é de todas as contas do banco
 
 
 @pg

@@ -276,7 +276,7 @@ class Agendar(Funcao):
                     aviso("Na última mensagem o lead falou da morte de alguém próximo. Confira o dia.") if luto else None],
             acontece=[como, f"Troca o que estava marcado para {quando(marcado)}." if marcado else "",
                       "Se o lead escrever antes, a IA responde e a cadência normal recomeça no lugar deste agendamento.",
-                      "Se a equipe escrever antes, este dia cai e a IA chama 24 h depois da última fala dela."])
+                      "Se a equipe escrever antes, este dia cai. Com a IA ligada e o lead quieto, ela chama 24 h depois da última fala da equipe."])
 
     async def _previa_pronta(self, c: Comando, titulo: str, linhas: list[Any], campos: list[Any], pedido: datetime,
                              tem_da_ia: bool) -> dict[str, Any]:

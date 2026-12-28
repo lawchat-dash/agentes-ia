@@ -1025,14 +1025,11 @@ class RepositorioPostgres:
             """select max(criado_em) from agentesia_alteracoes
                 where acao = 'religou_ia' and (id_registro = $1::uuid or depois -> 'leads' ? $1::text)""", id_lead)
 
-    async def equipe_pediu_outra_resposta(self, id_lead) -> bool:
-        """A equipe LawChat mandou a IA responder de novo o que ela já respondeu (painel de comandos) e a IA ainda não falou
-        depois disso. Ver app/responder_de_novo.py."""
+    async def equipe_pediu_outra_resposta(self, id_lead, ids) -> bool:
+        """A equipe LawChat mandou a IA responder de novo alguma destas mensagens (painel de comandos). Ver app/responder_de_novo.py."""
         return bool(await self._pool.fetchval(
-            """select exists(select 1 from agentesia_eventos e
-                              where e.id_lead = $1::uuid and e.tipo = 'reprocessado_pelo_painel' and e.detalhe ->> 'de_novo' = 'true'
-                                and e.criado_em > coalesce((select max(m.registrada_em) from agentesia_mensagens m
-                                                             where m.id_lead = $1::uuid and m.autor = 'ia'), '-infinity'))""", id_lead))
+            """select exists(select 1 from agentesia_eventos where id_lead = $1::uuid and tipo = 'reprocessado_pelo_painel'
+                                and detalhe ->> 'de_novo' = 'true' and detalhe -> 'ids' ?| $2::text[])""", id_lead, [str(i) for i in ids]))
 
     async def religar_pausas_vencidas(self, id_lead=None) -> list[str]:
         """Desativação da IA com prazo (30 min, 2 h, 24 h) que acabou: religa, tira a etiqueta e deixa nota."""

@@ -54,6 +54,9 @@ No mesmo lugar onde você criou os botões do Analista e do Resumo. O link é o 
 https://comandos.lawchat.com.br/?id_da_conta={{companyId}}&id_da_sessao={{sessionId}}
 ```
 
+**Teste de 1 minuto:** abra uma conversa, clique no botão, entre e aperte **Por que não respondeu?**. Ela só consulta: não
+manda nada ao lead.
+
 Se o cliente achar o endereço, ele só vê a tela de entrada, e o login dele não passa.
 
 ## 3. Quando algo não funciona

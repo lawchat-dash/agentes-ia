@@ -3059,7 +3059,7 @@ class Atendimento:
         if lidos is None:
             lidos = await self._ler_para_o_turno(escritorio, agente, lead, None, consumo=False)
         gravado = self._valor(lidos["historico"]) or []
-        lido = await responder_de_novo.conversa(self.repo, lead.id, pendentes, gravado)
+        lido, outra_resposta = await responder_de_novo.conversa(self.repo, lead.id, pendentes, gravado)
         completo = _sem_eco_importado(lido)
         historico = _sem_eco_importado(lido[-memoria.JANELA:])
 
@@ -3113,7 +3113,7 @@ class Atendimento:
             midias_roteiro=ajustes.midias(agente.config, self._midias_do_roteiro(lidos.get("midias_roteiro", {}))),
             # A origem de cada mensagem nova (AA P34): o nome dito só no áudio transcrito não vai para o cumprimento.
             novas_de_audio=[m.para_a_ia() for m in pendentes if m.tipo == "audio" and m.para_a_ia()],
-            novas_antes_da_pergunta=self._novas_antes_da_pergunta(pendentes, historico),
+            novas_antes_da_pergunta=not outra_resposta and self._novas_antes_da_pergunta(pendentes, historico),
             anuncios_de_outros=await self._anuncios_de_outros(escritorio, agente, historico),
             nomes_da_equipe=await self._nomes_da_equipe(escritorio, pendentes),
         )
