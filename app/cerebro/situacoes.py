@@ -118,13 +118,18 @@ _ESPERAR_A_IDADE = re.compile(r"\b(?:esper\w+|aguard\w+|falta\w*)\b.{0,60}\b(?:a
                               r"\b(?:65|sessenta e cinco)\b")
 
 
-def linha_idade_do_bpc(fatos: dict[str, Any] | None, novas: list[str] | None) -> str | None:
+def linha_idade_do_bpc(fatos: dict[str, Any] | None, novas: list[str] | None, regra: Any = None) -> str | None:
+    """`regra`: a de BPC do escritório (triagem_bpc.Triagem), quando ele tem uma própria."""
     try:
         idade = int((fatos or {}).get("beneficiario_idade") or 0)
     except (TypeError, ValueError):
         return None
-    if not 50 <= idade <= 62 or not _ESPERAR_A_IDADE.search(_n(" ".join(map(str, novas or [])))):
+    regra = regra if regra and regra.idade_propria else None
+    if not 50 <= idade <= (regra.idade_idoso - 1 if regra else 62) \
+            or not _ESPERAR_A_IDADE.search(_n(" ".join(map(str, novas or [])))):
         return None
+    if regra:
+        return regra.linha_da_idade(idade)
     return (f"(sistema) Quem vai receber tem {idade} anos e o lead falou de esperar a idade. Diga com clareza, em 1 frase: o BPC por "
             "idade é a partir dos 65 anos; antes disso, só para quem tem deficiência ou doença de longo prazo que limita. Da "
             "aposentadoria por contribuição, o escritório avalia o histórico. Não peça laudo de uma condição que ele não contou: se "

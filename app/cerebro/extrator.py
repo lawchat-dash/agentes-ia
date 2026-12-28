@@ -759,8 +759,8 @@ def _so_da_imagem(extracao: Extracao, historico: list[dict[str, str]], novas: li
         return
     escrito = normalizar(" \n ".join(sem_conteudo_de_midia(t) for t in falas))
     for fato in list(extracao.fatos):
-        if fato.chave not in (FATOS_DE_TRAVA | travadas):
-            continue
+        if fato.chave not in (FATOS_DE_TRAVA | travadas) or (fato.chave == "laudo_com_cid" and fato.valor == "sim"):
+            continue                                    # a foto do laudo prova que ele existe
         trecho = normalizar(fato.trecho)
         if trecho and trecho not in escrito:
             _descartar(extracao, fato, "so_da_imagem")

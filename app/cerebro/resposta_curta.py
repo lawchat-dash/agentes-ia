@@ -189,6 +189,10 @@ REGRAS: tuple[_Regra, ...] = (
     # Só vale onde recebe_beneficio está no esquema (famílias BPC); no Auxílio-Acidente cai na regra seguinte.
     # "Você já tem advogado cuidando desse pedido do BPC?" cita o BPC mas é a pergunta do advogado (28/11: o "não" virava
     # recebe_beneficio=nenhum e o advogado nunca era gravado).
+    # Só no escritório que exige o laudo com CID (a chave só está no esquema dele: app/cerebro/triagem_bpc.py).
+    _Regra("laudo_com_cid",
+           _re(r"\b(?:tem|temos|possui\w*|conseguiu|conseguiram|pegou|saiu|recebeu|existe)\b.{0,60}\b(?:laudo|relatorio)\w*\b"),
+           nao_se=_re(r"\b(?:ajuda|quanto tempo|prazo|o que diz|qual|quando|mand\w*|envi\w*|foto\w*)\b")),
     _Regra("gastos_condicao_reais",
            _re(r"\b(?:tem|tinha|ha|existe|possuem?) (?:\w+ ){0,3}?(?:gastos?|despesas?|custos?)\b.*\b(?:"
                r"tratament\w*|remedio\w*|medicament\w*|medicac\w*|terapia\w*|"
@@ -335,7 +339,7 @@ def sim_ambiguo(pergunta_normal: str, aceitas: Iterable[str]) -> bool:
 # AA P12 (item 2): nas chaves que desqualificam ou decidem o caminho, um "sim"/"não" solto depois de 2 perguntas no mesmo
 # bloco da IA ("Tem advogado cuidando?" + "Ficou sequela?") pode responder a qualquer uma das duas.
 _CHAVES_DE_UMA_PERGUNTA = ("aposentado", "tem_advogado_no_caso", "sequela", "vinculo_na_data", "documentos_rurais",
-                           "gastos_condicao_reais")
+                           "gastos_condicao_reais", "laudo_com_cid")
 # AA P17: "sim" ao auxílio-doença e logo depois "mas veio negado", "foi o DPVAT", "seguro de vida": o INSS não pagou.
 # Seguro-desemprego não entra (não fala do auxílio-doença).
 _INSS_NAO_PAGOU = re.compile(r"\b(?:negad\w*|indeferid\w*|dpvat|seguro (?:de vida|privado|do carro)|indeniz\w*|"
@@ -455,6 +459,14 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
         if regra.chave == "auxilio_doenca" and valor == "sim" and _INSS_NAO_PAGOU.search(
                 normalizar(" ".join([texto.strip()[len(trecho):], *novas[indice + 1:]]))):
             return []                         # "sim" + "mas veio negado": o INSS não pagou; fica para o extrator de IA
+        if "laudo_com_cid" in aceitas:        # só no escritório que exige o laudo (app/cerebro/triagem_bpc.py)
+            if regra.chave == "laudo_com_cid" and valor == "nao" and valor_sn == "nao" and not re.search(
+                    r"\b(?:nao|nem|nunca|nada|nenhum\w*)\b", normalizar(" ".join(novas))):
+                if not re.search(r"\b(?:tenho|temos|tem|possuo|possui)\b", normalizar(" ".join(novas))):
+                    return []                 # "sim" a "ainda não têm laudo?": não diz se tem
+                valor = "sim"
+            if regra.chave == "recebe_beneficio" and re.search(r"\b(?:condicao de saude|deficienc\w*|doenca)\b", pergunta):
+                return [Resolvido("condicao_saude", "nenhuma", trecho, sozinha)] if valor == "nenhum" else []
         return [Resolvido(regra.chave, valor, trecho, sozinha)]
     return []
 
@@ -495,6 +507,8 @@ ASSUNTO: dict[str, re.Pattern[str]] = {
     "documento_medico": _re(r"\b(?:document\w*|laudo\w*|atestad\w*|exame\w*|raio\w*|ressonanc\w*|tomograf\w*|"
                             r"ultrass\w*|receita\w*|prontuario\w*|relatorio\w*|ficha\w*|hospital\w*|posto|upa|medic\w*|"
                             r"papel|papeis|cat|registro\w*|comprovante\w*)\b"),
+    "laudo_com_cid": _re(r"\b(?:laudo\w*|relatorio\w*|atestad\w*|cid|medic[oa]s?|neuro\w*|psiquiatr\w*|document\w*|papel|"
+                         r"papeis)\b"),
     "demissao_ano": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
                         r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|ultimo (?:mes|dia) de (?:trabalho|servico|carteira)|"
                         r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),

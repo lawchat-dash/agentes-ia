@@ -915,6 +915,7 @@ class Toque:
     atual: str = ""                                        # a abordagem escolhida para esta mensagem (para as travas)
     ultima_da_janela: bool = False                         # último toque livre antes das 24 h do número oficial
     calado_ha: str = ""                                    # "há 22 horas (sexta, 19h40)"
+    laudo_decide: bool = False                             # escritório que exige o laudo com CID desta pessoa (triagem_bpc)
 
 
 _SO_A_FRASE_DO_ANUNCIO = re.compile(r"\bsofri um acidente e (?:fiquei|gostaria|queria)\b|\brequisitos para solicitar\b|"
@@ -1041,12 +1042,15 @@ def planejar(lead: dict[str, Any], config: regras.Config, passo: int, total: int
     if not fatos.get("beneficiario_idade") and (idade := re.search(r"\b(?:tenho|tem|estou com|fiz) (\d\d)(?: anos)?\b", junto)):
         fatos["beneficiario_idade"] = idade.group(1)
     etapa, contou = lead.get("etapa"), contou_do_caso(historico)
+    regra = catalogo.triagem_bpc(lead.get("config_agente") or {})
+    laudo_decide = regra is not None and regra.laudo_decide(fatos)
     toque = Toque(passo=passo, total=total, horas=horas, etapa=lead.get("etapa"), familia=familia, fatos=fatos,
                   enviados=list(enviados or []), usadas=list(usadas or []),
                   ultima_da_janela=lead.get("tipo_canal") == "oficial" and 12 < horas < regras.JANELA_OFICIAL_H
                   and (depois is None or depois >= regras.JANELA_OFICIAL_H),
                   calado_ha=tempo_calado(lead.get("ultima_mensagem_lead_em"), agora),
-                  resposta=estrategia.resposta_da_duvida(_normal(" ".join(falas[-3:])), etapa, familia),
+                  resposta=estrategia.resposta_da_duvida(_normal(" ".join(falas[-3:])), etapa, familia, laudo_decide),
+                  laudo_decide=laudo_decide,
                   duvida=duvida_aberta(historico),
                   nome=str(lead.get("nome") or "").split(" ")[0])
     if toque.duvida and honorarios_apresentados(_casa_depois(historico)) and _PROVA_DO_MOTIVO["preco"].search(_normal(fala_que_vale(historico)[0])):
@@ -1939,10 +1943,11 @@ def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sis
         return f"diz \"{achado.group(0)}\", que só vale no auxílio-acidente: tire"
     if achado := _DESPEDIDA.search(normal):
         return f"se despede ou fala de mandar mensagem (\"{achado.group(0)}\"): tire"
-    if cobra_documento(normal, historico):
+    laudo_decide = getattr(toque, "laudo_decide", False)       # escritório em que o laudo com CID decide: pode falar dele
+    if not laudo_decide and cobra_documento(normal, historico):
         return ("cobra laudo, documento, perícia ou cadastro como se isso travasse o caso: diga que dá para seguir sem "
                 "isso agora e faça a pergunta que ficou parada")
-    if situacoes.disse_que_nao_tem_papel(historico) and any(situacoes.pede_papel(t) for t in textos):
+    if not laudo_decide and situacoes.disse_que_nao_tem_papel(historico) and any(situacoes.pede_papel(t) for t in textos):
         return "pede documento a quem já disse que não tem: diga que dá para seguir sem ele e convide a continuar"
     inicio = (toque.etapa or "sdr") in ("sdr", "periododegraca")
     com_ponto = re.sub(r"[^\w$%?.! ]+", " ", _normal(junto))

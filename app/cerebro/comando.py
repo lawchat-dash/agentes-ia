@@ -88,7 +88,7 @@ DURO: dict[str, str] = {
     # ---- renda do BPC
     "renda_sem_valor_do_mes": "renda por semana ou por dia, sem o valor do mês",
     "closer_adiado_falta_pergunta": "a do advogado ou a da renda do BPC, nunca feita",
-    "falta_antes_do_closer_bpc": "a renda da casa nunca foi perguntada",
+    "falta_antes_do_closer_bpc": "a renda da casa (ou o laudo, no escritório que o exige) nunca foi perguntada",
     "renda_nao_desqualifica": "renda na faixa que qualifica",
     "renda_falada_ao_lead": "diz que a renda passa do limite (a conta é do sistema)",
     "bpc_sem_situacao_do_pedido": "sem saber se já foi negado não dá para aplicar a regra abaixo",

@@ -2314,6 +2314,7 @@ class Executor:
         """Dono, 19/12 (app/conferencia_desq.py): relê o lead que a IA desqualificou; se parece ter direito, avisa o dono no
         WhatsApp. Não muda o lead nem fala com ele. Voltou a outra etapa ou foi para a equipe: nada a conferir."""
         from app import central_avisos, conferencia_desq
+        from app.cerebro import catalogo
         from app.modelo import ErroModelo
         from app.notificacoes import formatar_telefone
 
@@ -2329,10 +2330,12 @@ class Executor:
         if not any(m["autor"] == "lead" for m in mensagens):
             return {"conferencia": "sem_conversa"}
         caso = await self._nome_do_caso(lead.get("produto"), lead.get("config_agente"))
+        regra = catalogo.triagem_bpc(lead.get("config_agente"))              # a triagem própria do escritório vale mais que a régua
+        da_casa = regra.para_quem_confere(await self._fatos_do_lead(lead["id"])) if regra else ""
         try:
             resultado = await self._modelo.gerar(
                 papel=conferencia_desq.PAPEL_IA, sistema=conferencia_desq.SISTEMA, esquema=conferencia_desq.ESQUEMA,
-                conteudo=conferencia_desq.conteudo(caso, mensagens), modelo=conferencia_desq.modelo(), esforco="medium")
+                conteudo=conferencia_desq.conteudo(caso, mensagens, da_casa), modelo=conferencia_desq.modelo(), esforco="medium")
         except ErroModelo as erro:
             tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados.get("_id_acao")) or 99
             if tentativas < 3:
@@ -2395,7 +2398,8 @@ class Executor:
             resultado = await self._modelo.gerar(
                 papel=supervisor.PAPEL_IA, sistema=supervisor.SISTEMA, esquema=supervisor.ESQUEMA, modelo=supervisor.modelo(),
                 esforco="medium", conteudo=supervisor.conteudo(caso=caso, de=de, para=para, roteiro=roteiro, mensagens=mensagens,
-                                                             regras=supervisor.conta_do_sistema(await self._fatos_do_lead(lead["id"], criada))))
+                                                             regras=supervisor.regras_da_troca(
+                                                                 lead.get("config_agente"), await self._fatos_do_lead(lead["id"], criada))))
         except ErroModelo as erro:
             tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados.get("_id_acao")) or 99
             if tentativas < 3:
