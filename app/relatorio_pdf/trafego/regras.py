@@ -7,7 +7,8 @@ Regras da casa, tiradas da pesquisa de 27/12 (.claude/skills/relatorio-trafego/c
   - o motivo de perda mais comum diz qual condição faltou no anúncio;
   - o que está mais perto do contrato vem primeiro, e no máximo 3 ajustes mexem em anúncio;
   - plataforma, hora e estado são pista, nunca causa;
-  - texto de anúncio só informa (Provimento 205/2021 da OAB) e não afirma nada sobre quem lê (regra do Meta).
+  - no que converte não se mexe: o relatório não pede troca de frase, valor ou título de anúncio que traz contrato (dono, 28/12);
+  - texto de anúncio NOVO só informa (Provimento 205/2021 da OAB) e não afirma nada sobre quem lê (regra do Meta).
 """
 
 from __future__ import annotations
@@ -16,13 +17,13 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
-from app.relatorio_pdf.trafego import ideias, oab
+from app.relatorio_pdf.trafego import ideias
 from app.relatorio_pdf.trafego.motivos import simples
 from app.relatorio_pdf.trafego.calculo import (CERTEZA, COBERTURA_BOA, CONVERSAO_NENHUMA, DIAS_PARA_CONDENAR, MIN_COMPARACAO, MIN_CONDENAR, MIN_VOLUME, VOLUME_ALTO, cartoes,
                                                chance_maior, curto, num, pc, pct, plural)
 
 GESTOR, EQUIPE, ESCRITORIO = "Gestor de tráfego", "Equipe do escritório", "Escritório"
-MAX_POR_PESSOA, MAX_AJUSTES = 3, 5
+MAX_POR_PESSOA, MAX_AJUSTES = 5, 6
 
 
 def _achar(itens: list[dict[str, Any]], valor: str, campo: str = "codigo") -> dict[str, Any]:
@@ -48,8 +49,8 @@ _CONDICOES = {"aa": (("acidente", r"acident"), ("a limitação que ficou", r"seq
               "bpc": (("laudo", r"laudo"), ("renda baixa por pessoa da casa", r"renda")),
               "maternidade": (("ligação com o INSS na data do parto", r"\binss\b|carteira|contribu"),),
               "aposentadoria": (("tempo de contribuição", r"contribu"), ("idade", r"idade|anos"))}
-_MENSAGEM = {"aa": "Vi o vídeo do acidente. Quero entender a regra.", "bpc": "Vi o vídeo do BPC. Quero entender a regra.",
-             "maternidade": "Vi o vídeo do salário-maternidade. Quero entender a regra.", "aposentadoria": "Vi o vídeo da aposentadoria. Quero entender a regra."}
+_MENSAGEM = {"aa": "Vi o vídeo do acidente. Quero saber se serve para mim.", "bpc": "Vi o vídeo do BPC. Quero saber se serve para mim.",
+             "maternidade": "Vi o vídeo do salário-maternidade. Quero saber se serve para mim.", "aposentadoria": "Vi o vídeo da aposentadoria. Quero saber se serve para mim."}
 # motivo de perda que o anúncio ajuda a evitar -> o que escrever nele
 _FILTRO = {
     "ja_recebe_aa": "dizer que é para quem nunca pediu ou teve o pedido negado",
@@ -114,14 +115,14 @@ def _conserto(d: dict[str, Any], c: dict[str, Any]) -> tuple[str, str]:
             + f". {plural(c['qualificados'], 'lead era qualificado', 'leads eram qualificados')}."), condicao
 
 
-def _frase_de_risco(d: dict[str, Any], c: dict[str, Any]) -> dict[str, Any] | None:
-    """A frase do anúncio atual que a OAB costuma questionar (valor, promessa, gratuidade), com a troca pronta."""
-    return oab.frase_no_ar(f"{c['nome']}. {c['texto']}", beneficio(d, c))
-
-
 # ------------------------------------------------------------------ criativo por criativo
 def _nos_feriados(d: dict[str, Any], c: dict[str, Any]) -> int:
     return sum(n for dia, n in c["por_dia"].items() if f"{dia[8:10]}/{dia[5:7]}" in d["feriados"])
+
+
+def _qualifica_pouco(c: dict[str, Any]) -> bool:
+    """Traz muita gente e menos da metade dos qualificados que os outros trazem."""
+    return bool(c["outros"]) and c["leads"] >= MIN_CONDENAR and (c["qualificacao_pct"] or 0) < 0.5 * (c["outros"]["qualificacao_pct"] or 0)
 
 
 def _acumulado(c: dict[str, Any]) -> str:
@@ -147,13 +148,15 @@ def _criativo(d: dict[str, Any], c: dict[str, Any]) -> dict[str, str]:
     elif c["dias_no_ar"] < DIAS_PARA_CONDENAR and n >= MIN_CONDENAR and c["situacao"] != "promissor":
         dia = c["desde"]
         por_que = f"Primeiro lead em {dia[8:10]}/{dia[5:7]}: ainda é cedo para julgar. {quali}." + (" Boa parte chegou no feriado." if _nos_feriados(d, c) >= 0.4 * n else "")
-        fazer = f"Não editar nem desligar ainda. Decidir quando ele completar {DIAS_PARA_CONDENAR} dias no ar."
+        fazer = (f"Analisar no Gerenciador o público e quanto ele já gastou. Se completar {DIAS_PARA_CONDENAR} dias com tão pouco lead qualificado, pausar." if _qualifica_pouco(c) else
+                 f"Não editar nem desligar ainda. Decidir quando ele completar {DIAS_PARA_CONDENAR} dias no ar.")
     elif c["situacao"] == "trouxe":
         pouco = (c["acumulado"] or c)["leads"] < MIN_CONDENAR
-        por_que = (f"{quali}. Com {plural(n, 'lead', 'leads')}, ainda não dá para separar mérito de sorte." if pouco else
-                   f"{quali}. " + ("É o único criativo com volume no período." if not o else "A diferença para os outros ainda cabe no acaso." if c["chances"]["pontos"] < 0.85 else "Falta volume para confirmar que é melhor."))
+        por_que = (f"{quali}. Com {plural(n, 'lead', 'leads')}, ainda é pouco para saber se ele é bom." if pouco else
+                   f"{quali}. " + ("É o único criativo com bastante gente no período." if not o else "Por enquanto está parecido com os outros." if c["chances"]["pontos"] < 0.85 else "Está indo melhor que os outros."))
         fazer = ("Manter no ar e colocar outros criativos ao lado: sozinho, não há com o que comparar." if len(d["criativos"]) == 1 or not o and n >= MIN_CONDENAR else
-                 f"Deixar rodando sem editar. Dá para decidir quando ele chegar a {MIN_CONDENAR} leads." if pouco else
+                 f"Deixar rodando até {MIN_CONDENAR} leads. Verificar no Gerenciador se ele está recebendo verba ou se outro anúncio fica com tudo." if pouco else
+                 "Manter como está, sem mexer no título nem no vídeo. Verificar quanto gasta por dia e subir a verba aos poucos." if c["chances"]["pontos"] >= 0.85 and c["contratos"] >= 3 else
                  "Manter no ar sem editar e comparar de novo na próxima semana.")
     elif c["situacao"] == "promissor":
         por_que = f"Ainda sem contrato no período, mas traz gente com o caso: {quali}."
@@ -167,8 +170,6 @@ def _criativo(d: dict[str, Any], c: dict[str, Any]) -> dict[str, str]:
                  else "Ficou perto dos outros anúncios. Manter e olhar de novo na próxima semana.")
     if c["situacao"] != "sem_retorno":
         por_que += _acumulado(c)
-        if risco := _frase_de_risco(d, c):
-            fazer += f" Na próxima versão, trocar “{risco['frase']}”: a OAB costuma questionar {risco['motivo']}."
     return {"leitura": "", "por_que": por_que, "fazer": fazer}
 
 
@@ -196,7 +197,7 @@ def _leads(d: dict[str, Any]) -> dict[str, Any]:
     if (so := _n(t, "so_abriu")) >= 0.3 * n and so > 1:
         achados.append(f"{_parte(so, n)} mandaram só a mensagem que já vem escrita no anúncio e não voltaram. Quanto mais claro o anúncio diz para quem é, menor esse número.")
     if (eq := _n(t, "com_a_equipe")) >= 3:
-        achados.append(f"{eq} leads passaram para a equipe do escritório e ainda estão sem desfecho.")
+        achados.append(f"{eq} leads passaram para a equipe do escritório e ainda não têm resultado.")
     if (m := _motivo_de_fora(t)):
         achados.append(f"{plural(g['fora'], 'lead não se qualificou', 'leads não se qualificaram')}. O motivo mais comum: {_miudo(m['nome'])} ({m['n']}).")
     elif g["fora"] >= 3 and (m := _maior_de_fora(t)):
@@ -375,7 +376,7 @@ def _versoes(c: dict[str, Any]) -> str:
     """Quando uma versão do anúncio bom vale: metade a mais que os outros anúncios."""
     base = (c["outros"] or {}).get("qualificacao_pct") or 0.5 * (c["qualificacao_pct"] or 0)
     bom = min(30, max(4, round(0.6 * base)))
-    return f"Dá certo se {bom} dos primeiros 40 leads de cada versão forem qualificados. Com {max(2, round(0.4 * base))} ou menos, fica só o original."
+    return f"A cada 40 leads da versão nova, pelo menos {bom} qualificados. Menos que isso, fica só o original."
 
 
 def _meta_de_40(c: dict[str, Any] | None, atual: dict[str, Any] | None) -> int:
@@ -400,8 +401,16 @@ def _parou_de_rodar(d: dict[str, Any]) -> dict[str, Any] | None:
     return max(bons, key=lambda c: (c["contratos"], c["qualificados"]), default=None) if d["dias"] >= 7 else None
 
 
+def _quiz_fecha_mais(d: dict[str, Any]) -> dict[str, Any] | None:
+    """O quiz da Inlead quando fecha pelo menos o dobro do anúncio direto, sem parecer sorte."""
+    q, t = (d.get("inlead") or {}).get("total"), d["total"]
+    if not q or q["leads"] < MIN_VOLUME or q["contratos"] < 3 or t["leads"] < MIN_CONDENAR or (q["conversao"] or 0) < 2 * (t["conversao"] or 0):
+        return None
+    return q if chance_maior(q["contratos"], q["leads"], t["contratos"], t["leads"]) >= CERTEZA else None
+
+
 def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
-    """4 ou 5, do mais perto do contrato para o mais longe, no máximo 3 por pessoa. Cada um tem o número do cliente que o
+    """De 4 a 6, tráfego primeiro: analisar tal criativo, verificar tal coisa no Gerenciador. No máximo 5 por pessoa. Cada um tem o número do cliente que o
     motivou, quem faz, até quando e como saber se deu certo."""
     t, lista = d["total"], d["criativos"]
     n, tipo = t["leads"], beneficio(d)
@@ -431,7 +440,7 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
         por("Descobrir de onde vêm os leads sem anúncio", f"{sem} dos {sem + n} leads chegaram sem o anúncio identificado. Só {n} {'entra' if n == 1 else 'entram'} nesta análise.",
             "Podem ser indicação, ou anúncio que não abre o WhatsApp pelo próprio botão. Conferir se todos usam o botão, no número ligado ao sistema, e não link na bio ou número escrito.",
             GESTOR, terca, "8 de cada 10 leads com o anúncio identificado")
-    elif d["dias"] >= 5 and n < d["dias"] and not s:
+    elif d["dias"] >= 5 and n < d["dias"] and not s and ((d.get("inlead") or {}).get("total") or {"leads": 0})["leads"] <= n:
         por("Ver por que chegam tão poucos leads", f"{plural(n, 'lead de anúncio', 'leads de anúncio')} em {d['dias']} dias: menos de 1 por dia. Com esse volume não dá para saber qual anúncio é melhor.",
             "Olhar no Gerenciador se os anúncios estão ativos, quanto cada um pode gastar por dia e se algum tem aviso. Se a verba está dividida entre vários, juntar em 1 conjunto.",
             GESTOR, terca, "Pelo menos 2 leads por dia no próximo relatório")
@@ -442,6 +451,26 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
         por("Retomar quem está mais perto de assinar", "; ".join(partes) + ".",
             "Um contato da equipe por ligação ou áudio, começando por quem já tem o contrato: tirar dúvida sobre honorários e mostrar como se assina pelo celular.",
             EQUIPE, terca, "Se ele assina até o próximo relatório" if perto == 1 else f"Quantos desses {perto} leads assinam até o próximo relatório")
+    fecham = sorted((c for c in lista if c["contratos"] >= 3 and c["dias_no_ar"] >= DIAS_PARA_CONDENAR and c["outros"] and c["chances"]["pontos"] >= 0.85), key=lambda c: (-c["contratos"], c["leads"]))[:3]
+    if fecham:
+        por("Colocar mais verba nos anúncios que fecham", " ".join(f"“{curto(c['nome'], 34)}”: {c['contratos']} contratos em {c['leads']} leads." for c in fecham),
+            "Verificar no Gerenciador quanto cada um gasta por dia. Subir cerca de 20% por vez e esperar uns 3 dias entre um aumento e outro. Não mexer no vídeo nem no título.",
+            GESTOR, terca, "Mais contratos vindos deles no próximo relatório")
+    fraco = max((c for c in lista if c["situacao"] != "sem_retorno" and c["leads"] >= 0.1 * n and _qualifica_pouco(c)), key=lambda c: c["leads"], default=None)
+    if fraco:
+        por(f"Analisar o criativo “{curto(fraco['nome'], 40)}”",
+            f"Trouxe {fraco['leads']} leads e só {plural(fraco['qualificados'], 'qualificado', 'qualificados')}. Nos outros anúncios, {pc(fraco['outros']['qualificacao_pct'])} dos leads são qualificados.",
+            "Verificar no Gerenciador quanto ele já gastou, a idade e a região de quem clica" + (f" e quais das {fraco['anuncios']} cópias dele gastam mais" if fraco["anuncios"] > 1 else "")
+            + ". Se ele tirou verba dos que fecham, baixar a dele.", GESTOR, terca, f"Mais qualificados até completar {DIAS_PARA_CONDENAR} dias. Se não, pausar" if fraco["dias_no_ar"] < DIAS_PARA_CONDENAR else "Mais qualificados no próximo relatório. Se não, pausar")
+    if quiz := _quiz_fecha_mais(d):
+        por("Testar mais verba no Inlead", f"O quiz fechou {quiz['contratos']} contratos em {quiz['leads']} leads ({pc(quiz['conversao'])}). O anúncio direto no WhatsApp fechou {t['contratos']} em {n} ({pc(t['conversao'])}).",
+            "Comparar no Gerenciador o custo por lead dos dois. Mesmo custando até o dobro, o lead do Inlead ainda compensa. Subir a verba dele cerca de 20% por vez.",
+            GESTOR, terca, "Contratos do Inlead no próximo relatório")
+    if par := _par_de_plataformas(d):
+        m, p_, etapa = par
+        por(f"Comparar o custo no {m['nome']} e no {p_['nome']}", _as_duas(m, p_, etapa),
+            f"Verificar no Gerenciador, em Detalhamento, quanto custa o lead em cada um. Se o {m['nome']} compensar, testar um conjunto só dele com os anúncios que mais fecham.",
+            GESTOR, quarta, f"Custo por contrato no {m['nome']} e no {p_['nome']}")
     parados = sorted((c for c in lista if c["situacao"] == "sem_retorno"), key=lambda c: -c["leads"])
     motivo, so = _motivo_de_fora(t), _n(t, "so_abriu")
     criativo_novo = False                            # um pedido de gravação por relatório já ocupa a semana
@@ -453,26 +482,17 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
             f"Trouxe {p['leads']} leads ({'quase todos' if n > p['leads'] >= 0.98 * n else 'todos' if p['leads'] == n else pc(pct(p['leads'], n)) + ' do total'}): {p['conversaram']} conversaram, {plural(p['qualificados'], 'era qualificado', 'eram qualificados')} e {plural(p['contratos'], 'assinou', 'assinaram') if p['contratos'] else 'nenhum assinou'}.{copias}",
             f"Outra ideia, sem editar o antigo: {_conserto(d, p)[1]}." + (f" Na mensagem do botão, usar “{_MENSAGEM[tipo].rstrip('.')}”." if botao else "")
             + (" Do antigo, deixar 1 cópia no ar." if p["anuncios"] > 1 else " Desligar o antigo quando o novo qualificar mais."),
-            GESTOR, sexta, f"Dá certo se {_meta_de_40(p['outros'], p)} dos primeiros 40 leads do anúncio novo forem qualificados")
+            GESTOR, sexta, f"A cada 40 leads do anúncio novo, pelo menos {_meta_de_40(p['outros'], p)} qualificados")
     bons = [c for c in lista if c["situacao"] == "resultado"]
     if bons:
         b = bons[0]
-        risco = _frase_de_risco(d, b)
         criativo_novo = por(f"Gravar 2 versões de “{curto(b['nome'], 46)}”",
             f"{plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead qualificado', 'leads qualificados')} em {b['leads']}." + (f" Nos outros anúncios, {pc(b['outros']['qualificacao_pct'])} são qualificados." if b["outros"] else ""),
-            "Manter a ideia e trocar pessoa, cena e abertura. Não editar o original. " + (f"Tirar “{risco['frase']}” das versões novas." if risco else
-            "Antes de mexer na verba, ver no Gerenciador que parte dela ele já recebe."),
+            "Manter a mesma ideia, a mesma promessa e o mesmo título. Trocar só a cena e a primeira frase. O original continua no ar, sem editar.",
             GESTOR, sexta, _versoes(b)) or criativo_novo
     if (com_equipe := _n(t, "com_a_equipe")) >= 4:
-        por("Dar desfecho aos leads que estão com a equipe", f"{com_equipe} leads passaram para o atendimento da equipe e seguem sem contrato nem encerramento.",
-            "Separar um horário por dia para responder esses casos, do mais recente para o mais antigo.", EQUIPE, f"Todo dia, até {sexta.lower()}", f"Menos de {max(2, com_equipe // 2)} sem desfecho no próximo relatório")
-    if de_risco := sorted((r | {"leads": c["leads"]} for c in lista if (r := _frase_de_risco(d, c))), key=lambda r: (r["ordem"], -r["leads"])):
-        pior = de_risco[0]
-        frases = list(dict.fromkeys(f"“{r['frase']}”" for r in de_risco))[:2]
-        por("Trocar as frases que a OAB costuma questionar",
-            f"{plural(len(de_risco), 'criativo usa', 'criativos usam')} frases como {' e '.join(frases)}. Anúncio de advogado com {pior['motivo']} pode dar punição. "
-            f"{'Trouxe' if len(de_risco) == 1 else 'Juntos, trouxeram'} {plural(sum(r['leads'] for r in de_risco), 'lead', 'leads')}.",
-            f"Na próxima versão, usar “{pior['troca']}”. O advogado confere antes de publicar.", GESTOR, sexta, "Nenhum anúncio novo com essas frases")
+        por("Responder os leads que estão com a equipe", f"{com_equipe} leads foram passados para a equipe e ainda não assinaram nem foram encerrados.",
+            "Separar um horário por dia para responder esses casos, do mais recente para o mais antigo.", EQUIPE, f"Todo dia, até {sexta.lower()}", f"Menos de {max(2, com_equipe // 2)} esperando no próximo relatório")
     if motivo and (f := _filtro(motivo["codigo"], tipo)) and not (parados and _motivo_de_fora(parados[0])):
         por("Avisar no anúncio a condição que mais tira gente", f"{motivo['n']} dos {t['grupos']['fora']} leads não qualificados saíram pelo mesmo motivo: {_miudo(motivo['nome'])}.",
             f"Nos próximos criativos, {f}.", GESTOR, sexta, "Menos leads não qualificados por esse motivo")
@@ -523,6 +543,7 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
     for r in reservas:
         if r and len(s) < 4:
             por(*r)
+    s.sort(key=lambda x: x["quem"] != GESTOR)        # é um relatório de tráfego: o que o gestor faz vem primeiro (dono, 28/12)
     if _nao_converte(t):                             # a conta inteira não fecha: o anúncio vem antes de retomar meia dúzia de leads
         s.sort(key=lambda x: not x["acao"].startswith(("Conferir", "Ver por que", "Descobrir", "Criar outro")))
     return s[:MAX_AJUSTES]
@@ -531,6 +552,16 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
 def _ultimo(c: dict[str, Any]) -> str:
     dia = max(c["por_dia"])
     return f"{dia[8:10]}/{dia[5:7]}"
+
+
+def _proximo(aj: dict[str, str]) -> str:
+    """O 1º ajuste numa frase para a capa: a ação e quantas frases do porquê couberem."""
+    texto = f"{aj['acao']}."
+    for frase in re.split(r"(?<=\.) (?=[“A-ZÀ-Ú0-9])", aj["porque"]):
+        if len(texto) + len(frase) + 1 > 205:
+            break
+        texto += " " + frase
+    return texto
 
 
 def analisar(d: dict[str, Any]) -> dict[str, Any]:
@@ -546,7 +577,7 @@ def analisar(d: dict[str, Any]) -> dict[str, Any]:
     elif com_contrato and not _nao_converte(t):
         b = com_contrato[0]
         funcionou = (f"“{curto(b['nome'], 60)}” trouxe {plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead qualificado', 'leads qualificados')} "
-                     f"em {b['leads']}. Falta volume para confirmar.")
+                     f"em {b['leads']}. Já dá para apostar mais nele.")
     else:
         achou = plural(t["contratos"], "contrato", "contratos") if t["contratos"] else f"{plural(t['qualificados'], 'lead qualificado', 'leads qualificados')} e nenhum contrato" if t["qualificados"] else "nenhum lead qualificado"
         funcionou = f"Ainda nada firme: {achou} em {plural(t['leads'], 'lead', 'leads')}."
@@ -578,6 +609,6 @@ def analisar(d: dict[str, Any]) -> dict[str, Any]:
     if not t["contratos"]:
         mensagem = mensagem.replace("Foram nenhum contrato ainda, em", "Ainda sem contrato assinado, com")
     return {"versao": 2, "por": "regras", "mensagem": mensagem,
-            "resumo": {"funcionou": funcionou, "travou": travou, "proximo": f"{aj[0]['acao']}. {aj[0]['porque']}"},
+            "resumo": {"funcionou": funcionou, "travou": travou, "proximo": _proximo(aj[0])},
             "criativos": {c["chave"]: _criativo(d, c) for grupo in cartoes(lista) for c in grupo},
             "leads": _leads(d), "publico": _publico(d), "pontos_fortes": pontos_fortes(d), "novos_criativos": _novos(d), "ajustes": aj}

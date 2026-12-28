@@ -135,6 +135,8 @@ def em_texto(r: dict[str, Any]) -> str:
     for titulo, campo in (("Por assunto", "ganchos"), ("Plataforma", "plataformas"), ("Dia", "serie"), ("Hora de chegada", "faixas"), ("Estado", "estados"), ("Benefício", "produtos")):
         s += ["", f"## {titulo}", CABECA.format(titulo.lower())]
         s += [f"| {x.get('nome') or x.get('uf') or x['rotulo'] + ' ' + x['dia']} | {_linha(x)} |" for x in d[campo][:14]]
+    if quiz := d.get("inlead"):
+        s += ["", "## Leads do Inlead (quiz; a página se escreve sozinha, não precisa de texto)", _linha(quiz["total"]), *(f"- {a['nome']}: {_linha(a)}" for a in quiz["anuncios"])]
     s += ["", "## Quem respondeu às perguntas da triagem"]
     for p in d["perfil"]:
         s.append(f"- {p['titulo']} ({p['respostas']} respostas): " + "; ".join(f"{i['nome']} {i['n']}, {i['contratos']} assinaram" for i in p["itens"]))

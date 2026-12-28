@@ -282,21 +282,21 @@ def _criativos(x: _Ctx) -> list[list[str]]:
     if avancaram:
         c = avancaram[0]
         titulo, texto = {
-            "resultado": ("O criativo campeão" if c["confirmado"] else "O criativo que mais se destacou", "Traz mais contrato ou mais gente com o caso do que os outros anúncios, e a diferença não parece sorte."),
-            "trouxe": ("O criativo que mais avançou", "Já trouxe contrato. Ainda falta volume para dizer que é melhor que os outros." if c["outros"] else "É o único criativo com volume no período: falta outro ao lado para comparar."),
+            "resultado": ("O criativo campeão" if c["confirmado"] else "O criativo que mais se destacou", "Traz mais contrato ou mais gente com o caso do que os outros anúncios."),
+            "trouxe": ("O criativo que mais avançou", "Já trouxe contrato. Com mais leads dá para saber se é o melhor." if c["outros"] else "É o único criativo com bastante gente no período: falta outro ao lado para comparar."),
             "promissor": ("O criativo com o melhor sinal", "Ainda sem contrato, mas traz mais gente com o caso do que os outros.")}[c["situacao"]]
         paginas.append([visual.cab(titulo, texto), _heroi(x, c)])
     elif len(parados) == 1 and not poucos:
         return [[visual.cab(*nao_converte), _heroi(x, parados[0])]]
     blocos = [_cartao(x, c) for c in avancaram[1:]]
     if blocos:
-        blocos.insert(0, visual.cab("Outros criativos que avançaram", f"Trouxeram contrato ou gente com o caso {x.nesta}. O selo diz o quanto já dá para confiar."))
+        blocos.insert(0, visual.cab("Outros criativos que avançaram", f"Trouxeram contrato ou gente com o caso {x.nesta}."))
     if parados:
         blocos += [visual.cab(*nao_converte), *(_cartao(x, c) for c in parados)]
     if poucos and (avancaram or parados):
-        blocos += [visual.cab("Muita gente, ainda cedo para julgar", "Trouxeram boa parte dos leads. Falta tempo no ar ou diferença clara para decidir."), *(_cartao(x, c) for c in poucos)]
+        blocos += [visual.cab("Muita gente, para acompanhar de perto", "Trouxeram boa parte dos leads. Vale analisar no Gerenciador antes de decidir."), *(_cartao(x, c) for c in poucos)]
     elif poucos:
-        blocos = [visual.cab(f"Os criativos {x.quando}", "Nenhum juntou leads suficientes para separar mérito de sorte. Estes são os que mais trouxeram gente."),
+        blocos = [visual.cab(f"Os criativos {x.quando}", "Ainda há poucos leads em cada um para dizer qual é melhor. Estes são os que mais trouxeram gente."),
                   *(_cartao(x, c) for c in poucos)]
     return paginas + ([blocos] if blocos else [])
 
@@ -382,21 +382,59 @@ def _fortes(x: _Ctx) -> list[str]:
 
 
 def _proximos(x: _Ctx) -> list[str]:
-    return [visual.cab("Próximos criativos para gravar", "Cada uma diz de onde veio. Antes de publicar, o advogado responsável confere texto e imagem pelas regras da OAB (Provimento 205/2021) e do Meta."),
+    return [visual.cab("Próximos criativos para gravar", "Ideias tiradas do que já trouxe contrato e do que os leads contaram. O advogado aprova antes de publicar."),
             *(f'<article class="nv"><header><span>{i}. {e(n["assunto"])}</span><span>{e(n["formato"])}</span></header><h3>“{e(n["gancho"])}”</h3>'
               f'<ol>{"".join(f"<li>{e(p)}</li>" for p in n["roteiro"])}</ol><aside>'
               + (f'<b>Mensagem pronta do botão</b><p class="zap">{e(n["mensagem"])}</p>' if n.get("mensagem") else "")
               + f'<b>Por que esta ideia</b>{e(n["por_que"])}</aside></article>' for i, n in enumerate(x.a["novos_criativos"], 1))]
 
 
+def _inlead(x: _Ctx) -> list[str]:
+    """Página só de quem usa o quiz da Inlead: o caminho desses leads, os anúncios que os trouxeram e o que fazer."""
+    q = x.d.get("inlead")
+    if not q:
+        return []
+    t, n, d = q["total"], q["total"]["leads"], x.t
+    funil = "".join(f'<div class="l{" fim" if nome == "Assinaram" else ""}"><span>{nome}</span><div class="t"><div class="b cresce" style="width:{100 * v / n:.1f}%"></div></div>'
+                    f'<strong class="num">{v}<small>{pc(pct(v, n))}</small></strong></div>'
+                    for nome, v in (("Responderam", n), ("Conversaram", t["conversaram"]), ("Qualificados", t["qualificados"]), ("Assinaram", t["contratos"])))
+
+    def tabela(titulo: str, sub: str, coluna: str, itens: list[dict[str, Any]], cabem: int) -> str:
+        if len(itens) > cabem:
+            resto = itens[cabem - 1:]
+            itens = itens[:cabem - 1] + [{"nome": f"Outros {len(resto)}", **{k: sum(i[k] for i in resto) for k in ("leads", "conversaram", "qualificados", "contratos")}}]
+        linhas = "".join(f'<tr><td>{e(curto(i["nome"], 52))}</td><td>{i["leads"]}</td><td>{i["conversaram"]}</td><td>{i["qualificados"]}</td><td>{i["contratos"]}</td></tr>' for i in itens)
+        return (f'<div class="cx tabela"><h3>{titulo}</h3><p class="sub">{sub}</p><table><tr><th>{coluna}</th><th>Leads</th><th>Conversaram</th><th>Qualificados</th><th>Contratos</th></tr>{linhas}</table></div>')
+    tem_posicao = sum(p["leads"] for p in q["posicoes"]) >= n / 2
+    fazer = []
+    if parados := n - t["conversaram"]:
+        fazer.append(f"{plural(parados, 'pessoa respondeu', 'pessoas responderam')} o quiz e não {'conversou' if parados == 1 else 'conversaram'} no WhatsApp. {'Ela já disse' if parados == 1 else 'Elas já disseram'} que "
+                     f"{'tem' if parados == 1 else 'têm'} interesse: vale uma ligação da equipe.")
+    if n >= calculo.MIN_VOLUME and d["leads"] >= MIN_CONDENAR and abs((t["qualificacao_pct"] or 0) - (d["qualificacao_pct"] or 0)) >= 5:
+        melhor = (t["qualificacao_pct"] or 0) > (d["qualificacao_pct"] or 0)
+        fazer.append(f"O quiz traz {'mais' if melhor else 'menos'} lead qualificado que o anúncio direto no WhatsApp: {pc(t['qualificacao_pct'])} contra {pc(d['qualificacao_pct'])}. "
+                     + ("Comparar no Gerenciador o custo por lead dos dois; se o quiz compensar, passar mais verba para ele." if melhor else "Verificar as perguntas do quiz e o público da campanha dele."))
+    nomeados = [a for a in q["anuncios"] if a["qualificados"] and a["nome"] != "Sem identificação"]
+    if len(q["anuncios"]) > 1 and nomeados:
+        b = max(nomeados, key=lambda a: (a["contratos"], a["qualificados"], -a["leads"]))
+        fazer.append(f"Analisar primeiro “{curto(b['nome'], 44)}”: {plural(b['qualificados'], 'qualificado', 'qualificados')}" + (f" e {plural(b['contratos'], 'contrato', 'contratos')}" if b["contratos"] else "") + f" em {plural(b['leads'], 'lead', 'leads')}.")
+    if q["so_numero"] >= 3:
+        fazer.append(f"{q['so_numero']} leads chegaram só com o número do anúncio. No link do quiz, trocar {{{{ad.id}}}} por {{{{ad.name}}}} e {{{{campaign.id}}}} por {{{{campaign.name}}}} para o relatório mostrar o nome.")
+    return [visual.cab("Leads do Inlead", f"Quem respondeu o quiz {x.nesta} antes de ir para o WhatsApp. Conta à parte dos leads de anúncio das outras páginas."),
+            f'<div class="cx"><h3>Do quiz ao contrato</h3><p class="sub">Inclui quem já tinha conversa com o escritório e respondeu o quiz</p><div class="fun">{funil}</div></div>',
+            f'<div class="cx"><h3 class="so">O que fazer no Inlead</h3>{_lista(fazer)}</div>' if fazer else "",
+            tabela("Quais anúncios trouxeram", "Pelo nome que vem no link do quiz", "Anúncio", q["anuncios"], 6 if tem_posicao else 9),
+            tabela("Onde a pessoa viu", "A posição do anúncio no Meta", "Posição", q["posicoes"], 4) if tem_posicao else ""]
+
+
 def _como_lemos(x: _Ctx) -> list[str]:
     todos = x.d["todos"]
-    de_fora = _juntar([f"{todos['quiz']} do quiz" if todos["quiz"] else "", f"{todos['sem_anuncio']} sem anúncio identificado" if todos["sem_anuncio"] else ""])
+    de_fora = _juntar([f"{todos['quiz']} do Inlead" if todos["quiz"] else "", f"{todos['sem_anuncio']} sem anúncio identificado" if todos["sem_anuncio"] else ""])
     defs = (("Leads de anúncio", f"Quem chegou nestes dias com o anúncio identificado. Ao todo chegaram {plural(todos['leads'], 'lead', 'leads')}" + (f": os outros são {de_fora}." if de_fora else ".")),
             ("Conversaram", "Quem voltou a escrever depois da primeira resposta."),
             ("Qualificados", "Quem passou pelas perguntas do caso e se qualificou para o benefício."),
             ("Contratos", f"Leads destes dias que já assinaram até {x.gerado:%d/%m às %Hh}. O número ainda pode subir."),
-            ("Selo do criativo", "Compara cada criativo com os outros anúncios do escritório, somando até 4 semanas. “Deu resultado” só aparece quando a diferença não parece sorte."),
+            ("Deu resultado", "Criativo que traz mais contrato ou lead qualificado do que os outros anúncios do escritório, olhando até 4 semanas."),
             *([("Texto e imagem", "Estes textos saíram do que está escrito no anúncio. O que aparece só na imagem ou é falado no vídeo ainda não foi lido.")] if x.a.get("por") == "regras" else []),
             ("Resultado", "Trabalho da equipe do escritório com a IA, sem separar um do outro."))
     blocos = [visual.cab("Como lemos estes números", "Tudo aqui sai das conversas e dos contratos reais do escritório. Nada foi estimado."),
@@ -422,6 +460,7 @@ def desenhar(d: dict[str, Any], a: dict[str, Any], imagens: dict[str, dict[str, 
     for blocos in (_combinado(x), _caminho(x), *_criativos(x), _todos(x), _motivos(x)):
         folhas.pagina(*blocos)
     folhas.pagina(*_publico(x), aperta=0.86)
+    folhas.pagina(*_inlead(x), aperta=0.8, sozinha=True)
     folhas.pagina(*_fortes(x), aperta=0.86)
     folhas.pagina(*_como_lemos(x), aperta=0.86)
     folhas.pagina(*_proximos(x))

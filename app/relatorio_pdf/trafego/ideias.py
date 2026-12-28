@@ -18,7 +18,7 @@ from typing import Any
 
 VIDEO = "Vídeo de 20 a 40 s, com legenda"
 IMAGEM = "Imagem parada, com letra grande"
-FECHO = "Feche com o rosto do advogado, o nome e o número da OAB na tela, e diga o que acontece depois: algumas perguntas e a explicação da regra."
+FECHO = "Feche com o rosto do advogado, o nome e a inscrição na tela, e chame para o WhatsApp: a equipe faz algumas perguntas e explica o caso."
 
 # código -> benefício, assunto, gancho, cena e fala (sem o fecho, que é igual em todas), mensagem pronta, filtra, irma
 _BANCO: list[tuple[str, str, str, str, str, list[str], str, tuple[str, ...], tuple[str, ...]]] = [
@@ -26,7 +26,7 @@ _BANCO: list[tuple[str, str, str, str, str, list[str], str, tuple[str, ...], tup
      ["Comece com uma mão tentando segurar uma caneca ou uma ferramenta, por 3 segundos.",
       "O advogado explica: quando a limitação fica e atrapalha o serviço, a lei prevê um benefício.",
       "Mostre na tela as três condições: acidente, limitação que ficou, carteira assinada na época."],
-     "Vi o vídeo da mão que não fecha. Quero entender a regra.", ("sem_sequela", "sem_acidente"),
+     "Vi o vídeo da mão que não fecha. Quero saber se serve para mim.", ("sem_sequela", "sem_acidente"),
      ("Sequela de acidente em geral", "Perda de dedo ou mão", "Profissão específica")),
     ("voltou", "aa", "Quem voltou a trabalhar", VIDEO, "Quem voltou a trabalhar com limitação ainda pode pedir",
      ["Mostre um trabalhador batendo o ponto e subindo uma escada com dificuldade.",
@@ -49,12 +49,12 @@ _BANCO: list[tuple[str, str, str, str, str, list[str], str, tuple[str, ...], tup
      ["Um dedo corre pela carteira de trabalho até a data de admissão e a de saída. Ao lado, a data do acidente.",
       "Explique que o INSS confere se havia registro naquele dia.",
       "Diga que autônomo e MEI seguem outra regra."],
-     "Quero entender a regra da cobertura do INSS no auxílio-acidente.", ("sem_inss",), ()),
+     "Quero saber da cobertura do INSS no auxílio-acidente.", ("sem_inss",), ()),
     ("quem_tem", "aa", "Quem tem e quem não tem", IMAGEM, "Auxílio-acidente: quem tem e quem não tem",
      ["Divida a imagem em duas colunas, com três linhas cada.",
       "De um lado: acidente, limitação que ficou, carteira na época.",
       "Do outro: já aposentado, sempre autônomo, sem limitação."],
-     "Vi a lista de quem tem e quem não tem. Quero entender a regra.",
+     "Vi a lista de quem tem e quem não tem. Quero saber se serve para mim.",
      ("ja_recebe", "ja_recebe_aa", "sem_inss", "sem_sequela", "outro_beneficio"), ()),
     ("dedo", "aa", "O dedo na máquina", VIDEO, "Quem perdeu parte do dedo na máquina, com carteira assinada",
      ["Mostre mãos trabalhando numa bancada, em close, sem mostrar a lesão.",
@@ -65,7 +65,7 @@ _BANCO: list[tuple[str, str, str, str, str, list[str], str, tuple[str, ...], tup
      ["Um capacete sobre a mesa e um crachá ao lado.",
       "Explique com exemplos: clavícula, punho, tornozelo. O que conta é o movimento ou a força que não voltou.",
       "Diga que quem trabalhava por conta própria segue outra regra."],
-     "Vi o vídeo da queda de moto. Quero entender a regra.", ("sem_inss",), ("Acidente de moto",)),
+     "Vi o vídeo da queda de moto. Quero saber se serve para mim.", ("sem_inss",), ("Acidente de moto",)),
     ("antigo", "aa", "Acidente antigo", VIDEO, "O acidente foi há anos. Ainda dá para pedir?",
      ["Mostre um calendário antigo e um raio-x amarelado.",
       "Explique que acidente antigo também é analisado e que o pagamento segue a data do pedido.",
@@ -111,7 +111,7 @@ _BANCO: list[tuple[str, str, str, str, str, list[str], str, tuple[str, ...], tup
      ["O advogado mostra três cartões: laudo, tempo de tratamento e renda da casa.",
       "Explique que o tratamento de longa duração pesa na avaliação.",
       "Diga que quem já recebe outro benefício segue outra regra."],
-     "Vi o vídeo sobre tratamento no CAPS. Quero entender a regra.", ("ja_recebe", "renda"), ("Tratamento no CAPS (BPC)",)),
+     "Vi o vídeo sobre tratamento no CAPS. Quero saber se serve para mim.", ("ja_recebe", "renda"), ("Tratamento no CAPS (BPC)",)),
     ("sem_contribuir", "bpc", "Quem nunca pagou o INSS", VIDEO, "O BPC não exige ter pago o INSS",
      ["O advogado segura uma carteira de trabalho em branco.",
       "Explique que o BPC não pede contribuição: pede deficiência ou 65 anos, e renda baixa.",
@@ -131,7 +131,7 @@ _BANCO: list[tuple[str, str, str, str, str, list[str], str, tuple[str, ...], tup
      ["Mãe com o bebê no colo, sem mostrar o rosto da criança, e uma carteira de trabalho na mesa.",
       "Explique que quem saiu do emprego há pouco pode continuar coberta por um tempo.",
       "Diga que o INSS olha a ligação com ele na data do parto."],
-     "Vi o vídeo da mãe sem emprego. Quero entender a regra.", ("sem_inss",), ("Salário-maternidade",)),
+     "Vi o vídeo da mãe sem emprego. Quero saber se serve para mim.", ("sem_inss",), ("Salário-maternidade",)),
     ("maternidade_prazo", "maternidade", "Quem não pediu na época", VIDEO, "Salário-maternidade não pedido na época: veja o prazo",
      ["Um álbum de fotos do bebê e uma linha do tempo.",
       "Explique até quando dá para pedir depois do nascimento.",
@@ -175,4 +175,4 @@ def profissao(area: str, chamado: str) -> dict[str, Any]:
             "roteiro": ["Comece chamando a profissão pelo nome, com a ferramenta ou o uniforme na cena.",
                         "Mostre um exemplo do serviço: subir escada, carregar peso, segurar a ferramenta.",
                         "Diga as condições: acidente, limitação que ficou e carteira assinada na época.", FECHO],
-            "mensagem": "Vi o vídeo da minha profissão. Quero entender a regra.", "filtra": ("sem_inss",), "irma": ("Profissão específica",)}
+            "mensagem": "Vi o vídeo da minha profissão. Quero saber se serve para mim.", "filtra": ("sem_inss",), "irma": ("Profissão específica",)}

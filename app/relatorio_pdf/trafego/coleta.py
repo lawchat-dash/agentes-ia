@@ -80,6 +80,30 @@ async def leads(con: Any, id_escritorio: str, de: date, ate: date,
     return saida
 
 
+async def inlead(con: Any, id_escritorio: str, de: date, ate: date) -> list[dict[str, Any]]:
+    """Quem respondeu o quiz da Inlead no período (só conta que usa), com a etapa pela mesma regra dos outros leads. Do que a
+    Inlead manda, só saem a campanha, o anúncio e a posição: nome, telefone e respostas ficam lá."""
+    ini, fim = calculo.limites(de, ate)
+    if not await con.fetchval("select to_regclass('public.agentesia_inlead_recebidos') is not null"):
+        return []                                     # banco sem a migração 026
+    linhas = await con.fetch("""select distinct on (coalesce(r.id_lead::text, r.code)) r.id_lead::text as id, r.recebido_em,
+                 r.payload->>'utm_campaign' as campanha, r.payload->>'utm_content' as anuncio, r.payload->>'utm_term' as termo, r.payload->>'utm_medium' as meio
+            from agentesia_inlead_recebidos r where r.id_escritorio = $1::uuid and r.recebido_em >= $2 and r.recebido_em < $3
+           order by coalesce(r.id_lead::text, r.code), r.recebido_em""", id_escritorio, ini, fim)
+    etapas: dict[str, dict[str, Any]] = {}
+    ids = [r["id"] for r in linhas if r["id"]]
+    for i in range(0, len(ids), LOTE):
+        etapas |= {r["id"]: dict(r) for r in await con.fetch(_sql_leads(), ids[i:i + LOTE])}
+    vazio = {"resp": 0, "nivel": 0, "analise": None, "desq": None, "em_n4": None, "assinado_em": None}
+    saida = []
+    for r in linhas:
+        l = {k: (etapas.get(r["id"]) or vazio)[k] for k in vazio}
+        if l["assinado_em"] and l["assinado_em"] < r["recebido_em"]:
+            l["assinado_em"] = None                   # já era cliente antes do quiz: o contrato não é dele
+        saida.append(l | {k: r[k] for k in ("campanha", "anuncio", "termo", "meio")})
+    return saida
+
+
 async def montar(con: Any, id_escritorio: str, de: date, ate: date, avisar: Any = None, agora: datetime | None = None,
                  com_imagens: bool = False) -> dict[str, Any]:
     """Os números do relatório. `com_imagens`: busca também a imagem dos criativos (abre o navegador) e junta os anúncios que
@@ -92,11 +116,12 @@ async def montar(con: Any, id_escritorio: str, de: date, ate: date, avisar: Any 
     lista = await leads(con, id_escritorio, de, ate, avisar)
     # em outra thread: conta grande leva segundos, e o painel atende os clientes no mesmo processo
     d = await asyncio.to_thread(calculo.montar, lista, de, ate, agora, nome_limpo(nome))
+    do_quiz = await inlead(con, id_escritorio, de, ate)
     if com_imagens and d["criativos"]:
         await criativos.completar(con, id_escritorio, d["criativos"], avisar)
         if iguais := await criativos.impressoes(con, id_escritorio, [i for c in d["criativos"] for i in c["ids"]]):
             d = await asyncio.to_thread(calculo.montar, lista, de, ate, agora, nome_limpo(nome), iguais)
-    return d
+    return d | {"inlead": calculo.inlead(do_quiz)}
 
 
 def nome_limpo(nome: str) -> str:

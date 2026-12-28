@@ -323,7 +323,7 @@ def test_desenho_e_a_mesma_pagina_na_previa_e_no_pdf():
     a = regras.analisar(d)
     pdf, tela = desenho.desenhar(d, a, {}, False), desenho.desenhar(d, a, {}, True)
     for pagina in (pdf, tela):
-        assert "Escritório Exemplo" in pagina and "19/12" in pagina and "Provimento 205/2021" in pagina
+        assert "Escritório Exemplo" in pagina and "19/12" in pagina and "O advogado aprova antes de publicar" in pagina
         assert "http://" not in pagina.replace("http://www.w3.org", "") and 'src="http' not in pagina       # nada de fora: fonte e imagem embutidas
         assert not re.search(r"[\U0001F000-\U0001FAFF\u2190-\u21FF]", pagina)
         assert not re.search(r">\s*(None|nan|undefined)\s*<", pagina)
@@ -391,3 +391,27 @@ def test_o_cliente_le_qualificado_e_nunca_perfil():
     assert "perfil" not in " ".join(motivos.GRUPOS.values()).lower()
     fonte = (Path(__file__).resolve().parent.parent / "app/relatorio_pdf/trafego/desenho.py").read_text(encoding="utf-8")
     assert "com perfil" not in fonte.lower() and "fora do perfil" not in fonte.lower()
+    for d in (montar(semana()), montar([lead(i, "111", dia=i) for i in range(3)])):          # no que converte não se mexe
+        assert "OAB" not in json.dumps(regras.analisar(d), ensure_ascii=False)
+    assert "OAB" not in re.sub(r"#.*", "", fonte)
+
+
+def _do_quiz(n, resp=1, nivel=2, assinou=None, **k):
+    return [{"resp": resp, "nivel": nivel, "analise": None, "desq": None, "em_n4": None, "assinado_em": assinou, "campanha": None, "anuncio": None, "termo": None, "meio": None, **k} for _ in range(n)]
+
+
+def test_pagina_do_inlead_so_para_quem_usa():
+    """Dono, 28/12: os leads do quiz ganham página própria, só na conta que tem o Inlead."""
+    d = montar(semana())
+    a = regras.analisar(d)
+    assert "Leads do Inlead" not in desenho.desenhar(d, a, {}, False)                   # relatório antigo, sem a chave
+    assert calculo.inlead([]) is None and "Leads do Inlead" not in desenho.desenhar(d | {"inlead": None}, a, {}, False)
+    quiz = calculo.inlead(_do_quiz(12, anuncio="betim", termo="Instagram_Reels", assinou=AGORA) + _do_quiz(5, resp=0, nivel=0, anuncio="120249660662210208", meio="Facebook_Mobile_Feed ")
+                          + _do_quiz(1, campanha="<b>x</b>") + _do_quiz(1))
+    assert quiz["total"]["leads"] == 19 and quiz["total"]["contratos"] == 12 and quiz["so_numero"] == 5
+    assert [x["nome"] for x in quiz["anuncios"]] == ["betim", "Anúncio de número final 2210208", "<b>x</b>", "Sem identificação"]
+    assert {x["nome"] for x in quiz["posicoes"]} == {"Instagram Reels", "Facebook Feed"}
+    pagina = desenho.desenhar(d | {"inlead": quiz}, a, {}, False)
+    assert "Leads do Inlead" in pagina and "{{ad.name}}" in pagina and "Analisar primeiro “betim”" in pagina and "<b>x</b>" not in pagina
+    assert conferencia.conferir(d | {"inlead": quiz}, regras.analisar(d | {"inlead": quiz}))["problemas"] == []
+    assert any("Inlead" in x["acao"] for x in regras.analisar(d | {"inlead": quiz})["ajustes"])

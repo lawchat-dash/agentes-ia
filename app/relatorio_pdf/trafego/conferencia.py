@@ -175,6 +175,9 @@ def permitidos(d: dict[str, Any], criativo: dict[str, Any] | None = None) -> Num
             s.etapas["contratos"] |= _jeitos(pct(i["contratos"], i["n"]))
         s.par(p["respostas"], t["leads"])
         s.par(p["assinaram"], p["respostas"])
+    if quiz := d.get("inlead"):
+        for x in (quiz["total"], *quiz["anuncios"], *quiz["posicoes"]):
+            _linha(s, x, quiz["total"])
     ass, todos = d["assinados_periodo"], d["todos"]
     for v in ass.values():
         s.par(v, ass["total"])
@@ -359,8 +362,8 @@ def conferir(d: dict[str, Any], a: Any) -> dict[str, list[str]]:
             if isinstance(x.get("porque"), str) and not re.search(r"\d", x["porque"]):
                 avisos.append(f"ajustes[{i}].porque: não traz nenhum número do cliente")
     donos = [simples(x.get("quem")) for x in a.get("ajustes") or [] if isinstance(x, dict)]
-    for dono in {x for x in donos if donos.count(x) > 3}:
-        avisos.append(f"ajustes: {donos.count(dono)} são para a mesma pessoa ({dono}); com mais de 3, poucos são feitos")
+    for dono in {x for x in donos if donos.count(x) > 5}:
+        avisos.append(f"ajustes: {donos.count(dono)} são para a mesma pessoa ({dono}); com mais de 5, poucos são feitos")
 
     acoes = [x for x in a.get("ajustes") or [] if isinstance(x, dict)]
     escrito = simples(" ".join(str(x.get(k) or "") for x in acoes for k in ("acao", "porque", "como")) + " " + " ".join(str(v) for v in (a.get("resumo") or {}).values() if isinstance(a.get("resumo"), dict)))

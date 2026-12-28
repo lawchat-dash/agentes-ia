@@ -155,6 +155,37 @@ def contar(leads: list[dict[str, Any]]) -> dict[str, Any]:
                 "conversao": pct(c["contratos"], n)}
 
 
+def _posicao(l: dict[str, Any]) -> str | None:
+    """"Facebook_Mobile_Reels" -> "Facebook Reels", venha no utm_term ou no utm_medium."""
+    for v in (l.get("termo"), l.get("meio")):
+        if v and re.match(r"(facebook|instagram)_", v.strip(), re.I):
+            return v.strip().replace("_Mobile", "").replace("_", " ")
+    return None
+
+
+def _nome_utm(l: dict[str, Any]) -> tuple[str, bool]:
+    """(nome do anúncio, se veio só o número). Sem nome de anúncio, vale o da campanha; só com número, o fim dele."""
+    for v in (l.get("anuncio"), l.get("campanha")):
+        if v and v.strip() and not re.fullmatch(r"[\d\s]+", v):
+            return re.sub(r"\s+", " ", v).strip(), False
+    numero = (l.get("anuncio") or l.get("campanha") or "").strip()
+    return (f"Anúncio de número final {numero[-7:]}", True) if numero else ("Sem identificação", False)
+
+
+def inlead(leads: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Os leads do quiz da Inlead: total, por anúncio e por posição. None = ninguém respondeu no período (a página não sai)."""
+    if not leads:
+        return None
+
+    def grupos(chave: Any) -> list[dict[str, Any]]:
+        juntos: dict[str, list[dict[str, Any]]] = {}
+        for l in leads:
+            if nome := chave(l):
+                juntos.setdefault(nome, []).append(l)
+        return sorted(({"nome": k, **contar(v)} for k, v in juntos.items()), key=lambda g: (-g["leads"], -g["contratos"], g["nome"]))
+    return {"total": contar(leads), "anuncios": grupos(lambda l: _nome_utm(l)[0]), "posicoes": grupos(_posicao), "so_numero": sum(_nome_utm(l)[1] for l in leads)}
+
+
 def chance_maior(k1: int, n1: int, k2: int, n2: int, forca: float = 0) -> float:
     """Chance (0 a 1) de a taxa verdadeira do 1º grupo ser maior que a do 2º, com as duas incertas (soma das Betas).
     `forca`: o 1º parte da média do 2º, com esse peso em leads, para 1 contrato em 8 leads não parecer melhor que 9 em 100.
@@ -522,6 +553,8 @@ def fatos(d: dict[str, Any]) -> list[str]:
     if (d["cobertura_pct"] or 0) < COBERTURA_BOA and d["todos"]["sem_anuncio"] >= 5:
         n, todos = d["total"]["leads"], d["total"]["leads"] + d["todos"]["sem_anuncio"]
         saida.append(f"Só {n} dos {todos} leads {'veio' if n == 1 else 'vieram'} com o anúncio identificado: este relatório fala {'dele' if n == 1 else 'deles'}.")
+    if quiz := (d.get("inlead") or {}).get("total"):
+        saida.append(f"Fora estes, o Inlead trouxe {plural(quiz['leads'], 'lead', 'leads')}" + (f" e {plural(quiz['contratos'], 'contrato', 'contratos')}" if quiz["contratos"] else "") + ": ver a página dele.")
     if v := d.get("novidade"):
         a, b, dia = v["novos"], v["antigos"], v["desde"]
         saida.append(f"{a['leads']} leads vieram de {plural(a['criativos'], 'criativo que estreou', 'criativos que estrearam')} a partir de {dia[8:10]}/{dia[5:7]}: "

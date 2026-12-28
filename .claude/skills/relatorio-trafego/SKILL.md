@@ -52,11 +52,11 @@ Problema no atendimento (resposta estranha, demora, pergunta repetida) vai para 
 **3. Escrever.** Você, com os números, as leituras e o que as conversas mostraram. Reescreva `analise.json` inteiro:
 - `resumo`: em três frases, o que funcionou, o que travou e o próximo passo.
 - `criativos`: um texto por chave de `tela.json`. `leitura` é o que o anúncio mostra; `por_que` liga o que se vê ao número ("deve ser"); `fazer` é uma ação só.
-  A situação é do sistema: explique-a, não a troque. Frase de risco em anúncio que roda: diga o número dele, não elogie a frase, não peça mais verba e dê a frase que a substitui.
+  A situação é do sistema: explique-a, não a troque. No que converte não se mexe: nunca peça para trocar título, valor ou frase de anúncio que traz contrato, e não cite a OAB no relatório (dono, 28/12). Frase de risco vai só na sua mensagem final à equipe.
 - `leads` e `publico`: achados que mudam uma decisão. Fato conhecido ("a maioria só abriu") sem consequência não entra.
 - `pontos_fortes`: o que manter, com número. Semana fraca tem menos pontos; não invente.
 - `novos_criativos`: de 1 a 3 ideias prontas para gravar, nascidas do que assinou e do que se perdeu neste cliente. Não repita ideia que ele já roda.
-- `ajustes`: 4 ou 5, no máximo 3 por pessoa e um só pedido de gravação; prazo com dia e data (“Terça, 29/12”). O primeiro é o que mais aproxima do contrato. Cada um cabe na semana e tem número, dono, prazo e como medir.
+- `ajustes`: de 4 a 6, no máximo 5 por pessoa e um só pedido de gravação. São sugestões de tráfego, diretas: “Analisar o criativo X”, “Verificar Y no Gerenciador”, “Colocar mais verba em Z”, com o número que levou a isso. Toda sugestão tem de ajudar a trazer mais contrato; prazo com dia e data (“Terça, 29/12”). O que é do gestor de tráfego vem primeiro. Cada um cabe na semana e tem número, dono, prazo e como medir.
 - `retrospectiva`: só se `combinado.json` tiver ajustes. Diga o que foi feito e o que mudou; sem prova, `sem_dado`.
 - `mensagem`: até 5 linhas para o WhatsApp, com o resultado e o primeiro ajuste.
 
@@ -64,7 +64,7 @@ Antes de escrever, responda: **o que mudou nesta semana?** Olhe em `numeros.md` 
 contra os que já rodavam), `queda`, feriado, leads sem anúncio identificado e o melhor criativo que parou de trazer gente. O resumo e o primeiro ajuste falam disso quando existir.
 Anúncio com menos de 7 dias no ar não se condena. Compare criativo só com os do mesmo benefício (`beneficio`, `outro_beneficio`). Com menos de 15 leads, escreva a contagem, não a porcentagem.
 
-No texto, diga "qualificado" e "não qualificado", nunca "com perfil" ou "fora do perfil" (dono, 28/12).
+Linguagem de conversa: nada de “separar mérito de sorte”, “falta volume”, “desfecho”. No texto, diga "qualificado" e "não qualificado", nunca "com perfil" ou "fora do perfil" (dono, 28/12).
 
 Teste de cada frase: serviria para outro cliente? Então está genérica; troque pelo que só este cliente tem.
 
