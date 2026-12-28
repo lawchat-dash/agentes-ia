@@ -100,6 +100,8 @@ MOTIVOS: dict[str, str] = {
     "lead_pediu_para_parar": "o lead pediu para não receber mais mensagens",
     "pendencia_da_casa": "o lead espera uma resposta da equipe (OAB ou contrato prometido)",
     "lead_pediu_para_esperar": "o lead pediu para falar depois",
+    "agendado_pela_equipe": "a equipe marcou este dia", "trocado_pela_equipe": "a equipe marcou outro dia",
+    "cancelado_pela_equipe": "a equipe cancelou este follow-up",
     "contrato_assinado": "contrato já assinado", "lead_desqualificado": "lead desqualificado",
     "ia_desligada_no_escritorio": "IA desligada no escritório", "lead_sem_atendimento": "lead sem atendimento aberto",
     "lead_inexistente": "lead apagado", "limite_sem_resposta": "limite de toques para quem nunca respondeu",

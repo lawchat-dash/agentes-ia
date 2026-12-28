@@ -1,6 +1,6 @@
-# Deploy no Easypanel: quatro apps
+# Deploy no Easypanel
 
-O sistema sobe em **quatro apps** no Easypanel, todos a partir do **mesmo repositório**:
+O sistema sobe em vários apps no Easypanel, todos a partir do **mesmo repositório**:
 
 | App | O que faz | Dockerfile | Ponto de entrada | Domínio sugerido |
 |---|---|---|---|---|
@@ -8,6 +8,7 @@ O sistema sobe em **quatro apps** no Easypanel, todos a partir do **mesmo reposi
 | **painel** | Entrega o painel (as telas) e a API de gestão `/api/*`, e o login pela Helena (`/entrar/helena`). **Não** roda nenhuma tarefa de fundo. | `Dockerfile.painel` | `app.entrada_painel:app` | `painel.seudominio.com.br` |
 | **analista** | Responde às perguntas da equipe sobre a conversa de um lead (botão do CRM da Helena), lendo só o banco. Veja a seção 4.1. | `Dockerfile.analista` | `app.entrada_analista:app` | `analista.seudominio.com.br` |
 | **resumo** | O pop-up de resumo de conversas (botão do CRM da Helena): o resumo entra como nota no atendimento. Veja a seção 4.2. | `Dockerfile.resumo` | `app.entrada_resumo:app` | `resumo.seudominio.com.br` |
+| **comandos** | O painel de comandos da equipe LawChat (botão da conversa): reexecutar, ligar e desligar a IA, mudar etapa, agendar follow-up. Só a tela, sem banco nem segredo. Veja `docs/PAINEL_COMANDOS.md`. | `Dockerfile.comandos` | `app.entrada_comandos:app` | `comandos.seudominio.com.br` |
 
 Por que separar: se o painel cair ou for atualizado, o atendimento continua respondendo os clientes, e vice-versa.
 
@@ -180,6 +181,11 @@ Banco: rode `db/migracoes/028_agentesia_resumos.sql` no SQL Editor (só acrescen
 O token da Helena para a nota é o da integração do escritório (o mesmo que o app ia usa).
 
 Demonstração local, sem banco e sem custo: `.venv/Scripts/python -m uvicorn app.resumo_conversa.demo:app --port 8032`.
+
+## 4.3 App "comandos" (só a equipe LawChat)
+
+Passo a passo do Easypanel e do botão da Helena: `docs/PAINEL_COMANDOS.md`. Quem confere o acesso e executa é o app
+**painel** (`/api/comandos/*`), e quem responde o lead é o app **ia**: os dois precisam estar na versão nova.
 
 ## 5. Variáveis de ambiente
 

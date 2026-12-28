@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de comandos</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23101417'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%23e8ecee' stroke='%23ffb627' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+/* Um painel de elevador: o que informa fica em visor escuro, o que se aperta é de metal, e o anel aceso diz que há o que fazer. */
+:root {
+  --chapa-1: #d5dadd; --chapa-2: #b7bfc4; --borda: #9ba5ab;
+  --tinta: #171c20; --tinta-2: #414c54;
+  --visor: #101417; --visor-2: #1d2429; --visor-texto: #e9eef1; --visor-fraco: #94a1aa;
+  --ambar: #ffb627; --verde: #3ddc84; --vermelho: #ff6257;
+  --papel: #eef1f3; --branco: #fff; --linha: #cfd6da;
+  --bom: #14683a; --atencao: #704600; --ruim: #a3211a;
+  --bola: clamp(74px, 9.2vw, 112px); --vao: 28px; --andar: 38px;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; color: var(--tinta);
+  font: 400 15px/1.45 Bahnschrift, "DIN Alternate", "Avenir Next", Roboto, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .09) 0 1px, transparent 1px 3px),
+              linear-gradient(180deg, var(--chapa-1), var(--chapa-2)) fixed;
+}
+h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; border: 0; }
+ul, ol { list-style: none; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+button:disabled { cursor: default; }
+svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; border-radius: 6px; }
+.visor :focus-visible, .cabeca :focus-visible { outline-color: var(--ambar); }
+
+/* ---------------------------------------------------------------- visor */
+.visor {
+  background: var(--visor); color: var(--visor-texto); border-radius: 16px;
+  box-shadow: inset 0 3px 16px rgba(0, 0, 0, .75), 0 1px 0 rgba(255, 255, 255, .8);
+}
+.luz { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--visor-fraco); }
+.luz.bom { background: var(--verde); box-shadow: 0 0 9px var(--verde); }
+.luz.atencao { background: var(--ambar); box-shadow: 0 0 9px var(--ambar); }
+.luz.ruim { background: var(--vermelho); box-shadow: 0 0 9px var(--vermelho); }
+.luz.piscando { animation: piscar 1s ease-in-out infinite alternate; }
+
+/* ---------------------------------------------------------------- o painel */
+.painel {
+  display: grid; grid-template-columns: clamp(240px, 30vw, 316px) minmax(0, 1fr); gap: 30px; align-items: stretch;
+  max-width: 1140px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 22px;
+}
+.ficha { display: flex; flex-direction: column; padding: 22px 18px 16px; min-width: 0; }
+.ficha .conta, .ficha .sub { color: var(--visor-fraco); font-size: 14px; }
+.ficha h1 { font-size: 25px; font-weight: 600; line-height: 1.15; margin: 3px 0 5px; overflow-wrap: anywhere; }
+.ficha .dito {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+  margin: 5px 0 0 21px; color: #c3cdd3; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.sinais { display: grid; gap: 10px; margin-top: 20px; }
+.sinais li { display: grid; grid-template-columns: 10px 1fr; gap: 2px 11px; align-items: center; }
+.sinais b { font-weight: 600; }
+.sinais span { grid-column: 2; color: var(--visor-fraco); font-size: 13.5px; }
+.andares { position: relative; margin-top: auto; padding-top: 22px; }
+.andares h2 { color: var(--visor-fraco); font-size: 14px; font-weight: 400; margin-bottom: 8px; }
+.andares ol { position: relative; }
+.cabine {
+  position: absolute; left: 0; right: 0; top: 0; height: var(--andar); border-radius: 9px; background: var(--visor-2);
+  box-shadow: inset 0 0 0 1px rgba(255, 182, 39, .45), 0 0 18px rgba(255, 182, 39, .14); transition: transform .8s cubic-bezier(.6, .05, .25, 1);
+  transform: translateY(calc(var(--andar) * var(--n, 0)));
+}
+.cabine.embaixo { transform: translateY(calc(var(--andar) * var(--n, 0) + 9px)); }
+.andar {
+  position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: var(--andar); padding: 0 12px;
+  color: var(--visor-fraco); text-align: left; transition: color .15s;
+}
+.andar::before { content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%; background: #2b343a; box-shadow: inset 0 1px 3px #000; }
+.andar:not(:disabled):hover { color: var(--visor-texto); }
+.andar:not(:disabled):hover::before { background: #6d5423; }
+.andar[aria-current] { color: var(--ambar); font-weight: 600; }
+.andar[aria-current]::before { background: var(--ambar); box-shadow: 0 0 10px var(--ambar); }
+.subsolo { margin-top: 9px; }
+.subsolo::before { content: ""; position: absolute; left: 12px; right: 12px; margin-top: -5px; border-top: 1px dashed #38434a; }
+
+.botoes { display: flex; flex-direction: column; padding: 8px 0; min-width: 0; }
+.topo { display: flex; align-items: center; gap: 6px 18px; flex-wrap: wrap; }
+.topo h2, .grupo h2 { font-size: 20px; font-weight: 600; }
+.pessoa { margin-left: auto; display: flex; align-items: center; gap: 4px 14px; color: var(--tinta-2); font-size: 14px; }
+.lig { min-height: 36px; padding: 0 2px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--borda); }
+.lig:hover { color: var(--tinta); text-decoration-color: currentColor; }
+.grupo { margin-top: var(--vao); }
+.bolas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--vao) 10px; margin-top: 18px; }
+#recado { color: var(--ruim); font-size: 14px; min-height: 20px; margin-top: 12px; }
+
+.bola { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; border-radius: 18px; }
+.anel {
+  position: relative; width: var(--bola); height: var(--bola); border-radius: 50%; margin-bottom: 11px;
+  background: linear-gradient(155deg, #fbfcfd, #8e989e); box-shadow: 0 3px 8px rgba(23, 28, 32, .38);
+}
+.anel::before, .anel::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; }
+.anel::before { background: #78838a; box-shadow: inset 0 1px 4px rgba(0, 0, 0, .5); }
+.anel::after { background: var(--cor); box-shadow: 0 0 13px 1px var(--brilho); transition: box-shadow .2s; animation: acender .35s ease-out calc(var(--i, 0) * 55ms) both; }
+.face {
+  position: absolute; z-index: 1; inset: 12px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 24%, #fff, #e8ecee 46%, #cbd2d6); box-shadow: 0 1px 3px rgba(0, 0, 0, .5), inset 0 1px 0 #fff;
+  transition: transform .08s, box-shadow .08s;
+}
+.face svg { width: 42%; height: 42%; }
+.bola:hover .anel::after { box-shadow: 0 0 22px 5px var(--brilho); }
+.bola:active .face { transform: scale(.965); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .35); }
+.bola .nome { font-weight: 600; line-height: 1.2; text-wrap: balance; }
+.bola .legenda { color: var(--tinta-2); font-size: 13.5px; line-height: 1.3; margin-top: 3px; }
+.bola.apagada .anel::after { opacity: 0; animation: none; }
+.bola.apagada:hover .anel::after { opacity: .45; }
+.bola.atencao .legenda { color: var(--atencao); font-weight: 600; }
+.bola.atencao .anel::after { animation: acender .35s ease-out calc(var(--i, 0) * 55ms) both, chamar 1.5s ease-in-out .9s infinite alternate; }
+.bola:focus-visible { outline-offset: 6px; }
+
+/* ---------------------------------------------------------------- pop-up */
+dialog {
+  width: min(580px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); padding: 0; border: 0;
+  border-radius: 18px; background: linear-gradient(var(--visor) calc(100% - 40px), var(--papel) 0); color: var(--tinta);  /* sem risco claro ao lado da cabeça */
+  box-shadow: 0 26px 70px rgba(10, 14, 17, .55); overflow: hidden;
+}
+dialog::backdrop { background: rgba(16, 20, 23, .5); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog.abrindo { animation: abrir .24s cubic-bezier(.2, .85, .3, 1); }
+dialog.abrindo::backdrop { animation: escurecer .24s ease-out; }
+.cabeca { flex: none; display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 14px 12px 14px 16px; background: var(--visor); color: var(--visor-texto); }
+.cabeca .anel { --bola: 50px; margin: 0; }
+.cabeca .anel::before, .cabeca .anel::after { inset: 3px; animation: none; }
+.cabeca .face { inset: 7px; color: var(--tinta); }
+.cabeca .face svg { width: 52%; height: 52%; }
+.cabeca h2 { font-size: 19px; font-weight: 600; line-height: 1.2; }
+.cabeca h2:focus { outline: none; }                  /* recebe o foco só para o leitor de tela dizer onde está */
+.cabeca p { color: var(--visor-fraco); font-size: 14px; }
+.fechar { width: 44px; height: 44px; display: grid; place-items: center; color: var(--visor-fraco); border-radius: 50%; }
+.fechar:hover { color: var(--visor-texto); background: var(--visor-2); }
+.fechar svg { width: 20px; height: 20px; }
+.corpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px; display: grid; gap: 18px; align-content: start; }
+.corpo > :empty { display: none; }
+.parte { display: grid; gap: 18px; }
+.calculando > :not(#campos) { opacity: .45; transition: opacity .15s .1s; }
+.corpo, .falha, .rodape { background: var(--papel); }
+.falha { flex: none; padding: 12px 16px 0; border-top: 1px solid var(--linha); }
+.falha:empty { display: none; }
+.falha:not(:empty) + .rodape { border-top: 0; }
+.rodape { flex: none; display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 12px 16px 16px; border-top: 1px solid var(--linha); }
+.rodape .lig { margin-right: auto; padding: 0 6px; min-height: 46px; color: var(--tinta-2); }
+
+.acao {
+  display: inline-flex; align-items: center; justify-content: center; gap: 11px; min-height: 46px; padding: 6px 20px 6px 15px; border-radius: 23px;
+  background: var(--visor); color: #fff; font-weight: 600; line-height: 1.2; text-align: center; box-shadow: 0 2px 5px rgba(23, 28, 32, .4);
+}
+.acao::before { content: ""; flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--cor, var(--ambar)); box-shadow: 0 0 9px var(--brilho, var(--ambar)); }
+.acao:not(:disabled):hover { background: #262e33; }
+.acao:not(:disabled):active { transform: translateY(1px); box-shadow: none; }
+.acao:disabled { opacity: .45; }
+.acao:disabled::before { background: #5c676e; box-shadow: none; }
+.acao.enviando { opacity: 1; }
+.acao.enviando::before { background: var(--cor, var(--ambar)); animation: piscar .5s ease-in-out infinite alternate; }
+.acao.outra { background: var(--branco); color: var(--tinta); box-shadow: inset 0 0 0 1px var(--borda); }
+.acao.outra:hover { background: #f8fafb; }
+
+.nota { display: grid; grid-template-columns: 20px 1fr; gap: 11px; padding: 11px 13px; border-radius: 11px; background: #fdeec9; color: #533400; }
+.nota svg { width: 20px; height: 20px; margin-top: 1px; }
+.nota.ruim { background: #fadedb; color: #6f150f; }
+.nota.parada { background: #dbe1e5; color: var(--tinta); }
+.notas { display: grid; gap: 8px; }
+.resposta { font-size: 18px; font-weight: 600; line-height: 1.35; text-wrap: pretty; }
+.falas { display: grid; gap: 10px; }
+.fala { max-width: 88%; justify-self: end; text-align: left; }
+.fala.lead { justify-self: start; }
+.fala p { padding: 9px 13px; border-radius: 13px 13px 4px 13px; background: #d3dbe0; white-space: pre-line; overflow-wrap: anywhere; }
+.fala.lead p { border-radius: 13px 13px 13px 4px; background: var(--branco); }
+.fala small { display: block; margin: 0 4px 3px; color: var(--tinta-2); font-size: 13px; }
+.fala.falhou small { color: var(--ruim); }
+.linhas { display: grid; }
+.linhas div { display: grid; grid-template-columns: minmax(110px, 36%) 1fr; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--linha); }
+.linhas div:last-child { border-bottom: 0; }
+.linhas dt { color: var(--tinta-2); }
+.linhas dd { overflow-wrap: anywhere; }
+.linhas .bom { color: var(--bom); font-weight: 600; }
+.linhas .atencao { color: var(--atencao); font-weight: 600; }
+.linhas .ruim { color: var(--ruim); font-weight: 600; }
+.corpo h3 { font-size: 15px; font-weight: 600; margin-bottom: 7px; }
+.acontece ul { display: grid; gap: 6px; }
+.acontece li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; }
+.acontece li::before { content: ""; width: 7px; height: 7px; margin: 7px 0 0 3px; border-radius: 50%; background: var(--cor); box-shadow: 0 0 0 1px rgba(23, 28, 32, .35); }
+.itens li { padding: 9px 0; border-top: 1px solid var(--linha); }
+.itens li:first-child { border-top: 0; padding-top: 0; }
+.itens small { display: block; color: var(--tinta-2); font-size: 13.5px; overflow-wrap: anywhere; }
+.itens .ruim { color: var(--ruim); }
+
+#campos { display: grid; gap: 16px; }
+.campo > legend, .campo > label { display: block; font-weight: 600; margin-bottom: 7px; padding: 0; }
+.opcoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.opcoes.lista { flex-direction: column; }
+.opcao { position: relative; }
+.opcao input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.opcao span, .chip {
+  display: inline-flex; align-items: center; gap: 9px; min-height: 42px; padding: 7px 15px; border-radius: 21px; background: var(--branco);
+  box-shadow: inset 0 0 0 1px var(--borda); line-height: 1.25;
+}
+.lista .opcao span { display: flex; border-radius: 13px; }
+.opcao input:not(:disabled):hover + span, .chip:hover { box-shadow: inset 0 0 0 1px var(--tinta); }
+.opcao input:checked + span { background: var(--visor); color: #fff; box-shadow: none; }
+.opcao input:checked + span::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ambar); box-shadow: 0 0 7px var(--ambar); }
+.opcao input:focus-visible + span { outline: 3px solid var(--tinta); outline-offset: 3px; }
+.opcao input:disabled { cursor: default; }
+.opcao input:disabled + span { background: transparent; color: var(--tinta-2); box-shadow: inset 0 0 0 1px var(--linha); }
+.chip { min-height: 36px; padding: 5px 13px; font-size: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.caixa { width: 100%; min-height: 46px; padding: 10px 13px; border: 1px solid var(--borda); border-radius: 11px; background: var(--branco); }
+.caixa:focus-visible { outline-offset: 1px; border-radius: 11px; }
+textarea.caixa { min-height: 112px; resize: vertical; line-height: 1.45; }
+input[type="datetime-local"].caixa { max-width: 270px; }
+.pe-campo { display: flex; justify-content: space-between; gap: 12px; margin-top: 5px; color: var(--tinta-2); font-size: 13.5px; }
+.marcar { display: grid; grid-template-columns: 24px 1fr; gap: 11px; align-items: start; padding: 11px 13px; border-radius: 11px; background: var(--branco); box-shadow: inset 0 0 0 1px var(--borda); cursor: pointer; }
+.marcar input { width: 22px; height: 22px; margin: 0; accent-color: var(--visor); }
+
+.feito { display: grid; justify-items: center; text-align: center; gap: 4px; padding-top: 6px; }
+.feito .anel { --bola: 84px; margin-bottom: 12px; }
+.feito h3 { font-size: 21px; margin: 0; }
+.andamento { padding: 14px 16px; border-radius: 13px; }
+.andamento > div:first-child { display: flex; align-items: center; gap: 12px; }
+.andamento > p { color: var(--visor-fraco); margin: 5px 0 0 22px; font-size: 14px; }
+.andamento .falas { margin-top: 12px; }
+.andamento .fala { justify-self: stretch; max-width: none; color: var(--tinta); }
+.andamento .fala small { color: var(--visor-fraco); }
+
+/* ---------------------------------------------------------------- entrada e avisos de tela inteira */
+.centro { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; padding: 20px; }
+.cartao { width: min(400px, 100%); display: grid; gap: 20px; }
+.cartao .visor { padding: 24px 22px; }
+.cartao h1 { font-size: 24px; font-weight: 600; line-height: 1.2; }
+.cartao .visor p { color: var(--visor-fraco); margin-top: 6px; }
+.cartao form { display: grid; gap: 15px; }
+.cartao .campo > label { margin-bottom: 5px; }
+.cartao .marcar { background: none; box-shadow: none; padding: 0; align-items: center; }
+.cartao .acao { width: 100%; margin-top: 3px; }
+.osso { border-radius: 9px; background: rgba(23, 28, 32, .1); animation: piscar .8s ease-in-out infinite alternate; }
+.visor .osso { background: var(--visor-2); }
+.osso.t { height: 26px; width: 74%; } .osso.l { height: 15px; width: 52%; } .osso.g { height: 74px; }
+.ossos { display: grid; gap: 12px; }
+
+@keyframes acender { from { opacity: 0; } }
+@keyframes chamar { to { box-shadow: 0 0 27px 8px var(--brilho); } }
+@keyframes piscar { from { opacity: .45; } }
+@keyframes abrir { from { transform: scale(.12); opacity: 0; } }
+@keyframes escurecer { from { opacity: 0; } }
+
+@media (max-height: 680px) {
+  :root { --bola: 66px; --vao: 14px; --andar: 29px; }
+  .painel { padding: 14px; gap: 22px; }
+  .ficha { padding: 16px 14px 10px; }
+  .ficha h1 { font-size: 21px; }
+  .ficha .dito { -webkit-line-clamp: 2; }
+  .sinais { margin-top: 13px; gap: 7px; }
+  .andares { padding-top: 14px; }
+  .andares h2 { display: none; }
+  .bolas { margin-top: 12px; }
+  .anel { margin-bottom: 7px; }
+}
+@media (max-width: 720px) {
+  :root { --bola: 78px; --andar: 38px; }
+  .painel { grid-template-columns: 1fr; gap: 18px; padding: 12px; align-content: start; }
+  .ficha { padding: 18px 16px 12px; }
+  .ficha .dito { -webkit-line-clamp: 2; }
+  .andares { margin: 0; display: flex; align-items: center; gap: 4px; padding-top: 12px; }
+  .andares h2 { display: block; margin: 0; }
+  .andares ol { flex: 1; }
+  .cabine, .andar:not([aria-current]), .subsolo::before { display: none; }
+  .subsolo { margin: 0; }
+  .bolas { gap: 20px 6px; }
+  .rodape .acao { flex: 1 1 100%; order: -1; }
+  .rodape .lig { margin: 0 auto; }
+  .linhas div { grid-template-columns: 1fr; gap: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, dialog::backdrop { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="tela"></div>
+<dialog id="popup" aria-labelledby="popup-titulo"></dialog>
+<noscript>Ligue o JavaScript do navegador para usar o painel.</noscript>
+<script>
+'use strict';
+// A tela só pede e mostra: quem confere a pessoa, a conta e o lead (e decide o que pode) é o sistema, em cada pedido.
+
+// ------------------------------------------------------------------ peças
+const ICONES = {
+  repetir: '<path d="M20 11.5a8 8 0 1 0-2.2 6"/><path d="M20.5 5v6.5H14"/>',
+  ligar: '<rect x="5" y="9" width="14" height="10.5" rx="3"/><path d="M12 9V6M9.6 13.6v1.4M14.4 13.6v1.4M2.5 13v2.5M21.5 13v2.5M8.6 4.4a4.8 4.8 0 0 1 6.8 0"/>',
+  desligar: '<path d="M9.8 9H16a3 3 0 0 1 3 3v4.4M17.5 19.2a3 3 0 0 1-1.5.3H8a3 3 0 0 1-3-3V12a3 3 0 0 1 1.6-2.7M12 9V5.5M9.6 13.6v1.4M3.5 3.5l17 17"/>',
+  etapas: '<path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/>',
+  relogio: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.2 2"/>',
+  relogio_fora: '<path d="M20.4 11A8.5 8.5 0 1 0 11 20.4M12 7.2V12l1.6 1M16 16l5 5M21 16l-5 5"/>',
+  lupa: '<circle cx="10.8" cy="10.8" r="7"/><path d="M16 16l5 5M8.8 9.2a2 2 0 1 1 2.9 1.8c-.6.3-.9.7-.9 1.3M10.8 14.3v.01"/>',
+  lista: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6v.01M4.5 12v.01M4.5 18v.01"/>',
+  certo: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  fechar: '<path d="M5 5l14 14M19 5L5 19"/>',
+  alerta: '<path d="M12 4L2.8 19.5h18.4zM12 10v4.5M12 17v.01"/>',
+  parada: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
+  funcao: '<circle cx="12" cy="12" r="4"/>',
+};
+function icone(nome) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = ICONES[nome] || ICONES.funcao;           // só desenho fixo daqui; texto do sistema nunca vira HTML
+  return svg;
+}
+function el(marca, props, ...filhos) {
+  const no = document.createElement(marca);
+  for (const [chave, valor] of Object.entries(props || {})) {
+    if (valor === null || valor === undefined || valor === false) continue;
+    if (chave === 'class') no.className = valor;
+    else if (chave.startsWith('on')) no.addEventListener(chave.slice(2), valor);
+    else if (chave in no) no[chave] = valor;
+    else no.setAttribute(chave, valor === true ? '' : valor);
+  }
+  no.append(...filhos.flat(Infinity).filter((f) => f !== null && f !== undefined && f !== false && f !== ''));
+  return no;
+}
+function pintar(no, cor) {
+  no.style.setProperty('--cor', cor);
+  no.style.setProperty('--brilho', cor + '99');
+  return no;
+}
+const anel = (nome) => el('span', { class: 'anel' }, el('span', { class: 'face' }, icone(nome)));
+const espera = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
+function chaveNova() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  return [...b].map((x, i) => (i === 4 || i === 6 || i === 8 || i === 10 ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
+}
+function faz(iso) {
+  const min = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  return min < 2880 ? `há ${Math.floor(min / 60)} h` : `há ${Math.floor(min / 1440)} dias`;
+}
+const agoraEmBrasilia = () => new Date().toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo' }).slice(0, 16).replace(' ', 'T');
+
+// ------------------------------------------------------------------ a conversa (o botão manda no endereço) e o acesso
+const endereco = new URLSearchParams(location.search);
+function doLink(...nomes) {
+  for (const nome of nomes) {
+    const valor = (endereco.get(nome) || '').trim();
+    if (valor && !/[{}]/.test(valor)) return valor;        // variável que a plataforma não preencheu não conta
+  }
+  return '';
+}
+const conversa = {
+  conta: doLink('id_da_conta', 'companyId'),
+  sessao: doLink('id_da_sessao', 'id_da_sessão', 'id_do_atendimento', 'sessionId'),
+  contato: doLink('id_do_contato', 'contactId'),
+  telefone: doLink('telefone_do_contato', 'telefone'),
+};
+const GUARDADO = 'lawchat-comandos';
+const acesso = {
+  token: '',
+  lugares: () => ['localStorage', 'sessionStorage'].map((nome) => { try { return window[nome]; } catch { return null; } }),
+  ler() {
+    for (const lugar of this.lugares()) this.token = this.token || lugar?.getItem(GUARDADO) || '';
+    return this.token;
+  },
+  guardar(token, sempre) {
+    this.token = token;                                    // navegador que bloqueia o armazenamento: vale enquanto a tela estiver aberta
+    try { this.lugares()[sempre ? 0 : 1]?.setItem(GUARDADO, token); } catch { /* idem */ }
+  },
+  limpar() {
+    this.token = '';
+    for (const lugar of this.lugares()) { try { lugar?.removeItem(GUARDADO); } catch { /* idem */ } }
+  },
+};
+
+class Falha extends Error {
+  constructor(texto, status, dados) { super(texto); this.status = status; this.dados = dados || {}; }
+}
+async function pedir(rota, corpo) {
+  let resposta, dados = null;
+  try {
+    resposta = await fetch('/api/' + rota, {
+      method: 'POST', cache: 'no-store', body: JSON.stringify(corpo),
+      headers: { 'content-type': 'application/json', ...(acesso.token ? { authorization: 'Bearer ' + acesso.token } : {}) } });
+  } catch { throw new Falha('Sem conexão. Confira a internet e tente de novo.', 0); }
+  try { dados = await resposta.json(); } catch { /* sem corpo */ }
+  if (resposta.ok && dados) return dados;
+  const texto = dados?.erro || (typeof dados?.detail === 'string' && dados.detail) || 'Não deu certo agora. Tente de novo em um minuto.';
+  if (rota !== 'entrar' && (resposta.status === 401 || resposta.status === 403)) {
+    acesso.limpar();
+    popup.close();
+    telaDeEntrada(texto);
+  }
+  throw new Falha(texto, resposta.status, dados);
+}
+
+// ------------------------------------------------------------------ telas inteiras
+const tela = document.getElementById('tela');
+const popup = document.getElementById('popup');
+let painel = null;                                         // o que o sistema disse do lead aberto
+let bolas = new Map(), andares = null, atualizadoEm = 0;
+
+const centro = (...filhos) => { painel = null; tela.replaceChildren(el('main', { class: 'centro' }, el('div', { class: 'cartao' }, filhos))); };
+
+function telaDeAviso(titulo, texto, tentar) {
+  centro(el('div', { class: 'visor' }, el('h1', {}, titulo), el('p', { role: 'alert' }, texto)),
+    tentar && el('button', { class: 'acao', type: 'button', onclick: comecar }, 'Tentar de novo'));
+}
+
+function telaDeEntrada(motivo) {
+  const email = el('input', { class: 'caixa', type: 'email', id: 'email', autocomplete: 'username', required: true, maxLength: 200 });
+  const senha = el('input', { class: 'caixa', type: 'password', id: 'senha', autocomplete: 'current-password', required: true, maxLength: 200 });
+  const guardar = el('input', { type: 'checkbox' });
+  const recado = el('div', { role: 'alert' }, motivo && nota(motivo, 'atencao'));
+  const botao = el('button', { class: 'acao', type: 'submit' }, 'Entrar');
+  const enviar = async (evento) => {
+    evento.preventDefault();
+    if (botao.disabled) return;
+    botao.disabled = true; botao.classList.add('enviando'); recado.replaceChildren();
+    try {
+      const r = await pedir('entrar', { email: email.value, senha: senha.value, guardar: guardar.checked });
+      acesso.guardar(r.token, guardar.checked);
+      await comecar();
+    } catch (falha) {
+      recado.replaceChildren(nota(falha.message, 'ruim'));
+      senha.select();
+    } finally { botao.disabled = false; botao.classList.remove('enviando'); }
+  };
+  centro(el('div', { class: 'visor' }, el('h1', {}, 'Painel de comandos'), el('p', {}, 'Acesso restrito à equipe LawChat.')),
+    el('form', { onsubmit: enviar }, recado,
+      el('div', { class: 'campo' }, el('label', { htmlFor: 'email' }, 'E-mail'), email),
+      el('div', { class: 'campo' }, el('label', { htmlFor: 'senha' }, 'Senha'), senha),
+      el('label', { class: 'marcar' }, guardar, 'Manter conectado neste computador'), botao));
+  email.focus();
+}
+
+function telaCarregando() {
+  tela.replaceChildren(el('main', { class: 'painel', 'aria-busy': 'true' },
+    el('section', { class: 'visor ficha' }, el('div', { class: 'ossos' }, el('div', { class: 'osso l' }), el('div', { class: 'osso t' }), el('div', { class: 'osso l' }))),
+    el('section', { class: 'botoes' }, el('div', { class: 'topo' }, el('h2', {}, 'Abrindo o lead…')),
+      el('div', { class: 'bolas' }, Array.from({ length: 6 }, () => el('div', { class: 'bola apagada' }, anel('funcao')))))));
+}
+
+// ------------------------------------------------------------------ o painel
+async function comecar() {
+  if (!conversa.conta || !(conversa.sessao || conversa.contato || conversa.telefone))
+    return telaDeAviso('Nenhuma conversa aberta', 'Abra este painel pelo botão de dentro de uma conversa da Helena.');
+  if (!acesso.ler()) return telaDeEntrada();
+  telaCarregando();
+  try { painel = await pedir('abrir', { conversa }); } catch (falha) {
+    if (acesso.token) telaDeAviso('Não abriu', falha.message, true);
+    return undefined;
+  }
+  return desenharPainel();
+}
+
+async function atualizar() {                               // some sozinho se a pessoa saiu ou o acesso caiu no meio
+  if (!painel) return;
+  const recado = document.getElementById('recado');
+  try {
+    const novo = await pedir('abrir', { conversa });
+    if (!painel) return;
+    painel = novo;
+    desenharPainel();
+  } catch (falha) { if (recado?.isConnected) recado.textContent = 'Não atualizou: ' + falha.message; }
+}
+
+function desenharPainel() {
+  const { lead, funcoes, etapas } = painel;
+  atualizadoEm = Date.now();
+  const ids = JSON.stringify([funcoes.map((f) => f.id), etapas.map((e) => e.codigo), lead.id]);
+  if (tela.firstChild?.dataset?.ids !== ids) montarPainel(ids);
+  // Só troca o que muda: o foco e as luzes ficam onde estão.
+  document.getElementById('visor').replaceChildren(...visorDoLead());
+  for (const f of funcoes) {
+    const bola = bolas.get(f.id);
+    bola.className = `bola ${f.tom}`;
+    bola.lastChild.textContent = f.legenda;
+  }
+  const { botoes, cabine } = andares;
+  cabine.hidden = !etapas.some((e) => e.atual);
+  [...botoes].forEach(([codigo, no], n) => {
+    const atual = etapas.some((e) => e.codigo === codigo && e.atual);
+    no.disabled = atual;
+    no.title = atual ? '' : `Mudar para ${no.textContent}`;
+    if (atual) no.setAttribute('aria-current', 'step'); else no.removeAttribute('aria-current');
+    if (atual) { cabine.style.setProperty('--n', n); cabine.classList.toggle('embaixo', no.parentElement.className === 'subsolo'); }
+  });
+  document.getElementById('recado').textContent = '';
+}
+
+function visorDoLead() {
+  const { lead, escritorio } = painel;
+  const fala = !lead.ultima ? ['', 'Ainda não escreveu', '']
+    : lead.esperando ? ['atencao', 'Esperando resposta', `Escreveu ${faz(lead.ultima)}`] : ['bom', 'Respondido', `Escreveu ${faz(lead.ultima)}`];
+  const sinal = (tom, texto, detalhe) => el('li', {}, el('i', { class: 'luz ' + tom }), el('b', {}, texto), detalhe && el('span', {}, detalhe));
+  return [el('p', { class: 'conta' }, escritorio), el('h1', {}, lead.nome), el('p', { class: 'sub' }, `${lead.telefone}, agente ${lead.agente}`),
+    el('ul', { class: 'sinais' }, sinal(lead.ia_tom, `IA ${lead.ia[0].toLowerCase()}${lead.ia.slice(1)}`, lead.ia_motivo), sinal(...fala)),
+    lead.fala && el('p', { class: 'dito' }, lead.fala)].filter(Boolean);
+}
+
+function montarPainel(ids) {
+  const { funcoes, etapas, usuario } = painel;
+  bolas = new Map();
+  funcoes.forEach((f, i) => {
+    const bola = pintar(el('button', { class: 'bola', type: 'button', title: f.frase, onclick: () => abrirFuncao(f.id, {}, bola.firstChild) },
+      anel(f.icone), el('span', { class: 'nome' }, f.nome), el('span', { class: 'legenda' })), f.cor);
+    bola.style.setProperty('--i', i);
+    bolas.set(f.id, bola);
+  });
+  const grupo = (titulo, consulta) => el('div', { class: 'bolas', role: 'group', 'aria-label': titulo },
+    funcoes.filter((f) => f.consulta === consulta).map((f) => bolas.get(f.id)));
+  // Os andares: o começo do funil embaixo, o contrato assinado em cima e o desqualificado no subsolo.
+  const botoes = new Map();
+  const andar = (e) => {
+    const no = el('button', { class: 'andar', type: 'button', onclick: () => abrirFuncao('mudar_etapa', { etapa: e.codigo }, no) }, e.nome);
+    botoes.set(e.codigo, no);
+    return el('li', { class: e.codigo === 'desqualificado' ? 'subsolo' : '' }, no);
+  };
+  const subsolo = etapas.filter((e) => e.codigo === 'desqualificado'), torre = etapas.filter((e) => e.codigo !== 'desqualificado').reverse();
+  const cabine = el('div', { class: 'cabine' });
+  andares = { botoes, cabine };
+  const principal = el('main', { class: 'painel' },
+    el('section', { class: 'visor ficha', 'aria-label': 'Lead aberto' }, el('div', { id: 'visor' }),
+      etapas.length > 0 && el('nav', { class: 'andares', 'aria-label': 'Etapas do funil' }, el('h2', {}, 'Etapa'),
+        el('ol', {}, cabine, torre.map(andar), subsolo.map(andar)))),
+    el('section', { class: 'botoes' },
+      el('div', { class: 'topo' }, el('h2', {}, 'Comandos'), el('div', { class: 'pessoa' }, usuario,
+        el('button', { class: 'lig', type: 'button', onclick: async ({ target }) => {
+          target.disabled = true; target.textContent = 'Atualizando…';
+          await Promise.all([atualizar(), espera(400)]);
+          target.disabled = false; target.textContent = 'Atualizar';
+        } }, 'Atualizar'),
+        el('button', { class: 'lig', type: 'button', onclick: () => { acesso.limpar(); telaDeEntrada(); } }, 'Sair'))),
+      grupo('Comandos', false),
+      el('div', { class: 'grupo' }, el('h2', {}, 'Consultas'), grupo('Consultas', true)),
+      el('p', { id: 'recado', role: 'status' })));
+  principal.dataset.ids = ids;
+  cabine.style.transition = 'none';                        // na abertura a cabine já está no andar; depois ela anda
+  tela.replaceChildren(principal);
+  requestAnimationFrame(() => requestAnimationFrame(() => { cabine.style.transition = ''; }));
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - atualizadoEm > 30000 && !popup.open) atualizar(); });
+
+// ------------------------------------------------------------------ o pop-up
+let aberto = null;                                         // a função aberta: dados preenchidos, prévia, resultado
+
+function abrirFuncao(id, dados, origem) {
+  const f = painel?.funcoes.find((x) => x.id === id);
+  if (!f) return;
+  clearTimeout(aberto?.relogio);
+  // A chave vale para o que está preenchido: o clique repetido chega com a mesma e o sistema não faz duas vezes.
+  // O lead também fica preso ao pop-up: se a conversa passar para outro no meio, o sistema recusa em vez de agir no errado.
+  aberto = { f, lead: painel.lead.id, dados: { ...dados }, chave: chaveNova(), visto: {}, vez: 0, campos: new Map(), quadro: null, calculando: true };
+  const a = aberto;
+  a.corpo = el('div', { class: 'corpo' });
+  a.falha = el('div', { class: 'falha', role: 'alert' });  // em cima dos botões: aparece mesmo com o corpo rolado
+  a.rodape = el('div', { class: 'rodape' });
+  pintar(popup, f.cor).replaceChildren(
+    el('div', { class: 'cabeca' }, anel(f.icone), el('div', {}, el('h2', { id: 'popup-titulo', tabIndex: -1 }, f.nome), el('p', {}, f.frase)),
+      el('button', { class: 'fechar', type: 'button', 'aria-label': 'Fechar', onclick: () => popup.close() }, icone('fechar'))),
+    a.corpo, a.falha, a.rodape);
+  desenhar();
+  if (!popup.open) {
+    popup.showModal();
+    if (origem) {                                          // o pop-up nasce da bolinha apertada
+      const de = origem.getBoundingClientRect(), para = popup.getBoundingClientRect();
+      popup.style.transformOrigin = `${de.left + de.width / 2 - para.left}px ${de.top + de.height / 2 - para.top}px`;
+      popup.classList.add('abrindo');
+    }
+  }
+  popup.querySelector('h2').focus();
+  pedirPrevia();
+}
+popup.addEventListener('animationend', () => popup.classList.remove('abrindo'));
+popup.addEventListener('close', () => { clearTimeout(aberto?.relogio); aberto = null; if (Date.now() - atualizadoEm > 15000) atualizar(); });
+popup.addEventListener('click', (e) => { if (e.target === popup && !aberto?.enviando && !aberto?.dados.texto) popup.close(); });
+
+async function pedirPrevia(erro) {
+  const a = aberto, vez = ++a.vez;
+  a.calculando = true; a.erro = erro || '';
+  desenhar();
+  try {
+    const quadro = await pedir('previa', { funcao: a.f.id, conversa, id_lead: a.lead, dados: a.dados });
+    if (aberto !== a || a.vez !== vez) return;
+    a.quadro = quadro; a.visto = quadro.visto; a.semPrevia = false;
+    for (const campo of quadro.campos) if (!(campo.id in a.dados) || campo.tipo === 'opcoes') a.dados[campo.id] = campo.valor;
+  } catch (falha) {
+    if (aberto !== a || a.vez !== vez) return;
+    a.erro = falha.message; a.semPrevia = true;            // o quadro na tela é do pedido anterior: não dá para confirmar por ele
+  }
+  a.calculando = false;
+  desenhar();
+}
+
+function mudou(campo, valor, ms = 0) {
+  const a = aberto;
+  a.dados[campo.id] = valor;
+  a.chave = chaveNova();                                   // outro pedido: a chave do anterior não vale para ele
+  clearTimeout(a.relogio);
+  if (campo.refaz && valor !== '') { a.vez += 1; a.calculando = true; a.relogio = setTimeout(pedirPrevia, ms); }
+  a.corpo.classList.toggle('calculando', a.calculando);
+  desenharRodape();
+}
+
+const falta = (a) => a.quadro.campos.some((c) => c.obrigatorio && (c.tipo === 'marcar' ? a.dados[c.id] !== true : !String(a.dados[c.id] ?? '').trim()));
+
+async function confirmar() {
+  const a = aberto;
+  if (!a || a.enviando || a.calculando || a.semPrevia || !a.quadro?.pode || falta(a)) return;
+  a.enviando = true; a.erro = '';
+  desenhar();
+  try {
+    const dados = Object.fromEntries(a.quadro.campos.map((c) => [c.id, a.dados[c.id]]));       // só o que está na tela vale
+    const feito = await pedir('executar', { funcao: a.f.id, conversa, id_lead: a.lead, dados, visto: a.visto, chave: a.chave });
+    a.enviando = false; a.feito = feito;
+    atualizar();
+    if (aberto !== a) return;
+    desenhar();
+    popup.querySelector('h2').focus();
+    if (feito.acompanhar) acompanhar(a, feito.acompanhar);
+  } catch (falha) {
+    a.enviando = false;
+    if (aberto !== a) return;
+    if (falha.status === 409) { pedirPrevia(falha.message); atualizar(); return; }      // algo mudou: mostra como está agora
+    a.erro = falha.message;
+    desenhar();
+  }
+}
+
+async function acompanhar(a, desde) {
+  const ate = Date.now() + 5 * 60000;
+  while (aberto === a) {
+    try {
+      a.andamento = await pedir('andamento', { conversa, id_lead: a.lead, desde });
+      if (aberto !== a) return;
+      desenhar();
+      if (a.andamento.fim) { atualizar(); return; }
+    } catch (falha) { if (!acesso.token) return; }
+    if (Date.now() > ate) { a.andamento = { ...a.andamento, fim: true, demorou: true }; desenhar(); return; }
+    await espera(3000);
+  }
+}
+
+// ------------------------------------------------------------------ desenho do pop-up
+const nota = (texto, tom) => el('div', { class: 'nota ' + tom }, icone(tom === 'parada' ? 'parada' : 'alerta'), el('p', {}, texto));
+const falas = (lista) => el('div', { class: 'falas' }, lista.map((f) => el('div', { class: `fala ${f.quem}${f.falhou ? ' falhou' : ''}` },
+  el('small', {}, `${f.nome}, ${f.quando}${f.falhou ? ' (não foi entregue)' : ''}`), el('p', {}, f.texto))));
+const linhas = (lista) => el('dl', { class: 'linhas' }, lista.map((i) => el('div', {}, el('dt', {}, i.rotulo), el('dd', { class: i.tom }, i.valor))));
+
+function desenhar() {
+  const a = aberto, q = a.quadro;
+  a.corpo.classList.toggle('calculando', a.calculando && !!q);
+  a.corpo.setAttribute('aria-busy', String(a.calculando || !!a.enviando));
+  a.falha.replaceChildren(...(a.erro ? [nota(a.erro, 'ruim')] : []));
+  if (a.feito) a.corpo.replaceChildren(...resultado(a));
+  else if (!q) a.corpo.replaceChildren(...(a.calculando ? [el('div', { class: 'ossos' }, el('div', { class: 'osso l' }), el('div', { class: 'osso g' }), el('div', { class: 'osso t' }))] : []));
+  else {
+    if (!a.partes) {
+      const parte = (id) => el('div', { id });
+      a.partes = { alto: parte('alto'), campos: parte('campos'), baixo: parte('baixo') };
+      a.corpo.replaceChildren(a.partes.alto, a.partes.campos, a.partes.baixo);
+      a.partes.alto.className = a.partes.baixo.className = 'parte';
+    }
+    a.partes.alto.replaceChildren(...[q.impede && nota(q.impede, 'parada'), q.texto && el('p', { class: 'resposta' }, q.texto),
+      q.falas.length > 0 && falas(q.falas), q.linhas.length > 0 && linhas(q.linhas)].filter(Boolean));
+    desenharCampos(a);
+    a.partes.baixo.replaceChildren(...[
+      q.avisos.length > 0 && el('div', { class: 'notas' }, q.avisos.map((i) => nota(i.texto, i.tom))),
+      q.acontece.length > 0 && el('div', { class: 'acontece' }, el('h3', {}, 'O que acontece'), el('ul', {}, q.acontece.map((t) => el('li', {}, el('span', {}, t))))),
+      q.itens.length > 0 && el('ul', { class: 'itens' }, q.itens.map((i) => el('li', {}, el('span', { class: i.tom }, i.titulo), el('small', {}, i.detalhe)))),
+    ].filter(Boolean));
+  }
+  desenharRodape();
+}
+
+function resultado(a) {
+  const { feito, andamento } = a;
+  const partes = [el('div', { class: 'feito', role: 'status' }, anel('certo'), el('h3', {}, feito.titulo),
+    feito.texto && !andamento?.fim && el('p', {}, feito.texto))];
+  if (feito.linhas.length) partes.push(linhas(feito.linhas));
+  if (feito.acompanhar) {
+    const s = andamento || { titulo: 'Na fila da IA', texto: '', falas: [], fase: 'fila' };
+    const tom = { erro: 'ruim', respondeu: 'bom' }[s.fase] || 'atencao';
+    partes.push(el('div', { class: 'visor andamento', role: 'status' },
+      el('div', {}, el('i', { class: `luz ${tom}${s.fim ? '' : ' piscando'}` }), el('b', {}, s.demorou ? 'Está demorando mais que o normal' : s.titulo)),
+      s.demorou ? el('p', {}, 'Confira a conversa antes de pedir de novo.') : s.texto && el('p', {}, s.texto),
+      s.falas.length > 0 && falas(s.falas)));
+  }
+  return partes;
+}
+
+function desenharRodape() {
+  const a = aberto, q = a.quadro, s = a.andamento;
+  let atalho = a.feito ? a.feito.atalho : q?.atalho;
+  if (s?.fim && (s.demorou || s.fase === 'erro' || s.fase === 'calada')) {       // a IA não respondeu: o botão que diz por quê
+    const ver = painel?.funcoes.find((f) => f.id === 'diagnostico');
+    if (ver) atalho = { funcao: ver.id, nome: ver.nome };
+  }
+  const botoes = [el('button', { class: 'lig', type: 'button', onclick: () => popup.close() }, 'Fechar')];
+  if (atalho) botoes.push(el('button', { class: 'acao outra', type: 'button', onclick: () => abrirFuncao(atalho.funcao, {}) }, atalho.nome));
+  if (a.semPrevia) botoes.push(el('button', { class: 'acao', type: 'button', disabled: a.calculando, onclick: () => pedirPrevia() }, 'Tentar de novo'));
+  else if (!a.feito && q?.pode) {
+    botoes.push(el('button', { class: 'acao' + (a.enviando ? ' enviando' : ''), type: 'button', id: 'confirmar', onclick: confirmar,
+      disabled: a.enviando || a.calculando || falta(a) }, a.enviando ? 'Enviando…' : q.confirmar));
+  }
+  const focado = document.activeElement?.id === 'confirmar';
+  a.rodape.replaceChildren(...botoes);
+  if (focado) document.getElementById('confirmar')?.focus();
+}
+
+// Os campos ficam no lugar enquanto a prévia é refeita: quem está digitando não perde o foco nem o texto.
+function desenharCampos(a) {
+  const { campos } = a.quadro;
+  for (const id of [...a.campos.keys()]) if (!campos.some((c) => c.id === id)) { a.campos.get(id).no.remove(); a.campos.delete(id); }
+  campos.forEach((campo, i) => {
+    let peca = a.campos.get(campo.id);
+    if (!peca) {
+      peca = CAMPOS[campo.tipo](campo, a);
+      a.campos.set(campo.id, peca);
+    }
+    peca.acertar?.(campo);
+    if (a.partes.campos.children[i] !== peca.no) a.partes.campos.insertBefore(peca.no, a.partes.campos.children[i] || null);
+  });
+}
+
+const CAMPOS = {
+  opcoes(campo, a) {
+    const grupo = el('div', { class: 'opcoes' }), no = el('fieldset', { class: 'campo' }, el('legend', {}, campo.rotulo), grupo);
+    let desenhadas = '';
+    return { no, acertar(c) {
+      const como = JSON.stringify(c.opcoes);
+      if (como !== desenhadas) {
+        desenhadas = como;
+        grupo.classList.toggle('lista', c.opcoes.some((o) => o.nome.length > 28));
+        grupo.replaceChildren(...c.opcoes.map((o) => el('label', { class: 'opcao' },
+          el('input', { type: 'radio', name: 'campo-' + c.id, value: o.valor, disabled: !!o.atual, onchange: () => mudou(c, o.valor) }),
+          el('span', {}, o.nome + (o.atual ? ' (atual)' : '')))));
+      }
+      for (const opcao of grupo.querySelectorAll('input')) opcao.checked = opcao.value === a.dados[c.id];
+    } };
+  },
+  datahora(campo, a) {
+    const caixa = el('input', { class: 'caixa', type: 'datetime-local', id: 'campo-' + campo.id, min: agoraEmBrasilia(), value: a.dados[campo.id],
+      oninput: () => mudou(campo, caixa.value, 600) });
+    const chips = campo.escolhas.map((e) => el('button', { class: 'chip', type: 'button', onclick: () => { caixa.value = e.valor; mudou(campo, e.valor); } }, e.nome));
+    return { no: el('div', { class: 'campo' }, el('label', { htmlFor: caixa.id }, campo.rotulo), caixa, el('div', { class: 'chips' }, chips)) };
+  },
+  texto(campo, a) {
+    const conta = el('span'), contar = () => { conta.textContent = `${caixa.value.length} de ${campo.maximo}`; };
+    const caixa = el('textarea', { class: 'caixa', id: 'campo-' + campo.id, maxLength: campo.maximo, value: a.dados[campo.id] || '',
+      oninput: () => { contar(); mudou(campo, caixa.value); } });
+    contar();
+    return { no: el('div', { class: 'campo' }, el('label', { htmlFor: caixa.id }, campo.rotulo), caixa, el('div', { class: 'pe-campo' }, el('span', {}, campo.dica), conta)) };
+  },
+  marcar(campo, a) {
+    const caixa = el('input', { type: 'checkbox', onchange: () => mudou(campo, caixa.checked) }), rotulo = el('span');
+    return { no: el('label', { class: 'marcar' }, caixa, rotulo), acertar(c) {
+      rotulo.textContent = c.rotulo;
+      caixa.checked = a.dados[c.id] === true;
+    } };
+  },
+};
+
+comecar();
+</script>
+</body>
+</html>

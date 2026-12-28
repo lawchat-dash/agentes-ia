@@ -64,11 +64,13 @@ async def _boas_vindas_do_agente_novo(pool: asyncpg.Pool, id_escritorio: str, id
 
 async def trocar_pela_equipe(pool: asyncpg.Pool, *, id_escritorio: str, id_lead: str, de: str | None, codigo: str,
                              config_agente: dict[str, Any], origem: str, quem: str, id_usuario: str | None = None,
-                             mover_card: bool = True, detalhe: dict[str, Any] | None = None) -> bool:
+                             mover_card: bool = True, com_nota: bool = True,
+                             detalhe: dict[str, Any] | None = None) -> bool:
     """Põe o lead na etapa `codigo` e dispara o que a troca dispara. Falso se ele já estava nela (nada é feito).
 
     origem: 'equipe' (painel) ou 'equipe_crm' (card movido na Helena). mover_card=False quando o card já está na
-    coluna (webhook do card): mover de novo geraria outro aviso igual da Helena."""
+    coluna (webhook do card): mover de novo geraria outro aviso igual da Helena. com_nota=False no painel de comandos da
+    equipe LawChat (dono, 08/12: corrigir um lead não deixa nota no atendimento)."""
     from app.contrato import servico as contrato_servico
 
     if not await contrato_servico.mover_lead_para_etapa(pool, id_lead, codigo, origem=origem):
@@ -88,7 +90,7 @@ async def trocar_pela_equipe(pool: asyncpg.Pool, *, id_escritorio: str, id_lead:
     acoes = automacoes.montar_acoes(config_agente, crm, [f"etapa:{codigo}"], id_lead=id_lead,
                                     id_turno=f"{origem}-{marca}", avisos=avisos)
     for acao in acoes:
-        if acao["tipo"] == "mover_card" and not mover_card:
+        if acao["tipo"] == "mover_card" and not mover_card or acao["tipo"] == "nota" and not com_nota:
             continue
         await pool.execute(
             """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)

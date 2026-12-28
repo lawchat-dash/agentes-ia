@@ -102,6 +102,10 @@ RODADAS_POR_CICLO = 12               # fila cheia (segunda às 8 h): emenda as r
 HISTORICO = 40                       # mensagens da conversa que os dois agentes leem
 NOTA_ENVIO = "🔁 Follow-up {n} de {total} enviado às {hora} pelo agente {agente} (etapa {etapa})."
 NOTA_ABORDAGEM = " Abordagem: {abordagem}."
+# 27/12 (dono, painel de comandos): a equipe LawChat escolheu o dia e a hora do toque. É ordem: nada o empurra para
+# outro dia. As regras que protegem o lead (parou, recusou, assinou, desqualificado...) seguem valendo.
+MOTIVO_DA_EQUIPE = "agendado_pela_equipe"
+COM_DATA_MARCADA = ("lead_pediu_para_esperar", MOTIVO_DA_EQUIPE)      # o dia veio do lead ou da equipe
 
 
 class IAIndisponivel(Exception):
@@ -166,6 +170,48 @@ async def no_dia_combinado(pool: asyncpg.Pool, id_lead: str, quando: datetime, d
             id_lead, regras.passo_de_outro_dia(config), momento, depois_de)
 
 
+async def passo_da_equipe(conexao: Any, lead: dict[str, Any], config: regras.Config, quando: datetime) -> int | None:
+    """Em que ponto da cadência entra o toque que a equipe marcou: com um dia ou mais de silêncio, o de 24 h (a mesma régua
+    do dia combinado com o lead); se neste silêncio já saiu toque, o seguinte ao último. None: o lead nunca respondeu e já
+    recebeu o máximo que a OAB e a Meta permitem."""
+    respondeu = await respondeu_a_ia(conexao, lead["id"])
+    total, fala = config.total_de_toques(respondeu), lead.get("ultima_mensagem_lead_em")
+    enviados = await conexao.fetch(
+        """select passo, enviado_em from agentesia_followups where id_lead = $1 and situacao = 'enviado'
+             and motivo is distinct from 'desistencia'""", lead["id"])
+    if total < 1 or not respondeu and config.max_sem_resposta and len(enviados) >= total:
+        return None
+    neste_silencio = [e["passo"] for e in enviados if not fala or e["enviado_em"] and e["enviado_em"] > fala]
+    outro_dia = not fala or quando - fala >= timedelta(hours=regras.HORAS_OUTRO_DIA)
+    return min(max(regras.passo_de_outro_dia(config) if outro_dia else 0, max(neste_silencio, default=-1) + 1), total - 1)
+
+
+async def agendar_pela_equipe(pool: asyncpg.Pool, id_lead: str, quando: datetime) -> dict[str, Any]:
+    """Painel de comandos: a equipe escolheu o dia e a hora do follow-up que a IA escreve. Troca o toque que esperava (um só
+    por lead) por este, dentro do expediente do follow-up. {"feito": True, "quando", "passo", "antes"} ou {"feito": False,
+    "motivo"}: lead_inexistente, saindo_agora (o disparador já reservou o que esperava) ou limite_sem_resposta."""
+    async with pool.acquire() as conexao, conexao.transaction():
+        if not await conexao.fetchval("select 1 from agentesia_leads where id = $1::uuid for update", id_lead):
+            return {"feito": False, "motivo": "lead_inexistente"}
+        lead = await _contexto_do_lead(conexao, id_lead)
+        assert lead is not None
+        config = regras.Config.de(lead["config_agente"].get("followup"))
+        momento = regras.ajustar_ao_horario(quando, config, str(id_lead))
+        passo = await passo_da_equipe(conexao, lead, config, momento)
+        if passo is None:
+            return {"feito": False, "motivo": "limite_sem_resposta"}
+        antes = await conexao.fetchrow(
+            """update agentesia_followups set situacao = 'cancelado', motivo = 'trocado_pela_equipe'
+               where id_lead = $1::uuid and situacao = 'pendente' returning passo, agendado_para""", id_lead)
+        marcado = await conexao.fetchval(
+            """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para, motivo)
+               values ($1, $2, $3, $4, now(), $5, $6) on conflict do nothing returning agendado_para""",
+            lead["id_escritorio"], lead["id"], lead["id_agente"], passo, momento, MOTIVO_DA_EQUIPE)
+        if marcado is None:                               # um por lead: o que estava lá já foi reservado para sair
+            return {"feito": False, "motivo": "saindo_agora"}
+        return {"feito": True, "quando": marcado, "passo": passo, "antes": dict(antes) if antes else None}
+
+
 def _lista(valor: Any) -> list[Any]:
     """jsonb de agentesia_followups.mensagens (lista, ou texto JSON) como lista."""
     if isinstance(valor, str):
@@ -186,7 +232,7 @@ ETAPAS_DE_TOPO = ("sdr", "periododegraca")
 def toque_velho_do_sdr(f: dict[str, Any], etapa: str | None, config: regras.Config, agora_: datetime | None = None) -> bool:
     if (etapa or "sdr") not in ETAPAS_DE_TOPO or f["passo"] >= len(config.passos):
         return False
-    if f.get("motivo") == "lead_pediu_para_esperar":
+    if f.get("motivo") in COM_DATA_MARCADA:
         return False                 # 20/12: "semana que vem a gente conversa" era cancelado justamente no dia combinado
     devido = f["base"] + timedelta(hours=config.passos[f["passo"]].apos_horas)
     return ((agora_ or agora()) - devido) > timedelta(hours=HORAS_TOQUE_VELHO)
@@ -376,7 +422,7 @@ async def reprogramar_do_agente(pool: asyncpg.Pool, id_agente: str, antes: dict[
             # A desistência foi agendada logo depois do último toque (criado_em): segue o tempo e o horário novos
             # (antes só o passo mudava e o "desistir após X h" novo não valia para quem já estava esperando).
             quando = r["agendado_para"]
-            if r["motivo"] != "lead_pediu_para_esperar":
+            if r["motivo"] not in COM_DATA_MARCADA:
                 quando = regras.ajustar_ao_horario(r["criado_em"] + timedelta(hours=novo.desistir_apos_horas), novo,
                                                    str(r["id_lead"]))
                 quando = max(quando, r["criado_em"] + timedelta(minutes=novo.intervalo_minimo_min))
@@ -398,8 +444,8 @@ async def reprogramar_do_agente(pool: asyncpg.Pool, id_agente: str, antes: dict[
             quando = max(quando, regras.ajustar_ao_horario(r["criado_em"] + timedelta(hours=metade), novo,
                                                            f"{r['id_lead']}:{r['passo']}"))
             quando = max(quando, r["criado_em"] + timedelta(minutes=novo.intervalo_minimo_min))
-        if quando is not None and r["motivo"] == "lead_pediu_para_esperar":
-            continue                                        # o lead pediu para esperar: guarda o adiamento
+        if quando is not None and r["motivo"] in COM_DATA_MARCADA:
+            continue                                        # o lead pediu para esperar (ou a equipe marcou): guarda o dia
         if quando is None:
             await pool.execute("update agentesia_followups set situacao = 'cancelado', motivo = 'cadencia_alterada' "
                                "where id = $1 and situacao = 'pendente'", r["id"])
@@ -644,7 +690,8 @@ class Disparador:
         momento_local = agora().astimezone(_fuso())
         ultima_fala, dita_em = agente_fu.fala_que_vale(historico, lead.get("ultima_mensagem_lead_em"))
         dita_em = (dita_em or agora()).astimezone(_fuso())
-        if agente_fu.luto_na_fala(ultima_fala) and not await self._ja_adiou(f):
+        da_equipe = f.get("motivo") == MOTIVO_DA_EQUIPE
+        if agente_fu.luto_na_fala(ultima_fala) and not da_equipe and not await self._ja_adiou(f):
             # BPC Idoso P04 (conversas reais): "minha mãe faleceu" recebia o lembrete do dia seguinte. A retomada fica
             # {{DIAS PAUSA LUTO}} dias para depois (padrão 7); se o lead escrever antes, a conversa segue normal.
             return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", agente_fu.horas_do_luto(lead),
@@ -691,14 +738,14 @@ class Disparador:
                 "lead", "Retomada não enviada: " + (
                     "o lead pediu a OAB ou o nome do advogado responsável e ainda não recebeu." if falta == "oab"
                     else "a equipe prometeu enviar o contrato e ele ainda não foi enviado.") + " A equipe precisa responder."))
-        if espera := agente_fu.esperar_ate(historico, dita_em, momento_local):
+        if not da_equipe and (espera := agente_fu.esperar_ate(historico, dita_em, momento_local)):
             # Dono, 19/12 e 20/12: quem pede um tempo é follow-up futuro, na hora que ele disse; vencida, sai agora.
             if await self._esperar(f, lead, config, *espera):
                 return
         toque = await self._planejar(f, lead, config, total, historico)
         decisao = agente_fu.Decisao() if sem_ia or not config.decidir or modelo_aprovado and passo.modo == "modelo" \
             else await self._decidir(f, lead, config, total, historico, toque)
-        if decisao.funcao == "nao_enviar" and toque.enviados:
+        if da_equipe or decisao.funcao == "nao_enviar" and toque.enviados:
             decisao.funcao = "enviar_followup"           # o lead não disse nada de novo: quem barra daqui em diante são as regras
         decisao.abordagem = agente_fu.abordagem_do_toque(decisao, toque, historico)
         if decisao.funcao == "adiar_followup" and not await self._ja_adiou(f):
@@ -1175,8 +1222,8 @@ class Disparador:
             return
         quando = max(quando or agora(), agora() + timedelta(minutes=config.intervalo_minimo_min))
         base = f["base"]
-        if f.get("motivo") == "lead_pediu_para_esperar" and f["passo"] < len(config.passos):
-            # Saiu dias depois, a pedido do lead: os próximos contam daqui, senão morriam como "toque_atrasado_demais".
+        if f.get("motivo") in COM_DATA_MARCADA and f["passo"] < len(config.passos):
+            # Saiu dias depois, a pedido do lead ou da equipe: os próximos contam daqui, senão morriam como "toque_atrasado_demais".
             base = max(base, agora() - timedelta(hours=config.passos[f["passo"]].apos_horas))
         await self._pool.execute(
             """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para)
@@ -1237,7 +1284,7 @@ class Disparador:
     async def _reagendar(self, f: dict[str, Any], quando: datetime, motivo: str, passo: int | None = None) -> None:
         await self._pool.execute(
             """update agentesia_followups set situacao = 'pendente', agendado_para = $2, reservado_ate = null,
-                      motivo = case when motivo = 'lead_pediu_para_esperar' then motivo else $3 end,   -- o pedido do lead fica
+                      motivo = case when motivo in ('lead_pediu_para_esperar', 'agendado_pela_equipe') then motivo else $3 end,   -- o dia marcado fica
                       passo = coalesce($4, passo), tentativas = greatest(tentativas - 1, 0) where id = $1""",
             f["id"], quando, motivo, passo)
 
@@ -1255,7 +1302,7 @@ class Disparador:
             return
         await self._pool.execute(
             """update agentesia_followups set situacao = 'pendente', agendado_para = now() + make_interval(mins => $3),
-                      motivo = case when motivo = 'lead_pediu_para_esperar' then motivo else $2 end, reservado_ate = null where id = $1 and situacao = 'reservado'""", f["id"], erro[:200], minutos)
+                      motivo = case when motivo in ('lead_pediu_para_esperar', 'agendado_pela_equipe') then motivo else $2 end, reservado_ate = null where id = $1 and situacao = 'reservado'""", f["id"], erro[:200], minutos)
 
 
 # ------------------------------------------------------------------ etiqueta "Nunca Respondeu"

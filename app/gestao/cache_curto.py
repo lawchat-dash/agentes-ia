@@ -22,7 +22,9 @@ _TODOS: list["CacheCurto"] = []
 _METODOS_QUE_ESCREVEM = {"POST", "PUT", "PATCH", "DELETE"}
 # POSTs que não mudam dado do painel (só geram o link de entrada na LawChat; a camada de telas da LawChat chama vários
 # ao abrir o painel). Mesma lista em painel/src/api.ts.
-_NAO_ALTERAM = {"/api/atendimento/entrar"}
+# Painel de comandos (27/12): só o "executar" muda dado; os outros são leituras com corpo.
+_NAO_ALTERAM = {"/api/atendimento/entrar", "/api/comandos/entrar", "/api/comandos/abrir", "/api/comandos/previa",
+                "/api/comandos/andamento"}
 
 
 class CacheCurto:
