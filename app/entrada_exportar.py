@@ -1,22 +1,22 @@
 """App "exportar" do Easypanel: o botão do atendimento na Helena abre a tela e a conversa sai em PDF.
 
 Rodar:  uvicorn app.entrada_exportar:app --host 0.0.0.0 --port 8000 --no-access-log --proxy-headers --forwarded-allow-ips=*
-        (sem registro de acesso: o endereço traz a assinatura da conta)
+        (sem registro de acesso: o endereço traz os ids da conversa)
 
 GET  /                     a tela, com os ids no endereço:
-                           ?id_da_conta=<companyId>&id_do_atendimento=<sessionId>&id_do_usuario=<userId>&assinatura=<da conta>
-POST /estado               a situação: contato, quantas mensagens, ou por que não abre (plano, permissão, conta)
+                           ?id_da_conta=<companyId>&id_do_atendimento=<sessionId>&id_do_usuario=<userId>
+POST /estado               a situação: contato, quantas mensagens, ou por que não abre (plano, conta)
 POST /gerar                {escopo: completa|atendimento|periodo, de?, ate?, fotos?, marcar_ia?, nome?, + os ids} -> código
 GET  /andamento/{codigo}   em que pé está
 GET  /baixar/{codigo}      o PDF (?ver=1 abre na aba em vez de baixar)
 GET  /fonte/{nome}         as letras da tela (nada vem de fora)
 GET  /saude
 
-Vale para toda conta do plano Ouro em diante, em qualquer atendimento, com ou sem IA. Quem protege: a assinatura da conta
-no link, o plano, e o atendimento lido com o token daquela conta (app/exportar_conversa/acesso.py).
+Vale para toda conta do plano Ouro em diante, em qualquer atendimento, com ou sem IA. O link é um só, sem
+chave e sem login; o servidor confere a conta, o plano e o atendimento, lido com o token daquela conta
+(app/exportar_conversa/acesso.py).
 
-Ambiente: AGENTESIA_BANCO_URL, AGENTESIA_EXPORTAR_SEGREDO (assina o link de cada conta) ou AGENTESIA_EXPORTAR_CHAVE (uma
-chave para todas, mais fraca), AGENTESIA_HELENA_URL (padrão https://api.helena.run), AGENTESIA_HELENA_TOKEN_PARCEIRO
+Ambiente: AGENTESIA_BANCO_URL, AGENTESIA_HELENA_URL (padrão https://api.helena.run), AGENTESIA_HELENA_TOKEN_PARCEIRO
 (opcional), AGENTESIA_EXPORTAR_CONEXOES (padrão 2), AGENTESIA_EXPORTAR_JUNTOS (PDFs ao mesmo tempo, padrão 2).
 UMA réplica só: o PDF pronto fica na memória até ser baixado.
 """
@@ -81,8 +81,6 @@ def criar_app(exportador: Exportador | None = None) -> FastAPI:
             http = httpx.AsyncClient(timeout=30, limits=httpx.Limits(max_connections=20, max_keepalive_connections=5))
             app.state.exportador = Exportador(
                 acesso.Porteiro(LeitorExportar(pool), helena_url=cfg.helena_url, http=http), http=http)
-        if not acesso.configurado():
-            log.error("exportar: falta AGENTESIA_EXPORTAR_SEGREDO (ou AGENTESIA_EXPORTAR_CHAVE): ninguém consegue abrir")
         try:
             yield
         finally:
@@ -102,7 +100,7 @@ def criar_app(exportador: Exportador | None = None) -> FastAPI:
     async def cabecalhos(pedido: Request, seguir: Any) -> Response:
         resposta = await seguir(pedido)
         resposta.headers.setdefault("cache-control", "no-store")
-        resposta.headers["referrer-policy"] = "no-referrer"          # o endereço da tela traz a assinatura
+        resposta.headers["referrer-policy"] = "no-referrer"          # o endereço da tela traz os ids da conversa
         resposta.headers["x-content-type-options"] = "nosniff"
         resposta.headers["x-robots-tag"] = "noindex, nofollow"
         return resposta
@@ -131,8 +129,7 @@ def criar_app(exportador: Exportador | None = None) -> FastAPI:
 
     @app.get("/saude")
     async def saude() -> JSONResponse:
-        return _json({"ok": True, "app": "exportar", "acesso": "assinatura por conta" if acesso.segredo() else
-                      "chave única" if acesso.chave_unica() else "FECHADO: falta AGENTESIA_EXPORTAR_SEGREDO"})
+        return _json({"ok": True, "app": "exportar", "acesso": "link único"})
 
     @app.post("/estado")
     async def estado(pedido: Request) -> JSONResponse:

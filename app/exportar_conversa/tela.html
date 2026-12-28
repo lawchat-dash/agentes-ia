@@ -308,7 +308,7 @@ const raiz = document.getElementById("raiz"), fala = document.getElementById("fa
 const GUARDA = "exportar-conversa";
 let ids = {}, estado = null, escolha = null, vez = 0;
 
-// O endereço traz a assinatura da conta: sai da barra assim que a tela lê (F5 continua funcionando nesta aba).
+// O endereço traz os ids da conversa: sai da barra assim que a tela lê (F5 continua funcionando nesta aba).
 (function lerIds() {
   const campos = Object.fromEntries(new URLSearchParams(location.search));
   if (Object.keys(campos).length) {
@@ -337,12 +337,12 @@ async function pedir(caminho, corpo) {
 }
 
 // ---------------------------------------------------------------------------------------------------- não abre
-const TITULOS = { sem_plano: "Disponível a partir do plano Ouro", sem_ids: "Abra pelo atendimento", sem_permissao: "Link sem permissão",
+const TITULOS = { sem_plano: "Disponível a partir do plano Ouro", sem_ids: "Abra pelo atendimento",
                   nao_achado: "Atendimento não encontrado", sem_conta: "Conta não ativa", sem_token: "Integração pendente",
-                  nao_configurado: "App em configuração", muitos: "Muitas exportações agora", venceu: "Este PDF não está mais guardado" };
+                  muitos: "Muitas exportações agora", venceu: "Este PDF não está mais guardado" };
 function avisar(dados, deNovo, botao) {
   const em = mostrar("t-aviso"), situacao = dados.situacao || "erro";
-  const fechado = ["sem_plano", "sem_permissao"].includes(situacao);
+  const fechado = situacao === "sem_plano";
   em("fechado").toggleAttribute("hidden", !fechado);
   em("atencao").toggleAttribute("hidden", fechado);
   em("titulo").textContent = TITULOS[situacao] || "Não deu certo agora";
@@ -356,7 +356,7 @@ function avisar(dados, deNovo, botao) {
       em("planos").append(selo);
     }
   }
-  if (!["sem_plano", "sem_ids", "sem_permissao", "sem_conta"].includes(situacao)) {
+  if (!["sem_plano", "sem_ids", "sem_conta"].includes(situacao)) {
     em("acoes").hidden = false;
     em("de-novo").onclick = deNovo;
     if (botao) em("de-novo").textContent = botao;
@@ -458,7 +458,7 @@ async function gerar() {
   try { r = await pedir("gerar", { ...ids, ...escolha }); } catch (e) { r = { status: 0, dados: {} }; }
   if (atual !== vez) return;
   if (r.status !== 202) {
-    if (["sem_plano", "sem_permissao", "sem_conta", "sem_ids"].includes(r.dados.situacao)) return avisar(r.dados, abrir);
+    if (["sem_plano", "sem_conta", "sem_ids"].includes(r.dados.situacao)) return avisar(r.dados, abrir);
     return formulario(r.dados.erro || "Não consegui começar agora. Verifique a internet e tente de novo.");
   }
   const codigo = r.dados.codigo;

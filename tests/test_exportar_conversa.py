@@ -21,19 +21,17 @@ import pytest
 
 from app.canal.helena_conta import ErroHelenaApi
 from app.entrada_exportar import criar_app
-from app.exportar_conversa import acesso, conversa, exemplo, imagens, links, pdf, servico, texto
+from app.exportar_conversa import acesso, conversa, exemplo, imagens, pdf, servico, texto
 from app.exportar_conversa.helena import LeituraHelena, ident_valido
 
 URL = os.environ.get("AGENTESIA_TESTE_PG_URL")
 BRT = servico.BRASILIA
-SEGREDO = "segredo-do-teste"
 CONTA, OUTRA_CONTA = str(uuid.uuid4()), str(uuid.uuid4())
 
 
 @pytest.fixture(autouse=True)
 def _ambiente(monkeypatch):
-    monkeypatch.setenv("AGENTESIA_EXPORTAR_SEGREDO", SEGREDO)
-    for nome in ("AGENTESIA_EXPORTAR_CHAVE", "AGENTESIA_HELENA_TOKEN_PARCEIRO", "AGENTESIA_EXPORTAR_JUNTOS"):
+    for nome in ("AGENTESIA_HELENA_TOKEN_PARCEIRO", "AGENTESIA_EXPORTAR_JUNTOS"):
         monkeypatch.delenv(nome, raising=False)
 
 
@@ -670,7 +668,7 @@ class BancoFalso:
 
 
 def _ids(sessao="sessao-1", conta=CONTA, **extra):
-    return {"id_da_conta": conta, "id_do_atendimento": sessao, "id_do_usuario": "us-paula", "assinatura": acesso.assinar(conta), **extra}
+    return {"id_da_conta": conta, "id_do_atendimento": sessao, "id_do_usuario": "us-paula", **extra}
 
 
 def _exportador(rede, banco=None, **extra):
@@ -697,19 +695,18 @@ async def test_sem_os_ids_pede_para_abrir_pelo_botao():
         assert erro.value.situacao == "sem_ids"
 
 
-async def test_link_de_uma_conta_nunca_abre_a_conversa_de_outra():
-    rede, banco = _rede(), BancoFalso()
-    porteiro = _exportador(rede, banco).porteiro
-    da_minha = acesso.hmac.new(SEGREDO.encode(), f"exportar:{CONTA}".encode(), "sha256").hexdigest()[:32]
-    for ids in (_ids(conta=OUTRA_CONTA, sessao="sessao-2", assinatura=da_minha),       # troquei a conta no endereço
-                _ids(assinatura=""), _ids(assinatura="0" * 32), _ids(assinatura=da_minha[:-1]), _ids(conta="1 or 1=1")):
+async def test_o_atendimento_so_abre_com_a_conta_dele():
+    rede = _rede()
+    porteiro = _exportador(rede).porteiro
+    for ids, situacao in ((_ids(conta="1 or 1=1"), "sem_conta"), (_ids(sessao="../sessao-1"), "nao_achado")):
         with pytest.raises(acesso.ErroAcesso) as erro:
             await porteiro.abrir(acesso.ler_ids(ids))
-        assert erro.value.situacao == "sem_permissao"
+        assert erro.value.situacao == situacao
     assert not rede.pedidos                                                             # nem chegou na Helena
-    with pytest.raises(acesso.ErroAcesso) as erro:                                      # atendimento da outra com o meu link
-        await porteiro.abrir(acesso.ler_ids(_ids(sessao="sessao-2")))
-    assert erro.value.situacao == "nao_achado"
+    for ids in (_ids(sessao="sessao-2"), _ids(conta=OUTRA_CONTA, sessao="sessao-1")):    # conta e atendimento trocados
+        with pytest.raises(acesso.ErroAcesso) as erro:
+            await porteiro.abrir(acesso.ler_ids(ids))
+        assert erro.value.situacao == "nao_achado"
 
 
 async def test_atendimento_de_outra_conta_e_barrado_mesmo_se_a_helena_entregar():
@@ -762,70 +759,24 @@ async def test_token_trocado_no_painel_vale_na_proxima_tentativa():
     assert (await porteiro.abrir(acesso.ler_ids(_ids()))).atendimento
 
 
-async def test_sem_configurar_o_app_fica_fechado(monkeypatch):
-    monkeypatch.delenv("AGENTESIA_EXPORTAR_SEGREDO")
-    porteiro = _exportador(_rede()).porteiro
-    with pytest.raises(acesso.ErroAcesso) as erro:
-        await porteiro.abrir(acesso.ler_ids({**_ids(), "assinatura": acesso.assinar(CONTA, "")}))
-    assert (erro.value.situacao, erro.value.status) == ("nao_configurado", 503)
-    monkeypatch.setenv("AGENTESIA_EXPORTAR_CHAVE", "chave-de-todas")
-    assert await porteiro.abrir(acesso.ler_ids(_ids(chave="chave-de-todas")))
-    for chave in ("", "errada"):
-        with pytest.raises(acesso.ErroAcesso):
-            await porteiro.abrir(acesso.ler_ids(_ids(chave=chave)))
-    monkeypatch.setenv("AGENTESIA_EXPORTAR_SEGREDO", SEGREDO)                           # com segredo, a chave única não vale mais
-    with pytest.raises(acesso.ErroAcesso):
-        await porteiro.abrir(acesso.ler_ids(_ids(chave="chave-de-todas", assinatura="")))
+LINK = "https://exportar.exemplo.com/?id_da_conta={companyId}&id_do_atendimento={sessionId}&id_do_usuario={userId}"
 
 
-def test_link_do_botao(capsys):
-    links.principal(["https://exportar.exemplo.com/", CONTA])
-    saiu = capsys.readouterr().out
-    assert (f"https://exportar.exemplo.com/?id_da_conta={CONTA}&id_do_atendimento={{sessionId}}&id_do_usuario={{userId}}"
-            f"&assinatura={acesso.assinar(CONTA)}") in saiu and SEGREDO not in saiu
-    with pytest.raises(SystemExit):
-        links.principal(["http://sem-cadeado.com", CONTA])
-    with pytest.raises(SystemExit, match="Copie de novo"):
-        links.principal(["https://exportar.exemplo.com", CONTA[:-1]])
-
-
-@pytest.mark.parametrize("modo", ["por conta", "único"])
-async def test_link_gerado_abre_a_conversa_certa_e_so_ela(modo, monkeypatch, capsys):
-    """Do comando ao clique: a Helena preenche os campos do link e a tela manda o que veio nele."""
+async def test_o_link_unico_abre_em_qualquer_conta_sem_chave(monkeypatch):
+    """Do botão ao clique, com o link do passo a passo: igual aos outros apps (dono, 28/12). Segredo esquecido não atrapalha."""
+    from pathlib import Path
     from urllib.parse import parse_qsl, urlsplit
-    if modo == "único":
-        monkeypatch.delenv("AGENTESIA_EXPORTAR_SEGREDO")
-        monkeypatch.setenv("AGENTESIA_EXPORTAR_CHAVE", "chave longa+1&%")
-        links.principal(["https://exportar.exemplo.com/"])
-    else:
-        await asyncio.to_thread(links.principal, ["https://exportar.exemplo.com/", CONTA.upper()])
-    link = capsys.readouterr().out.split()[-1]
+    guia = (Path(__file__).parents[1] / "docs" / "DEPLOY_EASYPANEL.md").read_text(encoding="utf-8")
+    assert LINK.replace("exemplo.com", "seudominio.com.br") in guia
+    monkeypatch.setenv("AGENTESIA_EXPORTAR_SEGREDO", "ficou-no-easypanel")
 
-    def clicar(**campos):
-        for campo, valor in campos.items():
-            assert campo == "companyId" or f"{{{campo}}}" in link
-        cheio = link
-        for campo, valor in campos.items():
-            cheio = cheio.replace(f"{{{campo}}}", valor)
-        assert "{" not in cheio
-        return dict(parse_qsl(urlsplit(cheio).query))
+    def clicar(conta, sessao):
+        return dict(parse_qsl(urlsplit(LINK.replace("{companyId}", conta).replace("{sessionId}", sessao).replace("{userId}", "us-paula")).query))
     async with _cliente(criar_app(_exportador(_rede()))) as c:
-        certo = clicar(companyId=CONTA, sessionId="sessao-1", userId="us-paula")
-        assert (await c.post("/estado", json=certo)).json()["situacao"] == "ok"
-        assert (await c.post("/estado", json={**certo, "id_do_atendimento": "sessao-2"})).status_code == 404      # é da outra conta
-        assert (await c.post("/estado", json={k: v for k, v in certo.items() if k not in ("assinatura", "chave")})).status_code == 401
-        sem_preencher = dict(parse_qsl(urlsplit(link).query))
-        assert (await c.post("/estado", json=sem_preencher)).json()["situacao"] == "sem_ids"
-        if modo == "por conta":                                 # o link de uma conta com o id de outra não abre nada
-            assert (await c.post("/estado", json={**certo, "id_da_conta": OUTRA_CONTA, "id_do_atendimento": "sessao-2"})).status_code == 401
-
-
-def test_com_a_chave_unica_o_comando_da_um_link_so(monkeypatch, capsys):
-    monkeypatch.delenv("AGENTESIA_EXPORTAR_SEGREDO", raising=False)
-    monkeypatch.setenv("AGENTESIA_EXPORTAR_CHAVE", "chave longa+1")
-    links.principal(["https://exportar.exemplo.com/"])
-    endereco = capsys.readouterr().out.split()[-1]
-    assert "id_da_conta={companyId}&id_do_atendimento={sessionId}" in endereco and endereco.endswith("&chave=chave%20longa%2B1")
+        for conta, sessao in ((CONTA, "sessao-1"), (OUTRA_CONTA, "sessao-2")):
+            assert (await c.post("/estado", json=clicar(conta, sessao))).json()["situacao"] == "ok"
+        assert (await c.post("/estado", json=clicar(CONTA, "sessao-2"))).status_code == 404
+        assert (await c.post("/estado", json=dict(parse_qsl(urlsplit(LINK).query)))).json()["situacao"] == "sem_ids"
 
 
 # ======================================================================================================= o serviço
@@ -944,7 +895,7 @@ def test_texto_feito_para_travar_nao_trava(texto):
 async def test_sem_permissao_o_app_nem_le_o_pedido(monkeypatch):
     monkeypatch.setattr(servico, "ler_opcoes", lambda _c: pytest.fail("leu antes de conferir"))
     with pytest.raises(acesso.ErroAcesso):
-        await _exportador(_rede()).iniciar(acesso.ler_ids(_ids(assinatura="0" * 32)), {"nome": "x"})
+        await _exportador(_rede()).iniciar(acesso.ler_ids(_ids(sessao="sessao-2")), {"nome": "x"})
 
 
 async def test_foto_so_e_baixada_quando_tem_lugar(monkeypatch):
@@ -1075,7 +1026,7 @@ async def test_app_inteiro_pela_rede(pdf_rapido):
         politica = tela.headers["content-security-policy"]
         assert "default-src 'none'" in politica and "'sha256-" in politica and "unsafe-inline" not in politica.split("script-src")[1]
         assert (tela.headers["cache-control"], tela.headers["referrer-policy"]) == ("no-store", "no-referrer")
-        assert (await c.get("/saude")).json()["acesso"] == "assinatura por conta"
+        assert (await c.get("/saude")).json()["acesso"] == "link único"
         assert (await c.get("/fonte/inter-400.woff2")).status_code == 200 and (await c.get("/fonte/LICENCAS.txt")).status_code == 404
         estado = await c.post("/estado", json=_ids())
         assert estado.json()["situacao"] == "ok" and estado.json()["mensagens"] == 3 and estado.json()["sem_ia"] is True
@@ -1101,7 +1052,6 @@ async def test_app_recusa_com_a_situacao_e_nao_aceita_corpo_enorme():
     async with _cliente(app) as c:
         r = await c.post("/gerar", json=_ids())
         assert r.status_code == 403 and r.json()["situacao"] == "sem_plano" and r.json()["planos"]["atual"]["nome"] == "Prata"
-        assert (await c.post("/estado", json={**_ids(), "assinatura": "x"})).status_code == 401
         assert (await c.post("/estado", content=b"nao e json")).json()["situacao"] == "sem_ids"
         assert (await c.post("/estado", json={**_ids(), "nome": "x" * 50_000})).json()["situacao"] == "sem_ids"
         assert (await c.get("/docs")).status_code == 404 and (await c.get("/openapi.json")).status_code == 404
@@ -1161,19 +1111,14 @@ async def test_banco_regua_do_plano(banco_real):
     planos = [dict(p) for p in await banco_real.pool.fetch("select codigo, nome, ordem from agentesia_planos order by ordem")]
     ouro = next(p["ordem"] for p in planos if p["codigo"] == "master")
     assert {p["codigo"]: p["ordem"] >= ouro for p in planos}.get("pro") is False and any(p["ordem"] > ouro for p in planos)
-    contas = {}
     for p in planos:
         conta, _ = await banco_real.criar(f"Escritório {p['nome']}", p["codigo"])
-        contas[conta] = p["ordem"] >= ouro
         assert (await banco_real.escritorio(conta))["liberado"] is (p["ordem"] >= ouro), p["codigo"]
     sem_plano, _ = await banco_real.criar("Sem plano", None)
     suspenso, _ = await banco_real.criar("Suspenso", "master", situacao="suspenso")
     assert (await banco_real.escritorio(sem_plano))["liberado"] is False
     assert (await banco_real.escritorio(suspenso))["ativo"] is False
     assert await banco_real.escritorio(str(uuid.uuid4())) is None
-    liberadas = {c["id_conta"] for c in await banco_real.contas_liberadas()}
-    assert {c for c, pode in contas.items() if pode} <= liberadas and not {c for c, pode in contas.items() if not pode} & liberadas
-    assert not {sem_plano, suspenso} & liberadas
     cartao = await banco_real.planos_que_liberam({"plano": "Prata", "selo_do_plano": "🥈"})
     assert cartao["atual"]["nome"] == "Prata" and cartao["liberam"] and "Prata" not in {p["nome"] for p in cartao["liberam"]}
 
@@ -1227,7 +1172,7 @@ async def test_ponta_a_ponta_com_o_banco(banco_real, caplog):
                                        conferir_endereco=exemplo.sempre_publico))
     async with _cliente(app) as c:
         assert (await c.post("/estado", json=_ids("atendimento-a", conta))).json()["contato"] == "Maria da Silva"
-        for ids, status in ((_ids("atendimento-b", conta), 404), ({**_ids("atendimento-b", vizinha), "assinatura": acesso.assinar(conta)}, 401),
+        for ids, status in ((_ids("atendimento-b", conta), 404), (_ids("atendimento-a", vizinha), 404),
                             (_ids("atendimento-c", prata), 403)):
             assert (await c.post("/estado", json=ids)).status_code == status and (await c.post("/gerar", json=ids)).status_code == status
         codigo = (await c.post("/gerar", json={**_ids("atendimento-a", conta), "escopo": "completa"})).json()["codigo"]

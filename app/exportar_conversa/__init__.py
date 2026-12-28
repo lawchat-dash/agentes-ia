@@ -12,5 +12,4 @@ gravado: o PDF fica na memória do app por alguns minutos, até ser baixado.
   imagens.py   miniaturas das fotos
   pdf.py       falas -> PDF (Typst, molde.typ), num processo à parte
   servico.py   estado da tela, geração em segundo plano e a guarda do PDF pronto
-  links.py     o link do botão de cada conta (python -m app.exportar_conversa.links)
 """
