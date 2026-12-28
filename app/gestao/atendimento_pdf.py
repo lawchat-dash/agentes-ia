@@ -177,22 +177,33 @@ def _numeros(dados: dict[str, Any]) -> dict[str, Any]:
 _ARQUIVOS = {"áudio sem transcrição": "Mandou um áudio", "vídeo": "Mandou um vídeo", "imagem": "Mandou uma imagem", "documento": "Mandou um documento",
              "figurinha": "Mandou uma figurinha", "ficha com os dados do contrato": "Ficha com os dados do contrato"}
 _SO_ARQUIVO = re.compile(r"^\[(" + "|".join(_ARQUIVOS) + r")\]$")
+_LIDO_PELA_IA = {"imagem": "Mandou uma imagem", "documento": "Mandou um documento", "video": "Mandou um vídeo", "figurinha": "Mandou uma figurinha"}
+_DELICADO = re.compile(r"(?i)\b(?:drogas?|crack|coca[ií]na|alco[oó]l\w*|fui pres[oa]|pris[aã]o|presídio|cadeia|suic[ií]d\w*|me matar|estupr\w*|abus(?:o|ada|ado) sexual\w*|hiv|aids)\b")
 _SO_ESCONDIDO = re.compile(r"(?i)^(?:\W|e-?mail|senha|cpf|rg|código|n[uú]mero|\[[^\]]{2,24}\])*$")          # "[senha]", "E-mail [e-mail]"
 _AVISO_DO_WHATSAPP = re.compile(r"^\W*Atenção:.*(?:não suportada|message type)", re.I)
 
 
+def _arquivo(f: dict[str, Any]) -> str | None:
+    """O que o cliente vê no lugar do arquivo. O texto de uma foto é a descrição que a IA leu, com nome e documento: nunca vai para o PDF."""
+    m = _SO_ARQUIVO.match(f["texto"])
+    return _ARQUIVOS[m.group(1)] if m else _LIDO_PELA_IA.get(f["tipo"]) if f["autor"] == "lead" else None
+
+
 def _com_palavras(f: dict[str, Any]) -> bool:
+    if _arquivo(f) or f["autor"] == "lead" and _DELICADO.search(f["texto"]):          # assunto íntimo fica na conversa, não no PDF
+        return False
     return not _SO_ESCONDIDO.match(f["texto"]) and not _AVISO_DO_WHATSAPP.match(f["texto"])
 
 
 def _baloes(falas: list[dict[str, Any]], maximo: int = 320) -> list[dict[str, Any]]:
     """Até três falas, as que mais provam, na ordem em que aconteceram."""
-    uteis = [f for f in falas if _com_palavras(f) or _SO_ARQUIVO.match(f["texto"])][:3]
+    uteis = [f for f in falas if _com_palavras(f) or _arquivo(f)][:3]
     saida = []
     for f in sorted(uteis, key=lambda f: f["em"]):
-        tipo, arquivo = _TIPO.get(f["tipo"], ""), _SO_ARQUIVO.match(f["texto"])
+        arquivo = _arquivo(f)
+        tipo = "" if arquivo and f["tipo"] in _LIDO_PELA_IA else _TIPO.get(f["tipo"], "")
         saida.append({"autor": f["autor"], "quem": f"{_AUTOR[f['autor']]} · {f['quando']}" + (f" · {tipo}" if tipo else ""), "arquivo": bool(arquivo),
-                      "texto": _ARQUIVOS[arquivo.group(1)] if arquivo else _t(f["texto"], maximo)})
+                      "texto": arquivo or _t(f["texto"], maximo)})
     return saida
 
 
@@ -270,7 +281,7 @@ def _chamar(dados: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _chamar_sub(dados: dict[str, Any]) -> str:
     na_lista, todos = sum(r["incluir"] for r in dados["retornos"]), len(dados["retornos"])
-    base = "Quem está qualificado, ainda não assinou e parou por algo que uma pessoa do escritório resolve. A mensagem é uma sugestão."
+    base = "Quem ainda não assinou e parou por algo que uma pessoa do escritório resolve. A mensagem é uma sugestão."
     return base + (f" São os {_n(na_lista)} mais urgentes, de {_n(todos)} que vale chamar." if todos > na_lista > 1 else "")
 
 

@@ -215,7 +215,7 @@
 
 // ------------------------------------------------------------------------------------------------ por que não fecharam
 #if d.motivos != none {
-  secao("Por que os leads qualificados ainda não fecharam", d.motivos.sub)
+  secao("Por que os qualificados não fecharam", d.motivos.sub)
   cartao(grid(columns: (1.25fr, 1fr, 22pt), column-gutter: 10pt, row-gutter: 9pt, align: horizon,
     ..d.motivos.lista.map(m => (text(10pt, fill: tinta, m.nome), barra(m.largura, azul, azul-claro, alto: 9pt), align(right, text(11pt, weight: "bold", fill: tinta, m.n)))).flatten()))
 }

@@ -314,7 +314,7 @@ def texto_da_sintese(dados: dict[str, Any]) -> str:
             linhas.append(f"[{g['tipo']}] {nome} > {g['titulo']} ({_s(g['leads'], 'lead', 'leads')})")
             linhas += [f"  - {p['o_que_houve']} {p.get('detalhe') or ''}".rstrip() for p in g["pontos"][:10]]
     if dados["motivos"]["lista"]:
-        linhas += ["", f"POR QUE QUEM TEM PERFIL AINDA NÃO FECHOU ({dados['motivos']['lidos']} conversas)"]
+        linhas += ["", f"POR QUE OS QUALIFICADOS AINDA NÃO FECHOU ({dados['motivos']['lidos']} conversas)"]
         linhas += [f"  - {m['nome']}: {m['n']}" for m in dados["motivos"]["lista"]]
     if dados["bons"]:
         linhas += ["", "BONS EXEMPLOS"] + [f"  - {b['o_que_houve']}" for b in dados["bons"][:20]]

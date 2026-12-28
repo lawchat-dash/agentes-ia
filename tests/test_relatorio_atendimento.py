@@ -536,3 +536,13 @@ def test_funil_explica_quem_assinou_depois_do_periodo():
     assert "depois de" not in pdf.visao(dados)["numeros"]["funil_sub"]
     funil = [*NUMEROS["funil"][:-1], {"nome": "Assinaram", "n": 6, "pct": 15.0}]
     assert pdf.visao(dados | {"numeros": NUMEROS | {"funil": funil}})["numeros"]["funil_sub"].endswith("2 assinaram depois de 18/12.")
+
+
+def test_foto_e_assunto_intimo_nao_vao_escritos_para_o_pdf():
+    """Achado no relatório do Fernando (28/12): a descrição da foto do CPF e o relato de internação saíram por inteiro no balão."""
+    from app.gestao import atendimento_pdf as ap
+    fala = lambda texto, tipo="texto", autor="lead": {"autor": autor, "tipo": tipo, "texto": texto, "em": "2026-12-19T15:37", "quando": "19/12 às 12h37"}          # noqa: E731
+    foto = ap._baloes([fala("A imagem é um comprovante de CPF em nome de Ana Modelo", "imagem")])
+    assert [b["texto"] for b in foto] == ["Mandou uma imagem"] and foto[0]["arquivo"]
+    assert ap._baloes([fala("Já tive problema com drogas e fui preso")]) == []
+    assert ap._baloes([fala("Estou com a mão presa e trabalho em casa")])[0]["texto"].startswith("Estou com a mão")
