@@ -19,7 +19,6 @@ from app.exportar_conversa import acesso, exemplo
 from app.exportar_conversa.servico import Exportador
 
 PRATA = "00000000-0000-4000-8000-000000000002"
-SEGREDO = "segredo-so-da-demonstracao"
 CONVERSAS = {c["sessao"]["id"]: c for c in (exemplo.com_ia(), exemplo.sem_ia(), exemplo.em_grupo(), exemplo.longa())}
 
 
@@ -83,20 +82,17 @@ class HelenaDemo:
 
 
 def criar_demo(espera_s: float = 0.25):
-    acesso.segredo = lambda: SEGREDO                            # a demonstração não lê configuração nenhuma do ambiente
     porteiro = acesso.Porteiro(BancoDemo(), criar_leitura=lambda _token: HelenaDemo(espera_s))
     app = criar_app(Exportador(porteiro, http=exemplo.http_de_mentira(), conferir_endereco=exemplo.sempre_publico))
 
-    def link(conta: str, atendimento: str, assinatura: str | None = None) -> str:
-        return (f"/?id_da_conta={conta}&id_do_atendimento={atendimento}&id_do_usuario=us-paula"
-                f"&assinatura={assinatura or acesso.assinar(conta, SEGREDO)}")
+    def link(conta: str, atendimento: str) -> str:
+        return f"/?id_da_conta={conta}&id_do_atendimento={atendimento}&id_do_usuario=us-paula"
 
     @app.get("/demo")
     async def situacoes() -> HTMLResponse:
         casos = [("Conversa com IA", link(exemplo.CONTA, "demo-com-ia")), ("Conversa sem IA", link(exemplo.CONTA, "demo-sem-ia")),
                  ("Grupo", link(exemplo.CONTA, "demo-grupo")), ("Conversa longa (3.000 mensagens)", link(exemplo.CONTA, "demo-longa")),
                  ("Conta no plano Prata", link(PRATA, "demo-com-ia")),
-                 ("Link sem permissão", link(exemplo.CONTA, "demo-com-ia", "0" * 32)),
                  ("Atendimento de outra conta", link(exemplo.CONTA, "outra-conta")),
                  ("Aberto fora do atendimento", link(exemplo.CONTA, "{sessionId}"))]
         return HTMLResponse("<!doctype html><meta charset=utf-8><title>Demonstração</title><body style='font:16px/2 sans-serif;"

@@ -204,34 +204,27 @@ No PDF, cada áudio, vídeo, documento e foto leva o link para ouvir ou abrir. O
 4. **Environment**:
    ```
    AGENTESIA_BANCO_URL=<a mesma do app ia>
-   AGENTESIA_EXPORTAR_SEGREDO=<um texto longo e aleatório, só deste app>
    ```
-   Para criar o texto: no **Console** de qualquer app que já está no ar, rode
-   `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Sem ele o app abre fechado: ninguém consegue usar.
+   Só isso: não tem chave nem segredo. Se `AGENTESIA_EXPORTAR_SEGREDO` ficou de antes, pode apagar.
 5. **Domains**: `exportar.seudominio.com.br`, HTTPS ligado, **porta 8000**.
 6. **Resources**: limite de memória de **1024 MB** (com menos, conversa longa pode derrubar o app) e **1 réplica só** (o PDF pronto fica na memória desta).
 7. **Deploy** e abra `https://exportar.seudominio.com.br/saude`. O esperado é
-   `{"ok": true, "app": "exportar", "acesso": "assinatura por conta"}` (com o link único, `"acesso": "chave única"`).
+   `{"ok": true, "app": "exportar", "acesso": "link único"}`.
 
 **Trocar o botão na Helena**
 
-Primeiro veja como é o botão antigo "Exportar PDF": cada conta tem o seu, ou é um só para todas?
-
-- **Cada conta tem o seu (mais seguro).** No **Console** do app `exportar`, rode o comando abaixo. Sai um link pronto para
-  cada conta do Ouro em diante; ponha cada um no botão da conta dele. Conta nova: rode de novo.
-- **É um só para todas.** No passo 4, troque `AGENTESIA_EXPORTAR_SEGREDO` por `AGENTESIA_EXPORTAR_CHAVE` (outro texto longo),
-  faça o deploy e rode o mesmo comando: sai um link único. Com os dois preenchidos, só o segredo vale.
+Um link só, igual para todas as contas, como o dos outros apps (sem chave e sem login):
 
 ```
-python -m app.exportar_conversa.links https://exportar.seudominio.com.br
+https://exportar.seudominio.com.br/?id_da_conta={{companyId}}&id_do_atendimento={{sessionId}}&id_do_usuario={{userId}}
 ```
 
-Antes de salvar, olhe um botão que já funciona: se nele os campos têm duas chaves (`{{sessionId}}`), use duas também.
-Depois abra uma conversa, clique no botão e gere um PDF.
-
-No link por conta, o de um escritório não abre a conversa de outro nem trocando os ids. No link único, a proteção é a chave
-mais o id da conversa, que não dá para adivinhar. Vazou um link? Troque o segredo (ou a chave), faça o deploy e refaça os
-botões: os antigos param na hora.
+Na tela da Helena (**Editar ação personalizada**), escreva o endereço e clique nos parâmetros **Id da conta**, **Id do
+atendimento** e **Id do usuário** depois de cada `=`.
+Depois abra uma conversa, clique no botão e gere um PDF. O servidor confere a conta, o plano e se o atendimento é daquela
+conta. Quem tiver o link já preenchido de uma conversa consegue abri-la: não repasse esse endereço para fora da equipe. Para
+mandar a conversa a alguém, use o **Copiar link** da tela do PDF pronto: ele esconde os ids, mostra só o que foi exportado
+até aquela hora e vale 30 dias. Não dá para cancelar um link antes; trocar a senha do banco invalida todos.
 
 Com o app novo funcionando em uma conta de cada tipo (com e sem IA), desligue o app antigo `exportarpdf`.
 
@@ -240,12 +233,11 @@ Com o app novo funcionando em uma conta de cada tipo (com e sem IA), desligue o 
 | A tela diz | O que é |
 |---|---|
 | Disponível a partir do plano Ouro | A conta está no Prata, no Bronze ou sem plano no painel. |
-| Link sem permissão | O link é de outra conta, ou o segredo mudou depois que ele foi gerado. Gere o link de novo, com o comando de **Trocar o botão na Helena**. |
-| Abra pelo atendimento | O botão não preencheu o id do atendimento: confira se o campo leva uma ou duas chaves (veja **Trocar o botão na Helena**). |
+| Abra pelo atendimento | O botão não preencheu o id do atendimento: confira os três parâmetros do endereço (veja **Trocar o botão na Helena**). |
 | Integração pendente | O escritório está sem o token da Helena, ou ela recusou (chave trocada ou sem o IP do servidor). |
 | Conta não ativa | O id da conta não está em nenhum escritório ativo do painel. |
+| Link não disponível | O link copiado passou dos 30 dias, ou a conta não está mais ativa no Ouro. Gere outro. |
 | Atendimento não encontrado | Esse atendimento não é dessa conta. Abra de novo pelo botão; se continuar, confira o token do escritório. |
-| App em configuração | Falta o `AGENTESIA_EXPORTAR_SEGREDO` (ou a `AGENTESIA_EXPORTAR_CHAVE`) no app. Preencha e faça o deploy. |
 | Muitas exportações agora | A conta já tem 3 PDFs entre o que está sendo gerado e a fila (sai um por vez em cada conta), ou passou de 30 em 10 minutos. É só esperar. |
 | Não deu certo agora | Falha passageira: a Helena não respondeu ou estava com muito uso. Se continuar, veja os logs do app. |
 

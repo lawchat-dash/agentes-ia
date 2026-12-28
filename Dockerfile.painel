@@ -1,4 +1,4 @@
-# App "painel" (Easypanel): front compilado (painel/dist) e API de gestão /api/*. Sem laços de fundo.
+# App "painel" (Easypanel): front compilado (painel/dist) e API de gestão /api/*. Não atende lead.
 # Build:  docker build -f Dockerfile.painel -t lawchat-painel .
 
 # ---- 1) build do front (React/Vite)
@@ -27,6 +27,9 @@ WORKDIR /srv
 # ffmpeg: converte vídeo gravado no navegador (WebM) ou do iPhone (MOV) para MP4, e áudio WAV/AAC para Ogg/Opus,
 # os formatos que o WhatsApp entrega (roteiro de gravação).
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+# Chromium sem tela: imprime os relatórios em PDF (app/relatorio_pdf). Se o pacote faltar, o painel sobe sem ele e a tela avisa.
+RUN (apt-get update && apt-get install -y --no-install-recommends chromium-headless-shell; rm -rf /var/lib/apt/lists/*) \
+ && (command -v chromium-headless-shell || echo "AVISO: sem chromium-headless-shell, os relatorios nao viram PDF")
 
 COPY requirements.txt /tmp/requirements.txt
 RUN grep -viE '^(pytest|pytest-asyncio)([=<>~ ]|$)' /tmp/requirements.txt > /tmp/requirements-prod.txt \

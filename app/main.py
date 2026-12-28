@@ -299,6 +299,8 @@ from app.gestao.rotas_log_plataforma import api as api_log_plataforma; app.inclu
 from app.gestao.rotas_placar import api as api_placar; app.include_router(api_placar)  # noqa: E402,E702  Superadmin > Placar da IA (qualidade, contratos e custo por semana)
 from app.gestao.rotas_placar_escritorios import api as api_placar_esc; app.include_router(api_placar_esc)  # noqa: E402,E702  Placar da IA > Performance dos escritórios (12/12)
 from app.gestao.relatorio_diario import api as api_relatorio_diario; app.include_router(api_relatorio_diario)  # noqa: E402,E702  Superadmin > Relatório diário (024)
+from app.relatorio_pdf.rotas import api as api_relatorios_pdf; app.include_router(api_relatorios_pdf)  # noqa: E402,E702  Superadmin > Configurações > Relatórios em PDF (038)
+from app.gestao.rotas_relatorios_atendimento import api as api_relatorios_atendimento; app.include_router(api_relatorios_atendimento)  # noqa: E402,E702  Superadmin > Configurações > Relatório de atendimento (039)
 from app.gestao.rotas_status import api as api_status; app.include_router(api_status)  # noqa: E402,E702  Superadmin > Status da plataforma (13/12)
 from app.gestao.rotas_relatorios import api as api_relatorios; app.include_router(api_relatorios)  # noqa: E402,E702  Relatórios: Dashboard e Rastreamento de campanhas
 from app.gestao.rotas_controle_ia import api as api_controle_ia; app.include_router(api_controle_ia)  # noqa: E402,E702  bolinha da IA na Central

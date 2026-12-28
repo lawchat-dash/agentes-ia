@@ -33,6 +33,7 @@ const TelaAdminPlacarEscritorios = lazy(() => import("./telas/AdminPlacarEscrito
 import { ABAS_MONITORAMENTO, ABAS_PRODUTOS, ComAbas } from "./componentes/AbasGrupo";
 const TelaAdminStatus = lazy(() => import("./telas/AdminStatus").then((m) => ({ default: m.TelaAdminStatus })));
 const TelaAdminConfiguracoes = lazy(() => import("./telas/AdminConfiguracoes").then((m) => ({ default: m.TelaAdminConfiguracoes })));
+const TelaRevisarRelatorio = lazy(() => import("./telas/relatorios/RevisarRelatorio").then((m) => ({ default: m.TelaRevisarRelatorio })));
 const TelaAdminFollowup = lazy(() => import("./telas/AdminFollowup").then((m) => ({ default: m.TelaAdminFollowup })));
 const TelaAgente = lazy(() => import("./telas/Agente").then((m) => ({ default: m.TelaAgente })));
 const TelaAgenteNovo = lazy(() => import("./telas/AgenteNovo").then((m) => ({ default: m.TelaAgenteNovo })));
@@ -284,6 +285,7 @@ function ComEstrutura() {
           <Route path="/admin/tempo-real" element={<TelaAdminTempoReal />} />
           <Route path="/admin/placar" element={<TelaAdminPlacar />} />
           <Route path="/admin/configuracoes/:secao?" element={<TelaAdminConfiguracoes />} />
+          <Route path="/admin/configuracoes/atendimento/:id" element={<TelaRevisarRelatorio />} />
           <Route path="/admin/relatorio-diario" element={<Navigate to="/admin/configuracoes/relatorio" replace />} />
           <Route path="/admin/placar/escritorios" element={<TelaAdminPlacarEscritorios />} />
           <Route path="/admin/cobranca" element={<TelaAdminCobranca />} />
