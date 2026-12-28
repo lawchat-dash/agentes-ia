@@ -20,13 +20,17 @@ import asyncio
 import hashlib
 import io
 import json
+import logging
 import re
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from app.canal.zapsign import (LIMITE_PDF, USER_AGENT, Assinante, DocumentoZapSign, ErroZapSign, _data, _inteiro)
+
+log = logging.getLogger("agentesia.tramitasign")
 
 URL_BASE = "https://planilha.tramitacaointeligente.com.br/api"
 EVENTOS = ["envelope.signed", "envelope.completed", "envelope.canceled", "envelope.failed"]
@@ -134,6 +138,21 @@ def _telefone(valor: Any) -> str | None:
     return d if len(d) in (10, 11) else None
 
 
+def com_o_telefone_certo(texto: str, telefone: Any) -> str:
+    """27/12 (5 contratos assinados do Frederico Martins): a variável de telefone do TramitaSign sai com o 55 do país no
+    lugar do DDD e sem o fim do número: "(55) 21987-6543". Troca só esse número; o dia em que eles corrigirem, não acha nada."""
+    certo = _telefone(telefone)
+    if not certo:
+        return texto
+
+    def trocar(m: re.Match[str]) -> str:
+        cortado = re.sub(r"\D", "", m[0])
+        if len(cortado) >= len(certo) + 2 or not f"55{certo}".startswith(cortado):
+            return m[0]
+        return f"({certo[:2]}) {certo[2:-4]}-{certo[-4:]}"
+    return re.sub(r"\(55\)\s?\d{4,5}-\d{4}(?!\d)", trocar, texto)
+
+
 def _informado(valor: Any) -> str:
     texto = str(valor or "").strip()
     return "" if texto.lower() == _NAO_INFORMADO else texto
@@ -167,6 +186,9 @@ class TramitaSign:
         self._url = url_base.rstrip("/")
         self._http = http or httpx.AsyncClient(timeout=45)
         self.id_usuario = id_usuario
+
+    async def fechar(self) -> None:
+        await self._http.aclose()
 
     @property
     def chave_cache(self) -> str:
@@ -222,6 +244,26 @@ class TramitaSign:
         except (KeyError, TypeError, ValueError) as erro:
             raise ErroZapSign("fora_do_ar", "o TramitaSign não devolveu o cliente criado") from erro
 
+    async def _corrigir_telefone(self, documento: dict[str, Any], telefone: Any) -> None:
+        """Nunca impede o contrato: se não der para corrigir, ele segue como o TramitaSign escreveu."""
+        for leitura in range(2):
+            texto = str(documento.get("content") or "")
+            novo = com_o_telefone_certo(texto, telefone)
+            if novo == texto or documento.get("lock_version") is None:
+                return
+            try:
+                await self._pedir("PATCH", f"v1/documentos/{documento['id']}", tentativas=2,
+                                  json={"document": {"content": novo, "lock_version": documento["lock_version"]}})
+                return
+            except ErroZapSign as erro:
+                if leitura or erro.status != 409:                 # 409 = já corrigido numa tentativa anterior: relê e confere
+                    log.warning("telefone do contrato não foi corrigido no TramitaSign (%s %s)", erro.motivo, erro.status)
+                    return
+            try:
+                documento = (await self._pedir("GET", f"v1/documentos/{documento['id']}", tentativas=2) or {}).get("document") or {}
+            except ErroZapSign:
+                return
+
     async def criar_de_modelo(self, *, id_modelo: str, id_externo: str, nome: str, telefone: str | None, email: str | None,
                               variaveis: list[tuple[str, str]], pais: str = "55", dados: dict[str, Any] | None = None,
                               acao: str | None = None, envelope: str | None = None,
@@ -253,6 +295,7 @@ class TramitaSign:
         faltam = sorted(v for v in em_branco if not v.startswith("cliente_") or campo_do_cliente(v) in set(obrigatorios) - {"rg"})
         if faltam:
             raise ErroZapSign("dados_em_branco", "o contrato sairia em branco em: " + ", ".join(faltam))
+        await asyncio.gather(*(self._corrigir_telefone(r["document"], dados.get("telefone") or telefone) for r in criados))
         rascunho = await self._pedir("POST", "v2/assinaturas", tentativas=2, acao=acao, json={"envelope": {
             "user_id": self.id_usuario, "name": f"Documentos para assinatura - {nome}"[:200], "block_id": blocos[0],
             "signers": [{"signer_type": "customer", "customer_id": cliente}]}}) or {}
@@ -285,6 +328,25 @@ class TramitaSign:
     # ------------------------------------------------------------------ leitura
     async def documento(self, token_documento: str) -> DocumentoZapSign:
         return _documento(await self._envelope(token_documento))
+
+    async def assinantes_dos_links(self, codigos: set[str]) -> dict[str, Assinante]:
+        """{código do link (.../assinar/<código>): assinante}, com a data em que o envelope terminou. A API não busca pelo
+        link: percorre a lista de envelopes até achar todos. Código ausente = de outra conta ou cancelado."""
+        saida: dict[str, Assinante] = {}
+        for pagina in range(1, 11):
+            if not codigos - saida.keys():
+                break
+            dados = await self._pedir("GET", "v2/assinaturas", tentativas=2, params={"per_page": 100, "page": pagina}) or {}
+            for e in dados.get("envelopes") or []:
+                fim = max((d for d in (_data(x.get("finished_at")) for x in e.get("documents") or []) if d), default=None) or _data(e.get("updated_at"))
+                brutos = [s for s in e.get("signers") or [] if isinstance(s, dict)]
+                for bruto, quem in zip(brutos, _documento(e).assinantes):
+                    codigo = str(bruto.get("uuid") or "").lower()
+                    if codigo in codigos:
+                        saida[codigo] = replace(quem, assinou_em=fim if quem.status == "signed" else None)
+            if pagina >= _inteiro((dados.get("pagination") or {}).get("pages") or 1):
+                break
+        return saida
 
     async def modelos(self) -> list[dict[str, Any]]:
         """Modelos de documento do escritório (também serve para testar a chave)."""

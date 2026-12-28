@@ -52,6 +52,34 @@ _SO_CORTESIA = re.compile(r"^(?:\W|_|ok|okay|blz|beleza|obrigad[oa]|obg|valeu|vl
 HORAS_DEPOIS_DO_LEMBRETE_DE_ASSINATURA = 3.0
 
 
+# O "sim" a uma pergunta do atendimento é resposta, não cortesia: o lead voltou a conversar.
+_ACEITOU_A_PERGUNTA = re.compile(r"^(?:sim|pode|quero|claro|aceito|vamos|bora|podemos|com certeza)\b")
+
+
+def _so_cortesia(texto: Any) -> bool:
+    from app.cerebro import espera
+
+    return bool(_SO_CORTESIA.match(regras._sem_acento(str(texto or "")).strip())) or espera.so_confirmou(texto)
+
+
+def _voltou_a_conversar(mensagens: list[Any], desde: datetime) -> bool:
+    """Depois do pedido de tempo, o lead disse algo além de "ok" e "obrigado"? 27/12 (Sousa & Costa 35137c7c): "Obgdo 🙌" acabava
+    com a pausa, e o lembrete do contrato saiu antes da hora que ele tinha marcado."""
+    from app.cerebro import espera
+
+    perguntou = False
+    for m in mensagens:
+        texto = str(m["texto"] or "")
+        if m.get("autor", "lead") != "lead":
+            perguntou = perguntou or espera.pergunta_do_roteiro(texto)
+            continue
+        if not _so_cortesia(texto) or perguntou and _ACEITOU_A_PERGUNTA.match(regras._sem_acento(texto).strip()) \
+                or espera.so_saudacao(texto) and m.get("enviada_em") and m["enviada_em"] - desde >= timedelta(hours=2):
+            return True
+        perguntou = False
+    return False
+
+
 async def pausa_do_lead_ate(conexao: Any, id_lead: Any, agora_: datetime | None = None) -> datetime | None:
     """Fim da pausa que o lead pediu ("até a tarde te respondo", evento pausa_temporaria do turno) se ela ainda vale:
     não venceu e, depois dela, o lead só mandou cortesia ("ok", "obrigado"). None = sem pausa valendo. É a mesma pausa
@@ -75,9 +103,9 @@ async def pausa_do_lead_ate(conexao: Any, id_lead: Any, agora_: datetime | None 
     if horas <= 0 or fim <= (agora_ or agora()):
         return None
     depois = await conexao.fetch(
-        """select coalesce(nullif(btrim(texto), ''), texto_extraido) as texto from agentesia_mensagens
-           where id_lead = $1::uuid and autor = 'lead' and enviada_em > $2""", str(id_lead), linha["criado_em"])
-    if any(not _SO_CORTESIA.match(regras._sem_acento(d["texto"] or "").strip()) for d in depois):
+        """select autor, coalesce(nullif(btrim(texto), ''), texto_extraido) as texto, enviada_em from agentesia_mensagens
+           where id_lead = $1::uuid and enviada_em > $2 order by enviada_em""", str(id_lead), linha["criado_em"])
+    if _voltou_a_conversar(depois, linha["criado_em"]):
         return None                                   # o lead voltou a conversar: a pausa acabou
     return fim
 
@@ -376,17 +404,17 @@ async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime
                                          fala_do_lead=lead["ultima_mensagem_lead_em"])
         if quando is None:
             return None
-        passo = 0
+        passo, sem_pausa = 0, quando
         maior = max((p.apos_horas for p in config.passos), default=0)
-        if pausa_antes and pausa_antes > quando + timedelta(hours=maior) and _SO_CORTESIA.match(regras._sem_acento(ultima or "").strip()):
+        if pausa_antes and pausa_antes > quando + timedelta(hours=maior) and _so_cortesia(ultima):
             quando = pausa_antes            # pausa pedida pelo lead continua: só cortesia depois dela
         if (fim_da_pausa := await pausa_do_lead_ate(conexao, id_lead)) and fim_da_pausa > quando:
             # 14/12 (Elson, b365da17): "Vou abrir na hora do almoço" (pausa de 4 h) + "Ok" e o follow-up voltou para 1 h
             # depois (a regra acima só guarda pausa mais longa que a cadência). Pausa curta também vale até o fim.
             quando = fim_da_pausa
-            if quando - base >= timedelta(hours=regras.HORAS_OUTRO_DIA - 1):
-                passo = regras.passo_de_outro_dia(config)     # "segunda a gente fala" + "ok": continua o de 24 h, na segunda
-                quando = regras.ajustar_ao_horario(quando, config, str(id_lead))
+        if quando != sem_pausa and quando - base >= timedelta(hours=regras.HORAS_OUTRO_DIA - 1):
+            passo = regras.passo_de_outro_dia(config)     # "segunda a gente fala" + "ok": continua o de 24 h, na segunda
+            quando = regras.ajustar_ao_horario(quando, config, str(id_lead))
         await conexao.execute(
             """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para)
                values ($1, $2, $3, $6, $4, $5)""", lead["id_escritorio"], lead["id"], lead["id_agente"], base, quando, passo)
@@ -1095,7 +1123,20 @@ class Disparador:
                                                where z.id_lead = $1 and z.tipo = 'memoria_zerada'), '-infinity'::timestamptz)
                order by enviada_em desc limit $2""",
             id_lead, HISTORICO)
-        return [dict(m) for m in reversed(linhas)]
+        historico = [dict(m) for m in reversed(linhas)]
+        if len(historico) >= HISTORICO and not agente_fu.honorarios_apresentados(historico):
+            # 27/12: em conversa longa, os honorários ditos antes das últimas 40 mensagens contavam como não ditos, e o
+            # follow-up oferecia a explicação de novo (48 vezes em 10 dias). A fala que os explicou entra no começo.
+            antigas = await self._pool.fetch(
+                """select autor, coalesce(texto_extraido, texto) as texto, enviada_em as quando from agentesia_mensagens
+                   where id_lead = $1 and autor <> 'lead' and coalesce(texto_extraido, texto) is not null and enviada_em < $2
+                     and registrada_em > coalesce((select max(z.criado_em) from agentesia_eventos z
+                                                   where z.id_lead = $1 and z.tipo = 'memoria_zerada'), '-infinity'::timestamptz)
+                   order by enviada_em""", id_lead, historico[0]["quando"])
+            antigas = [dict(m) for m in antigas]            # a fala sozinha, ou a mídia sem nome com a pergunta de conferência
+            trechos = [antigas[max(0, i - n):i + 1] for n in (0, 3) for i in range(len(antigas))]
+            historico = next((t for t in trechos if agente_fu.honorarios_apresentados(t)), []) + historico
+        return historico
 
     def _nome_modelo(self, lead: dict[str, Any], config: regras.Config) -> str:
         return config.modelo or (lead["config_agente"].get("modelos") or {}).get("followup") or self._modelo_padrao

@@ -134,9 +134,11 @@ async def test_a_ia_leva_o_lead_do_sdr_ao_contrato_assinado(e2e: Cenario):
     assert _tem(e2e, "InsertIfNotExists", ETIQUETAS["closer"]) and _tem(e2e, "DeleteIfExists", ETIQUETAS["sdr"])
     assert _nota(e2e, "closer") == 1
 
-    # Closer -> Contratos
+    # Closer -> Contratos: sem os honorários ditos a passagem espera, e o lead vê as condições (27/12)
     await e2e.chega(e2e.do_lead("gostei, quero seguir"))
     assert linhas["closer"] in e2e.pedidos("etapa")[-1]["sistema"]          # quem respondeu foi o Closer
+    assert (await e2e.lead())["etapa"] == "closer" and e2e.helena.textos()[-1] == "Podemos seguir nessas condições?"
+    await e2e.chega(e2e.do_lead("sim, quero seguir"))
     assert (await e2e.lead())["etapa"] == "contratos"
     assert catalogo.tem_frase(e2e.helena.textos()[-3:], frase_contratos)
     assert e2e.helena.cards[card] == COLUNAS["contratos"] and _nota(e2e, "contratos") == 1
