@@ -2560,11 +2560,16 @@ class Atendimento:
         # bairro ou referência, e cede lugar (o bairro junto). Rua que bate com a do CEP fica como o lead escreveu.
         rua_cep = _palavras_do_endereco(endereco.logradouro)
         if fatos.get("endereco") and rua_cep and not (_palavras_do_endereco(fatos["endereco"]) & rua_cep):
+            if re.match(r"(?i)\s*(?:rua|r\.|avenida|av\b|travessa|alameda|estrada|rodovia)", str(fatos["endereco"])):
+                situacao["valor"]["rua_do_lead"] = str(fatos["endereco"])    # 28/12: ele escreveu outra rua; a IA pergunta qual vale
             return [{"chave": k, "valor": v, "trecho": trecho, "fonte": "sistema"} for k, v in novos.items()
                     if v and (k in ("endereco", "bairro") or vazio(k))] + [situacao]
         # A cidade vem do CEP agora: a UF que já estava gravada não é do endereço (veio da naturalidade, "nasceu em
         # Montes Claros/MG"); vale a do CEP. Reteste BPC de 26/11: contrato com "São Paulo/MG".
-        troca_uf = bool(vazio("cidade") and endereco.uf and normalizar_uf(fatos.get("uf")) not in (None, endereco.uf))
+        # 28/12: a cidade nova ficou com a UF da cidade antiga e o contrato foi assinado com o estado errado. Mesma cidade e UF
+        # diferente: vale a UF do CEP.
+        mesma_cidade = not cidades_diferentes(fatos.get("cidade"), endereco.cidade, endereco.uf)
+        troca_uf = bool((vazio("cidade") or mesma_cidade) and endereco.uf and normalizar_uf(fatos.get("uf")) not in (None, endereco.uf))
         return [{"chave": k, "valor": v, "trecho": trecho, "fonte": "sistema"} for k, v in novos.items()
                 if v and (vazio(k) or (k == "uf" and troca_uf))] + [situacao]
 

@@ -138,6 +138,12 @@ class ControleDeRajada:
         return not variado or len(fila) > regras.rajada_mensagens * MULTIPLO_TEXTO_VARIADO
 
 
+def _marca_da_midia(evento: Evento) -> str | None:
+    """28/12: as fotos dos laudos mandadas de uma vez contavam como a mesma mensagem repetida, e a IA saiu por 1 hora. Cada
+    arquivo vale como mensagem diferente: um lote de documentos é gente, até MULTIPLO_TEXTO_VARIADO vezes o limite."""
+    return f"[{evento.tipo}] {evento.id_externo}" if evento.id_externo else None
+
+
 @dataclass
 class Decisao:
     responder: bool                      # agenda o turno da IA
@@ -158,7 +164,7 @@ def decidir(evento: Evento, regras: Regras, rajada: ControleDeRajada, agora: dat
         return Decisao(False, "mensagem_atrasada", detalhe=f"{atraso} min",
                        avisar=f"Mensagem chegou {atraso} min depois de enviada; a IA não respondeu para não falar fora de hora.")
     if rajada.registrar(f"{evento.numero_canal}:{evento.numero_lead}", regras,
-                        texto=evento.texto if evento.tipo == "texto" else None):
+                        texto=evento.texto if evento.tipo == "texto" else _marca_da_midia(evento)):
         return Decisao(False, "rajada", pausar_lead=True,
                        avisar=f"Mais de {regras.rajada_mensagens} mensagens em {int(regras.rajada_segundos)} s: "
                               "a IA saiu da conversa por 1 hora (parece robô ou spam) e responde a última mensagem "

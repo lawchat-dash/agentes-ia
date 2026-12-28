@@ -559,6 +559,7 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
                                     "pergunta": resposta_curta.ultima_pergunta(historico)[-200:]})
     texto_lead = normalizar(" ".join(novas))
     _servidor_pelo_regime(extracao, historico, novas, aceitas | extras, normalizar)
+    _desconto_em_folha(extracao, historico, novas, aceitas | extras, normalizar)
     # Advogado de antes não é advogado de hoje (tickets TK-1557, TK-1589, TK-1361, TK-1552: "a advogada mexeu, foi negado
     # e eu falei pra ela deixar quieto" desqualificava). Só fica "sim" se o lead não disse que acabou.
     motivo_adv = ("advogado_de_antes" if _ADVOGADO_DE_ANTES.search(texto_lead) and not _ADVOGADO_HOJE.search(texto_lead)
@@ -914,6 +915,32 @@ PERGUNTA_DO_REGIME = re.compile(r"\binss\b.{0,80}\b(?:instituto|regime proprio|p
                                 r"\b(?:instituto|regime proprio|previdencia propria)\b.{0,80}\binss\b")
 _ERA_INSS = re.compile(r"\b(?:inss|era (?:o )?inss|descontava (?:o )?inss|desconta (?:o )?inss)\b")
 _NAO_SABE_REGIME = re.compile(r"\bnao (?:sei|lembro|faco ideia|tenho certeza)\b")
+
+
+# 28/12: "Na época do acidente, você pagava o INSS por conta própria?" + "meu salário vem com desconto do INSS" é
+# emprego com INSS (contratada da prefeitura); a conta usou a saída do emprego antigo e dispensou quem estava coberta.
+_PERGUNTA_DA_DATA = re.compile(r"\b(?:epoca|data|dia|quando|momento)\b.{0,25}\bacident\w*.{0,80}\b(?:inss|carteira|registr\w*)\b|"
+                               r"\b(?:inss|carteira|registr\w*)\b.{0,80}\b(?:epoca|data|dia|quando|momento)\b.{0,25}\bacident\w*")
+_DESCONTO_EM_FOLHA = re.compile(
+    r"\b(?:pagamento|salario|folha|contracheque|holerite)\b.{0,40}\bdescont\w*\b.{0,20}\binss\b|"
+    r"\bdescont\w*\b.{0,20}\binss\b.{0,40}\b(?:pagamento|salario|folha|contracheque|holerite)\b|"
+    r"\binss\b.{0,25}\bdescontad\w*\b.{0,40}\b(?:pagamento|salario|folha|contracheque|holerite)\b")
+_NAO_E_FOLHA = re.compile(r"\b(?:nao|nunca|sem|aposent\w*|beneficio|bpc|loas|pensao|depois do acidente|hoje em dia|agora)\b")
+
+
+def desconto_em_folha(texto: Any) -> bool:
+    return bool(_DESCONTO_EM_FOLHA.search(normalizar(str(texto or ""))))
+
+
+def _desconto_em_folha(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], aceitas: set[str],
+                       normalizar: Callable[[str], str]) -> None:
+    fala = normalizar(" ".join(novas))
+    if "vinculo_na_data" not in aceitas or any("?" in str(n) for n in novas) or not _DESCONTO_EM_FOLHA.search(fala) \
+            or _NAO_E_FOLHA.search(fala) or REGIME_PROPRIO.search(fala) \
+            or not _PERGUNTA_DA_DATA.search(normalizar(resposta_curta.ultima_pergunta(historico))):
+        return
+    extracao.fatos = [f for f in extracao.fatos if f.chave not in ("vinculo_na_data", "contribuiu_por_conta_propria")]
+    extracao.fatos.append(FatoExtraido("vinculo_na_data", "clt", " ".join(novas)[:120]))
 
 
 def _servidor_pelo_regime(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], aceitas: set[str],

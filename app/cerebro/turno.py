@@ -990,6 +990,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             _sequela_so_da_fratura(entrada, saida)
             _documento_medico_pela_resposta(entrada, saida)
             _saida_recente_pela_fala(entrada, saida)
+            _auxilio_doenca_pelo_sim(entrada, saida)
+            _emprego_com_desconto(saida)
             _aposentadoria_pedida_pela_fala(entrada, saida)
             _advogado_pela_fala(entrada, saida)
             _invalidez_pela_fala(entrada, saida)
@@ -1173,7 +1175,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     # presencial e a IA seguiu pedindo o nome para o contrato. Pedido explícito de ir ao escritório vale sem o extrator
     # (na 1ª vez a IA quebra a objeção; na 2ª, a equipe assume, como os outros pedidos presenciais).
     quer_ir_ao_escritorio = _quer_ir_ao_escritorio(entrada.novas)
-    if quer_ir_ao_escritorio and "atendimento_presencial" not in extracao.sinais:
+    a_marcar = _visita_a_marcar(entrada.novas)
+    if (quer_ir_ao_escritorio or a_marcar) and "atendimento_presencial" not in extracao.sinais:
         extracao.sinais = [*extracao.sinais, "atendimento_presencial"]
     # Dono (14/12, Julio Cesar da Laura): "manda em áudio porque eu não sei ler" e a IA seguiu escrevendo. Dito com
     # todas as letras, vale sem depender do extrator nem do auditor.
@@ -1221,18 +1224,18 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
         # 17/12 (dono, Sousa & Costa 2f4801c8): já tinha pedido para falar com alguém ("onde fica o escritório?
         # queria conversar com vocês") e depois "posso ir segunda feira no escritório": a equipe assume (Análise Humana).
-        visita_marcada = bool(quer_ir_ao_escritorio and _DIA_DA_VISITA.search(quer_ir_ao_escritorio))
+        visita_marcada = a_marcar or bool(quer_ir_ao_escritorio and _DIA_DA_VISITA.search(quer_ir_ao_escritorio))
         sem_pausa = tuple(s for s in SEM_PAUSA if not (s == "atendimento_presencial" and (
             entrada.fatos.get(MARCA_PRESENCIAL) or presencial_para_dados or visita_marcada
             or (quer_ir_ao_escritorio and entrada.fatos.get(MARCA_PEDIU_PESSOA)))))
-        if (presencial_para_dados or quer_ir_ao_escritorio) and "atendimento_presencial" not in validos:
+        if (presencial_para_dados or quer_ir_ao_escritorio or a_marcar) and "atendimento_presencial" not in validos:
             validos = [*validos, "atendimento_presencial"]
             saida.sinais = validos
         # "Manda um áudio": com o áudio gravado da objeção no produto, a IA responde com ele em vez de pausar.
         from app.cerebro.sinais import tem_audio_de_pedido
         # Mas "manda áudio porque não sei ler" é outro caso: a equipe assume (notificação de não sabe ler, IA pausada).
         audio_de_novo = False
-        pedido_de_audio = normalizar_texto(" ".join(entrada.novas))
+        pedido_de_audio = normalizar_texto(" ".join(situacoes.sem_conteudo_de_midia(t) for t in entrada.novas))
         if "quer_audio" in validos and "nao_sabe_ler" not in validos and (
                 _NAO_SABE_LER.search(pedido_de_audio) or _SO_RESPONDE_POR_AUDIO.search(pedido_de_audio)) \
                 and not _so_outra_pessoa_nao_le(entrada):
@@ -4675,13 +4678,21 @@ _AMEACOU_O_ESCRITORIO = re.compile(r"\bvou (?:te |os |lhes? |voces? )?(?:denunci
                                    r"inss|medic\w+|hospital|banco|vizinh\w+|ex|marido|mulher|motorista|seguradora))")
 
 
+# 28/12: "não estou dizendo que vocês são golpistas" pausou a IA de um lead muito interessado. Negado ou em dúvida
+# ("será que vocês são golpistas?") não é xingamento.
+_NAO_ESTA_XINGANDO = re.compile(
+    r"\b(?:(?:jamais|nunca|nao)(?: \w+){0,3}? (?:diz\w*|dis\w+|fal\w+|cham\w+|ach\w+|pens\w+|acus\w+|acredit\w+)|longe de mim|sera que|nao sei se|"
+    r"medo de(?: que)?|(?:pra|para) (?:saber|ver) se)\b(?: que)?(?: \w+){0,2}? "
+    r"voces? (?:sao|e|sejam|seja|fossem) (?:uns |um |uma )?(?:ladr\w+|golpistas?|bandid\w+|safad\w+|vagabund\w+)")
+
+
 def lead_hostil(novas: list[str]) -> str | None:
     """Xingamento dirigido, gesto obsceno ou ameaça de denunciar/processar o escritório. Devolve o tipo ou None."""
     bruto = _do_proprio_lead([str(t or "") for t in novas])
     if "\U0001F595" in bruto:
         return "gesto"
     fala = normalizar_texto(bruto)
-    if _XINGOU.search(fala):
+    if _XINGOU.search(_NAO_ESTA_XINGANDO.sub(" ", fala)):
         return "ofensa"
     return "ameaca" if _AMEACOU_O_ESCRITORIO.search(fala) else None
 
@@ -6539,7 +6550,10 @@ def _nao_sabe_ler_pela_fala(entrada: Entrada) -> str | None:
     """Trecho em que o lead, nas mensagens novas, diz com todas as letras que não sabe ler (ou None)."""
     if caso_do_contrato.nao_le_e_de_quem_recebe(entrada):
         return None
-    return _nao_le_de_quem_fala(normalizar_texto(_do_proprio_lead(entrada.novas)))
+    from app.cerebro.extrator import sem_conteudo_de_midia
+
+    # 28/12: "não dá para lê-los" estava na descrição da foto do laudo, escrita pelo sistema.
+    return _nao_le_de_quem_fala(normalizar_texto(_do_proprio_lead([sem_conteudo_de_midia(str(t or "")) for t in entrada.novas or []])))
 
 
 def _so_falou_da_vista(entrada: Entrada) -> bool:
@@ -9032,8 +9046,16 @@ def _desqualifica_por_documento(entrada: Entrada, produto: Any, saida: Saida, de
             or _recusou_ou_vai_pensar(entrada) or _fora_do_periodo(entrada, saida, regras) \
             or _outro_acidente_em_aberto(produto, saida):
         return False
-    return str(fatos.get("documento_medico") or "") == "nao" or any(
+    return (str(fatos.get("documento_medico") or "") == "nao" and not _sem_inss_na_data(fatos)) or any(
         _CITA_O_DOCUMENTO_MEDICO.search(normalizar_texto(t or "")) for t in textos)
+
+
+def _sem_inss_na_data(fatos: dict[str, Any]) -> bool:
+    """28/12: sem registro na data, sem pagar por conta própria e sem saída de emprego antes. O motivo da dispensa é este, não o
+    documento; a trava recusava e o lead recebeu quatro vezes a mesma frase vazia no dia."""
+    return str(fatos.get("vinculo_na_data") or "") == "empregado_sem_registro" and str(
+        fatos.get("contribuiu_por_conta_propria") or "") == "nao" and not any(
+        fatos.get(c) not in (None, "") for c in ("demissao_ano", "demissao_mes", "demissao_meses_antes_do_acidente"))
 
 
 # Ticket de 21/12 (Meire 25406f6c): "eu tinha acabado de sair dessa empresa" responde a data da saída (menos de um mês
@@ -9049,11 +9071,37 @@ def _saida_recente_pela_fala(entrada: Entrada, saida: Saida) -> None:
             fatos.get(c) not in (None, "") for c in ("demissao_meses_antes_do_acidente", "demissao_ano")):
         return
     for texto in entrada.novas or []:
-        if _ACABADO_DE_SAIR.search(_so_a_fala_do_lead(texto)):
-            saida.fatos_novos.append({"chave": "demissao_meses_antes_do_acidente", "valor": 1,
+        fala = _so_a_fala_do_lead(texto)
+        meses = 1 if _ACABADO_DE_SAIR.search(fala) else situacoes.meses_da_saida_ao_acidente(fala)
+        if meses:
+            saida.fatos_novos.append({"chave": "demissao_meses_antes_do_acidente", "valor": meses,
                                       "trecho": str(texto).strip()[:200], "fonte": "extrator"})
-            fatos["demissao_meses_antes_do_acidente"] = 1          # 0 quer dizer "ainda estava no emprego"
+            fatos["demissao_meses_antes_do_acidente"] = meses      # 0 quer dizer "ainda estava no emprego"
             return
+
+
+def _emprego_com_desconto(saida: Saida) -> None:
+    """28/12: o lead disse que o pagamento vem com desconto do INSS na data do acidente (extrator._desconto_em_folha). A saída do
+    emprego antigo não vale mais: com ela a conta dava "não coberta" e a lead foi dispensada."""
+    from app.cerebro.extrator import desconto_em_folha
+
+    novo = next((f for f in saida.fatos_novos if f.get("chave") == "vinculo_na_data" and f.get("valor") == "clt"), None)
+    if not novo or not desconto_em_folha(novo.get("trecho")):
+        return
+    for chave in ("demissao_ano", "demissao_mes", "demissao_meses_antes_do_acidente", "seguro_desemprego"):
+        if saida.fatos_depois.get(chave) not in (None, ""):
+            saida.fatos_novos.append({"chave": chave, "valor": "", "trecho": "(emprego com INSS na data do acidente)", "fonte": "sistema"})
+            saida.fatos_depois[chave] = ""
+
+
+def _auxilio_doenca_pelo_sim(entrada: Entrada, saida: Saida) -> None:
+    """28/12: "Sim, fui afastado" à pergunta do auxílio-doença não valeu como sim, a IA perguntou de novo e o
+    lead sumiu."""
+    if saida.fatos_depois.get("auxilio_doenca") not in (None, ""):
+        return
+    if dito := situacoes.sim_ao_auxilio_doenca(entrada.historico, entrada.novas):
+        saida.fatos_novos.append({"chave": "auxilio_doenca", "valor": "sim", "trecho": dito, "fonte": "extrator"})
+        saida.fatos_depois["auxilio_doenca"] = "sim"
 
 
 # Ticket de 21/12 (Cláudio 36a529c0): "a tela ainda não deixa você finalizar?" / "Não" e a IA respondeu "Que bom, quando
@@ -9138,6 +9186,8 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
             linhas.append(situacoes.linha_contrato_que_nao_existe(entrada.historico, entrada.novas,
                                                                   entrada.fatos_sistema.get("contrato")))
     linhas.append(saida.contexto.get("cep_do_endereco_antigo"))
+    if etapa in ("contratos", "assinatura"):
+        linhas.append(situacoes.linha_copia_do_contrato(entrada.novas))
     if etapa in ("sdr", "periododegraca", "closer", "contratos"):       # causas de 24/12
         linhas.append(situacoes.linha_combinado_da_equipe(_conversa_toda(entrada)))
         linhas.append(situacoes.linha_oab_sem_cadastro(entrada.novas, (entrada.conhecimento or {}).get("dados_escritorio")))
@@ -9148,6 +9198,9 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
     if familia == "auxilio_acidente":
         if venda:
             linhas.append(situacoes.linha_quanto_recebo(entrada.novas))
+        if _familia(produto) == "auxilio_acidente" and etapa in ("sdr", "periododegraca", "closer", "contratos", "assinatura"):
+            linhas.append(situacoes.linha_prescricao(entrada.novas))
+            linhas.append(situacoes.linha_medo_de_perder(entrada.novas, saida.fatos_depois, entrada.historico))
         if _familia(produto) == "auxilio_acidente" and situacoes.medo_do_emprego(entrada.novas):
             linhas.append(situacoes.LINHA_MEDO_DO_EMPREGO)
         if etapa in ("sdr", "periododegraca"):
@@ -13596,7 +13649,7 @@ _ENTREGAR = re.compile(r"\b(?:passar|passo|entregar|entrego|levar|levo|mostrar|m
 
 # 17/12 (Sousa & Costa 2f4801c8): "posso ir segunda feira no escritório" (o dia no meio) não contava.
 _IR_AO_ESCRITORIO = re.compile(
-    r"\b(?:ir|passar|comparecer|levar)\s+(?:(?:ate\s+)?(?:ai|la)\b|(?:\w+\s+){0,3}?(?:no|ao|ate o|la no|ai no)\s+"
+    r"\b(?:ir|iria|passar|comparecer|levar)\s+(?:(?:ate\s+)?(?:ai|la)\b|(?:\w+\s+){0,3}?(?:no|ao|ate o|la no|ai no)\s+"
     r"(?:seu |teu |vosso |de voces |da doutora |do doutor |da senhora |do senhor )?escritorio)")
 # Dia ou hora proposto para ir: é visita a marcar, a equipe assume já (17/12, dono).
 _DIA_DA_VISITA = re.compile(r"\b(?:segunda|terca|quarta|quinta|sexta|sabado|domingo|amanha|depois de amanha|hoje a tarde|"
@@ -13604,6 +13657,21 @@ _DIA_DA_VISITA = re.compile(r"\b(?:segunda|terca|quarta|quinta|sexta|sabado|domi
 _INTENCAO_DE_IR = re.compile(r"\b(?:quero|queria|gostaria|prefiro|preferia|tenho que|tenho de|preciso|posso|pode ser|"
                              r"da (?:pra|para)|marcar|agendar|vou|iria|so faco|so assino)\b")
 _NAO_QUER_IR = re.compile(r"\bnao (?:preciso|precisa|vou|quero|tenho que|da (?:pra|para)|posso)\b")
+
+
+# 28/12 (três leads bons no mesmo dia): pedir um horário, pedir um dia para conversar ao vivo e recusar
+# o WhatsApp. É visita a marcar, ou quem só aceita presencial: insistir no WhatsApp perdeu os três. A equipe assume já.
+_MARCAR_A_VISITA = re.compile(r"\b(?:marcar|marca|marcarmos|agendar|agenda)\b(?: \w+){0,3}? (?:horario|hora|dia|visita|reuniao)\b")
+_SO_PRESENCIAL = re.compile(
+    r"\bnao (?:quero|pretendo|vou|aceito|gosto de|gostaria de)(?: \w+){0,4}? (?:pelo|por|no) (?:whats\w*|zap|mensagem|celular|telefone|internet)\b|"
+    r"\bso (?:\w+ ){0,3}?(?:pessoalmente|presencial\w*)\b")
+
+
+def _visita_a_marcar(novas: list[str]) -> bool:
+    fala = normalizar_texto(_do_proprio_lead([str(t or "") for t in novas or []]))
+    presencial = _quer_ir_ao_escritorio(novas) or re.search(r"\b(?:pessoalmente|presencial\w*|no escritorio|ao escritorio)\b", fala)
+    return bool(presencial and not _NAO_QUER_IR.search(_SO_PRESENCIAL.sub(" ", fala))
+                and (_MARCAR_A_VISITA.search(fala) or _SO_PRESENCIAL.search(fala)))
 
 
 RESPOSTA_ACEITOU_VIDEO = ("Combinado! 🙂 Vou pedir para a nossa equipe fazer a videochamada com você.\n\nQual dia e horário ficam "
@@ -14690,8 +14758,12 @@ def _conferir_cpfs(entrada: Entrada, saida: Saida) -> list[str]:
 
 
 def _cidade_do_cep_diverge(busca: dict[str, Any]) -> str:
-    """20/12: a cidade do lead ficava junto da rua do CEP de outra cidade e a IA não sabia da diferença. Agora ela pergunta."""
+    """20/12: a cidade do lead ficava junto da rua do CEP de outra cidade e a IA não sabia da diferença. Agora ela pergunta.
+    28/12: o mesmo com a rua, que era trocada pela do CEP sem avisar."""
     if not busca.get("cidade_do_lead"):
+        if busca.get("rua_do_lead"):
+            return (f" ATENÇÃO: o lead escreveu {busca['rua_do_lead']}, mas este CEP é de outra rua. Não escolha por ele: mostre as duas "
+                    "e pergunte, uma vez, qual é a certa. Se for a que ele escreveu, peça o CEP dela.")
         return ""
     do_cep = "/".join(str(busca.get(k)) for k in ("cidade", "uf") if busca.get(k))
     return (f" ATENÇÃO: o lead escreveu a cidade {busca['cidade_do_lead']}, mas este CEP é de {do_cep}. Não escolha por ele: "

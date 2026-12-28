@@ -573,7 +573,18 @@ _CONTRATO_DE_QUE = re.compile(r"\b(?:contrato|procuracao|advogad[oa]|processo)\b
 _PARA_APOSENTAR = re.compile(r"^(?:(?:sim|isso|e|era|foi|eu|pra|para|da|de|a|o|minha|ela|ele|me|so) )*(?:aposentadoria|aposentar\w*)(?: (?:sim|mesmo|por idade|so))*$")
 
 
+# 28/12: quem já tinha advogado cuidando da aposentadoria seguiu para o Closer.
+_ADVOGADO_DE_APOSENTAR = re.compile(r"\badvogad\w* (?:de|da|do|pra|para)(?: a| o| minha| meu)? ?(?:aposentadoria|aposentar)\b")
+_SEM_ADVOGADO_DE_APOSENTAR = re.compile(r"\b(?:nao|nunca|nem) (?:tenho|tive|tem|to com|estou com|preciso|quero)\b(?: \w+){0,3} advogad|"
+                                        r"\b(?:preciso|quero|queria|gostaria|procur\w+|busc\w+)\b(?: \w+){0,4} advogad")
+
+
 def advogado_da_aposentadoria(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    for t in novas or []:
+        fala = _n(t)
+        if "?" not in re.sub(r"(?i)\b(?:né|ne|tá|ta|entendeu|sabe)\s*\?", " ", str(t)) and _ADVOGADO_DE_APOSENTAR.search(fala) and not _SEM_ADVOGADO_DE_APOSENTAR.search(fala) \
+                and not re.search(rf"\b{_PARENTE}\b", fala):
+            return str(t).strip()[:200]
     perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
     if not perguntas or not _CONTRATO_DE_QUE.search(perguntas[-1]):
         return ""
@@ -764,6 +775,86 @@ def nao_quer_por_aqui(historico: list[dict[str, Any]] | None, novas: list[str] |
     if perguntas and _SEGUIR_POR_AQUI.search(perguntas[-1]) and re.match(r"nao\b(?! (?:tem problema|vejo problema|ha problema|me importo|sei))", fala) \
             and not re.search(r"\b(?:sim|pode ser|pode|tudo bem|vamos|topo)\b", fala):
         return " ".join(map(str, novas or [])).strip()[:160]
+    return ""
+
+
+# --- 28/12: dúvidas que travavam o fechamento e ouviam "esse detalhe o escritório explica".
+_PEDE_A_COPIA = re.compile(r"\b(?:copia|pdf)\b(?: \w+){0,5}? contrato\b|\bcontrato\b(?: \w+){0,5}? (?:em )?(?:pdf|copia)\b|"
+                           r"\b(?:sem|so com|preciso d\w+|quero|manda\w*|envia\w*) (?:a |o |uma |um )?(?:copia|pdf)\b")
+LINHA_COPIA_DO_CONTRATO = (
+    "(sistema) O lead quer a CÓPIA ou o PDF do contrato antes de assinar. Você não consegue mandar o arquivo, a equipe consegue: não "
+    "insista no link nem diga que isso fica para depois. Diga em 1 frase que a equipe vai mandar a cópia por aqui e marque notificacao "
+    "\"analise_humana\", se houver essa opção.")
+_PRESCREVE = re.compile(r"\b(?:prescri(?:cao|to|ta)|prescrev\w+|caduc\w+)\b(?! (?:medic\w*|o remedio|remedio|d[oe] (?:medico|remedio)))")
+_RECEITA = re.compile(r"\b(?:medic\w+|remedios?|receit\w+|doutora?|ortopedista)\b")
+LINHA_PRESCRICAO = (
+    "(sistema) O lead perguntou se o direito prescreve. Responda agora, em 1 ou 2 frases, sem deixar para depois: o tempo desde o "
+    "acidente, sozinho, não tira o direito de pedir o auxílio-acidente; o que o tempo limita são os valores atrasados. Não prometa "
+    "atrasados nem aprovação. Depois siga a pergunta da etapa.")
+_MEDO_DE_PERDER = re.compile(
+    r"\b(?:medo|receio|preocup\w+)\b(?: \w+){0,8}? (?:nao receber|perder|cortar\w*|parar de receber|perco)\b|"
+    r"\b(?:perder|perco|cortar|cortam|cancelar|cancelam|atrapalha\w*|prejudica\w*)\b(?: \w+){0,4}? (?:auxilio(?: doenca)?|beneficio|afastamento)\b")
+LINHA_MEDO_DE_PERDER = (
+    "(sistema) O lead tem medo de perder o auxílio-doença. Não diga que não sabe nem repita o medo dele. Explique em 2 frases: os dois "
+    "não são pagos juntos pelo mesmo problema, e o auxílio-acidente costuma começar quando o auxílio-doença termina. Não prometa que "
+    "nada muda. Se você já explicou e ele continua com medo, diga que a equipe vai conversar com ele sobre isso por aqui e marque "
+    "notificacao \"analise_humana\", se houver essa opção.")
+
+
+def linha_copia_do_contrato(novas: list[str] | None) -> str | None:
+    fala = _n(" ".join(map(str, novas or [])))
+    if len(fala.split()) > 40 or re.search(r"\b(?:vou|posso|ja|ai) (?:te |lhe )?(?:mand\w+|envi\w+)\b", fala):
+        return None                                      # é ele que manda o arquivo
+    return LINHA_COPIA_DO_CONTRATO if _PEDE_A_COPIA.search(fala) else None
+
+
+def linha_prescricao(novas: list[str] | None) -> str | None:
+    return LINHA_PRESCRICAO if any(_PRESCREVE.search(_n(t)) and not _RECEITA.search(_n(t)) for t in novas or []) else None
+
+
+_AUXILIO_EM_JOGO = re.compile(r"\b(?:auxilio|beneficio|afastamento|inss)\b.{0,60}\b(?:cort\w+|cancel\w+|bloque\w+|perdi|pericia)\b|"
+                              r"\b(?:cort\w+|cancel\w+|bloque\w+|perdi)\b.{0,60}\b(?:auxilio|beneficio|afastamento)\b")
+
+
+def linha_medo_de_perder(novas: list[str] | None, fatos: dict[str, Any] | None,
+                         historico: list[dict[str, Any]] | None = None) -> str | None:
+    if str((fatos or {}).get("auxilio_doenca") or "") != "sim" and not _AUXILIO_EM_JOGO.search(
+            _n(" ".join(str(m.get("texto") or "") for m in historico or [] if m.get("autor") == "lead"))):
+        return None
+    return LINHA_MEDO_DE_PERDER if any(len(_n(t).split()) <= 40 and _MEDO_DE_PERDER.search(_n(t)) for t in novas or []) else None
+
+
+# --- "Um mês depois de sair do emprego sofri o acidente": é a data da saída, dita de outro jeito (28/12).
+_SAIU = r"(?:(?:que )?(?:eu )?(?:ter |ja |me )?(?:sai|sair|saido|deslig\w+|(?:fui |ser )?(?:demitid[oa]|mandad[oa] embora)))"
+_DO_EMPREGO = r"(?: \w+){0,3}? (?:empresa|emprego|firma|servico|trabalho)"
+_QUANTO = r"(\d{1,2}|" + "|".join(_NUMEROS) + r") (mes(?:es)?|semanas?|dias?)"
+_SAIDA_E_ACIDENTE = (
+    re.compile(r"\b" + _QUANTO + r" (?:apos|depois(?: de| que)?) " + _SAIU + _DO_EMPREGO + r"\b(?: \w+){0,6}? (?:acident\w+|me acidentei)\b"),
+    re.compile(r"\b(?:acident\w+|me acidentei)\b(?: \w+){0,5}? " + _QUANTO + r" (?:apos|depois(?: de| que)?) " + _SAIU + _DO_EMPREGO + r"\b"))
+
+
+def meses_da_saida_ao_acidente(fala: Any) -> int | None:
+    normal = _n(fala)
+    achado = next((a for r in _SAIDA_E_ACIDENTE if (a := r.search(normal))), None)
+    if not achado:
+        return None
+    n = int(achado.group(1)) if achado.group(1).isdigit() else int(_NUMEROS[achado.group(1)])
+    unidade = achado.group(2)
+    return max(1, n if unidade.startswith("mes") else round(n / (4 if unidade.startswith("semana") else 30)))
+
+
+# --- "Sim, fui afastado" à pergunta do auxílio-doença (28/12).
+_SE_RECEBEU_AUXILIO_DOENCA = re.compile(r"\b(?:recebeu|chegou a receber)\b(?: \w+){0,3}? auxilio doenca\b")
+
+
+def sim_ao_auxilio_doenca(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
+    fala = _n(" ".join(map(str, novas or [])))
+    if not perguntas or not _SE_RECEBEU_AUXILIO_DOENCA.search(perguntas[-1]) or "?" in " ".join(map(str, novas or [])):
+        return ""
+    if re.match(r"(?:ss|sim)\b", fala) and re.search(r"\bafastad[oa]\b", fala) and len(fala.split()) <= 20 and not re.search(
+            r"\b(?:nao|nunca|mas|so|empresa|patrao|firma|auxilio acidente)\b", fala):
+        return " ".join(map(str, novas or [])).strip()[:200]
     return ""
 
 
