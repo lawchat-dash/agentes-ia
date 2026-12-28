@@ -1,7 +1,7 @@
 """Evolution API (v2) no lugar da Z-API (dono, 22/12): o mesmo número da LawChat, num servidor nosso.
 
 Mesma interface do cliente ZApi (relatorio_diario.ZApi): status, grupos, criar grupo, nome, foto, descrição, membros,
-admin, link de convite e envio de texto. Assim o relatório diário, os grupos de alerta e os avisos ao dono não mudam.
+admin, link de convite, envio de texto e de PDF. Assim o relatório diário, os grupos de alerta e os avisos não mudam.
 
 Identificador dos grupos: o sistema guarda no formato da Z-API ("120363...-group"; grupo antigo "5531...-1623..."). Este
 cliente aceita os dois formatos e devolve sempre o da Z-API, então os grupos já vinculados continuam valendo e dá para
@@ -12,6 +12,7 @@ Erros saem como ErroZapi (o mesmo tipo), com o "talvez enviado" e o "not connect
 
 from __future__ import annotations
 
+import base64
 import random
 import re
 from typing import Any
@@ -183,6 +184,16 @@ class Evolution(ZApi):
         dados = await self._pedir("POST", self._i("message/sendText"),
                                   json={"number": para_evolution(destino), "text": texto, "delay": random.randint(4, 9) * 1000,
                                         "linkPreview": False})       # 26/12: o link do anúncio virava "Entrar no Facebook" no aviso
+        chave = ((dados or {}).get("key") or {}).get("id") if isinstance(dados, dict) else None
+        if not chave:
+            raise ErroZapi(f"a Evolution não confirmou o envio ({str(dados)[:150]})")
+        return {**dados, "messageId": chave, "id": chave}
+
+    async def enviar_documento(self, destino: str, arquivo: bytes, nome: str, legenda: str = "") -> dict[str, Any]:
+        """Um PDF, com a mensagem como legenda (relatórios em PDF, 27/12). O arquivo vai em base64 puro, com o nome."""
+        dados = await self._pedir("POST", self._i("message/sendMedia"), timeout=90, json={
+            "number": para_evolution(destino), "mediatype": "document", "mimetype": "application/pdf",
+            "media": base64.b64encode(arquivo).decode(), "fileName": nome, "caption": legenda, "delay": random.randint(4, 9) * 1000})
         chave = ((dados or {}).get("key") or {}).get("id") if isinstance(dados, dict) else None
         if not chave:
             raise ErroZapi(f"a Evolution não confirmou o envio ({str(dados)[:150]})")

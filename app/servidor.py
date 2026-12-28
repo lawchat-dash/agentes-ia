@@ -153,7 +153,7 @@ async def _ciclo_painel(app: FastAPI):
         repo = await RepositorioPostgres.conectar(cfg.banco_url, int(os.environ.get("AGENTESIA_BANCO_CONEXOES", "10")),
                                                   conferir=True)
         app.state.gestao = RepositorioGestao(repo._pool)
-        log.info("painel ligado ao banco (laço de fundo: só a conferência do login por código)")
+        log.info("painel ligado ao banco (laços de fundo: a conferência do login por código e os relatórios em PDF)")
     else:
         log.info("painel sem AGENTESIA_BANCO_URL: as telas que dependem do banco respondem 503")
     app.state.cfg = cfg
@@ -167,6 +167,9 @@ async def _ciclo_painel(app: FastAPI):
     # 12/12 (dono: Placar lento): o Placar e o Equipe × IA levam ~5 s para calcular e o cache zera a cada versão no
     # ar; calcula as visões de abertura logo ao subir, para a primeira pessoa não esperar.
     aquecer = asyncio.create_task(_aquecer_paineis(app)) if app.state.gestao else None
+    # 27/12: relatórios em PDF (Superadmin > Configurações). Roda aqui porque o navegador que imprime só existe nesta imagem.
+    from app.relatorio_pdf import fila as fila_pdf
+    relatorios = asyncio.create_task(fila_pdf.rodar(app.state.gestao)) if app.state.gestao else None
     try:
         yield
     finally:
@@ -174,6 +177,8 @@ async def _ciclo_painel(app: FastAPI):
         sentinela_ia.cancel()
         if aquecer:
             aquecer.cancel()
+        if relatorios:
+            relatorios.cancel()
         if repo:
             await repo.fechar()
 

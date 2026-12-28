@@ -2,7 +2,8 @@
 import * as cachePersistente from "./cachePersistente";
 
 export class ErroApi extends Error {
-  constructor(public status: number, mensagem: string) {
+  /** `corpo`: a resposta inteira, para a tela que mostra o erro campo por campo. */
+  constructor(public status: number, mensagem: string, public corpo?: unknown) {
     super(mensagem);
   }
 }
@@ -257,7 +258,7 @@ export async function api<T = any>(caminho: string, opcoes: { metodo?: string; c
     const mensagem = typeof detalhe === "string" ? detalhe
       : Array.isArray(detalhe) ? "Algum campo está inválido: " + detalhe.map((d: any) => d.loc?.slice(-1)[0]).join(", ")
       : `Erro ${status}`;
-    throw new ErroApi(status, mensagem);
+    throw new ErroApi(status, mensagem, dados);
   }
   return dados as T;
 }

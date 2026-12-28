@@ -22,6 +22,7 @@ Nada sai sem a equipe ligar o envio do escritório; "Enviar teste agora" manda n
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -165,6 +166,15 @@ class ZApi:
         # "digitando…" por alguns segundos antes de sair, como uma pessoa (cadência anti-banimento, dono 15/12)
         dados = await self._pedir("POST", "send-text", json={"phone": destino, "message": texto,
                                                               "delayTyping": random.randint(4, 9)})
+        if not isinstance(dados, dict) or not (dados.get("zaapId") or dados.get("messageId") or dados.get("id")):
+            raise ErroZapi(f"a Z-API não confirmou o envio ({str(dados)[:150]})")
+        return dados
+
+    async def enviar_documento(self, destino: str, arquivo: bytes, nome: str, legenda: str = "") -> dict[str, Any]:
+        """Um PDF, com a mensagem como legenda (relatórios em PDF, 27/12)."""
+        dados = await self._pedir("POST", "send-document/pdf", timeout=90, json={
+            "phone": destino, "document": "data:application/pdf;base64," + base64.b64encode(arquivo).decode(),
+            "fileName": nome.removesuffix(".pdf"), "caption": legenda, "delayMessage": random.randint(4, 9)})
         if not isinstance(dados, dict) or not (dados.get("zaapId") or dados.get("messageId") or dados.get("id")):
             raise ErroZapi(f"a Z-API não confirmou o envio ({str(dados)[:150]})")
         return dados
