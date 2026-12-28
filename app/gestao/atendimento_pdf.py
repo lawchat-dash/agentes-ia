@@ -106,14 +106,9 @@ def _periodo(dados: dict[str, Any]) -> str:
 
 def _capa(dados: dict[str, Any]) -> dict[str, Any]:
     n, noite = dados["numeros"], "na semana" if _semana(dados) else "no período"
-    s = n["primeira_resposta_s"]
     kpis = [{"nome": "Leads", "valor": _n(n["leads"]), "pe": f"chegaram {noite}"},
             {"nome": "Com perfil", "valor": _n(n["qualificados"]), "pe": f"{calculo.inteiro(n['qualificados_pct'])}% dos leads"},
             {"nome": "Contratos", "valor": _n(n["contratos"]), "pe": f"assinados {noite}"}]
-    if s is not None and s < 3600:
-        kpis.append({"nome": "Primeira resposta", "valor": f"{s} s" if s < 90 else f"{round(s / 60)} min", "pe": "em metade dos leads"})
-    else:
-        kpis.append({"nome": "Conversas", "valor": _n(n["conversas"]), "pe": f"com mensagem {noite}"})
     r = dados["textos"]["resumo"]
     mesa = []
     if chamar := sum(x["incluir"] for x in dados["retornos"]):

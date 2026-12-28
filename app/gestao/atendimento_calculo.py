@@ -254,13 +254,12 @@ def numeros(d: DadosDaConta, de: date, ate: date, agora: datetime) -> dict[str, 
                      "leads": sum(_dia(r["criado_em"]) == dia for r in novos), "contratos": sum(_dia(r["assinado_em"]) == dia for r in assinados)})
 
     fora = [r for r in novos if not no_expediente(r["criado_em"])]
-    primeira, respondidos = [], set()
+    respondidos = set()
     for r in novos:
         c = por_id.get(r["id"])
         lead = next((m for m in c.msgs if m.autor == "lead"), None) if c else None
         ia = next((m for m in c.msgs if m.autor == "ia" and lead and m.em >= lead.em), None) if c else None
         if lead and ia:
-            primeira.append((ia.em - lead.em).total_seconds())
             respondidos.add(r["id"])
     ate_assinar = [(r["assinado_em"] - r["criado_em"]).total_seconds() / 3600 for r in assinados if r["assinado_em"] > r["criado_em"]]
 
@@ -285,7 +284,6 @@ def numeros(d: DadosDaConta, de: date, ate: date, agora: datetime) -> dict[str, 
         "comparado_com": contra[3] if antes and contra else None,
         "fora_do_horario": {"leads": len(fora), "pct": calc.pct(len(fora), len(novos)), "atendidos": sum(r["id"] in respondidos for r in fora),
                             "contratos": sum(not no_expediente(r["criado_em"]) for r in assinados)},
-        "primeira_resposta_s": round(median(primeira)) if primeira else None,
         "horas_ate_assinar": round(median(ate_assinar), 1) if ate_assinar else None,
         "lembretes": {"enviados": sum(sum(ini <= x < fim for x in c.lembretes) for c in d.conversas), "leads": len(lembrados),
                       "voltaram": len(voltaram), "assinaram": sum(por_id[i].linha["assinado_em"] is not None
@@ -316,11 +314,7 @@ def _funil(d: DadosDaConta, ini: datetime, fim: datetime) -> list[dict[str, Any]
 def bons_medidos(n: dict[str, Any]) -> list[dict[str, Any]]:
     """Só entra o que o número sustenta. Quantos contratos tiveram a mão da equipe é conta interna: o cliente vê "equipe + IA"."""
     saida, do = [], "da semana" if len(n["dias"]) == 7 else "do período"
-    s, f, l, e = n["primeira_resposta_s"], n["fora_do_horario"], n["lembretes"], n["equipe"]
-    if s is not None and s <= 120:
-        tempo = f"{s} segundos" if s < 90 else "2 minutos"
-        saida.append({"titulo": f"Primeira resposta em {tempo}", "texto": f"Metade dos leads que chegaram foi respondida em até {tempo}, "
-                      "a qualquer hora do dia."})
+    f, l, e = n["fora_do_horario"], n["lembretes"], n["equipe"]
     if f["atendidos"] >= 5 and (f["pct"] or 0) >= 20:
         saida.append({"titulo": f"{f['atendidos']} leads atendidos fora do horário comercial",
                       "texto": f"{inteiro(f['pct'])}% dos leads chegaram com o escritório fechado. " + (f"{f['contratos']} dos contratos {do} vieram de quem chamou à noite, no fim "

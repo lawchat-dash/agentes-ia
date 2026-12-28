@@ -300,8 +300,6 @@ def texto_da_sintese(dados: dict[str, Any]) -> str:
                f"Contratos de quem chegou fora do horário comercial: {n['fora_do_horario']['contratos']}"]
     if n["antes"]:
         linhas.append(f"Período anterior: {n['antes']['leads']} leads e {n['antes']['assinados']} contratos")
-    if n["primeira_resposta_s"] is not None:
-        linhas.append(f"Metade dos leads recebeu a primeira resposta em até {n['primeira_resposta_s']} segundos")
     if n["lembretes"]["leads"]:
         linhas.append(f"Leads que tinham parado e receberam lembrete: {n['lembretes']['leads']}; voltaram a conversar: {n['lembretes']['voltaram']}")
     if n["horas_ate_assinar"] is not None:
