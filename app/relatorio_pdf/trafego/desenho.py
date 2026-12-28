@@ -422,7 +422,7 @@ def _inlead(x: _Ctx) -> list[str]:
             resto = itens[cabem - 1:]
             itens = itens[:cabem - 1] + [{"nome": f"Outros {len(resto)}", **{k: sum(i[k] for i in resto) for k in ("leads", "conversaram", "qualificados", "contratos")}}]
         linhas = "".join(f'<tr><td>{e(curto(i["nome"], 52))}</td><td>{i["leads"]}</td><td>{i["conversaram"]}</td><td>{i["qualificados"]}</td><td>{i["contratos"]}</td></tr>' for i in itens)
-        return (f'<div class="cx tabela"><h3>{titulo}</h3><p class="sub">{sub}</p><table><tr><th>{coluna}</th><th>Leads</th><th>Conversaram</th><th>Qualificados</th><th>Contratos</th></tr>{linhas}</table></div>')
+        return (f'<div class="cx tabela"><h3>{titulo}</h3>{f'<p class="sub">{sub}</p>' if sub else ""}<table><tr><th>{coluna}</th><th>Leads</th><th>Conversaram</th><th>Qualificados</th><th>Contratos</th></tr>{linhas}</table></div>')
     tem_posicao = sum(p["leads"] for p in q["posicoes"]) >= n / 2
     fazer = []
     if parados := n - t["conversaram"]:
@@ -441,8 +441,8 @@ def _inlead(x: _Ctx) -> list[str]:
     return [visual.cab("Leads do Inlead", f"Quem respondeu o quiz {x.nesta} antes de ir para o WhatsApp. Conta à parte dos leads de anúncio das outras páginas."),
             f'<div class="cx"><h3>Do quiz ao contrato</h3><p class="sub">Inclui quem já tinha conversa com o escritório e respondeu o quiz</p><div class="fun">{funil}</div></div>',
             f'<div class="cx"><h3 class="so">O que fazer no Inlead</h3>{_lista(fazer)}</div>' if fazer else "",
-            tabela("Quais anúncios trouxeram", "Pelo nome que vem no link do quiz", "Anúncio", q["anuncios"], 6 if tem_posicao else 9),
-            tabela("Onde a pessoa viu", "A posição do anúncio no Meta", "Posição", q["posicoes"], 4) if tem_posicao else ""]
+            tabela("Quais anúncios trouxeram", "Pelo nome que vem no link do quiz", "Anúncio", q["anuncios"], 4 if tem_posicao else 9),
+            tabela("Onde a pessoa viu", "", "Posição", q["posicoes"], 3) if tem_posicao else ""]
 
 
 def _como_lemos(x: _Ctx) -> list[str]:
