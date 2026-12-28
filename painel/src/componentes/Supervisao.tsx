@@ -1,21 +1,20 @@
 // Supervisão do Atendimento (dono, 27/12): a versão nova da lateral da aba Atendimento. O lado direito não muda: é sempre
 // o painel da plataforma, pelo login integrado. O que muda é a lateral:
-//   - cada ícone do trilho ganha o nome embaixo, e só "Fale agora" tem número vermelho;
-//   - "Fale agora" (abre sozinho com a lateral aberta): quem está esperando uma pessoa, o que fazer e por quê, na ordem em que vale atender;
+//   - só ícones, animados, com o número na cor de cada situação; o nome aparece ao passar o mouse;
+//   - "Fale agora": quem está esperando uma pessoa, o que fazer e por quê, na ordem em que vale atender;
 //   - "Contratos": quem recebeu o contrato e não assinou, e quem parou nos dados;
 //   - a busca acha qualquer lead da conta e diz onde ele está;
 //   - Ao vivo, Potencial, Análise, IA desativada e Follow-up são os mesmos painéis de antes (MonitorDaCentral.tsx).
-// 28/12 (dono): a tela de antes saiu, e dela ficaram os números coloridos e os ícones sozinhos: "Minimizar", no pé da lateral,
-// fecha o painel e deixa só os ícones, com a conversa na tela inteira. É assim que ela abre; a escolha fica neste navegador.
+// 28/12 (dono): a tela de antes e a opção com os nomes saíram. A lateral é uma só e abre com a conversa na tela inteira.
 // Quem tem o Ao vivo com a IA (Ouro para cima) o servidor diz (GET /api/supervisao/versao); os outros ficam com o trilho simples.
 // As regras da lista (ordem, textos, grupos) ficam no servidor: app/gestao/supervisao.py.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bot, BotOff, Check, ChevronDown, ChevronRight, Clock3, Copy, FileText, Headset, LifeBuoy, Link2, MapPin, MessageCircle,
-  MessageCircleWarning, MessagesSquare, Mic, PanelLeftClose, PanelLeftOpen, PenLine, Phone, Radio, Repeat, ScanText, Search, TrendingUp, UserCheck, Video, X, type LucideIcon,
+  MessageCircleWarning, MessagesSquare, Mic, PenLine, Phone, Radio, RefreshCw, Repeat, ScanText, Search, TrendingUp, UserCheck, Video, X, type LucideIcon,
 } from "lucide-react";
 import { ErroApi, api, enviar, formatarTelefone } from "../api";
 import { useSessao } from "../sessao";
@@ -24,6 +23,7 @@ import { pedirConversaNaCentral } from "./camadaLawChat";
 import {
   PopupAoVivo, PopupFollowup, TrilhoDaIA, ePotencial, naAba, useEncaixado, useLeadsAoVivo, useLeadsFollowup, type Filtro,
 } from "./MonitorDaCentral";
+import { useAtualizarSemAtrapalhar } from "./versaoNova";
 import "../telas/aoVivo.css";
 import "../telas/supervisao.css";
 
@@ -31,9 +31,6 @@ type Tela = "central" | "tempo";
 
 // ------------------------------------------------------------------ quem tem a supervisão
 interface Liberacao { disponivel: boolean }
-const CHAVE_MINIMIZADA = "lc-supervisao:minimizada";
-/** Só os ícones por padrão (dono, 28/12); quem mostrar os nomes continua com eles neste navegador. */
-const estaMinimizada = () => lerGuardado<boolean>(CHAVE_MINIMIZADA) ?? true;
 const chaveLiberacao = (escritorio: string | null, visao: string) => `lc-supervisao:liberacao:${escritorio ?? ""}:${visao}`;
 
 function lerGuardado<T>(chave: string): T | null {
@@ -245,12 +242,12 @@ const DEITADO = "(max-width: 700px)";              // celular: o trilho vira uma
 const CABE_AO_LADO = "(min-width: 1440px)";
 
 function painelInicial(atual: Tela, encaixado: boolean): Painel | null {
-  if (atual === "tempo" || estaMinimizada()) return null;
+  if (atual === "tempo") return null;
   if (!encaixado && new URLSearchParams(window.location.search).has("lead")) return null;     // por cima da conversa que acabou de abrir, não
   try {
     const [dia, painel] = (sessionStorage.getItem(CHAVE_PAINEL) ?? "").split("|");
-    return dia !== new Date().toDateString() ? "agora" : (painel as Painel) || null;
-  } catch { return "agora"; }
+    return dia !== new Date().toDateString() ? null : (painel as Painel) || null;
+  } catch { return null; }
 }
 function lembrarPainel(p: Painel | null) {
   try { sessionStorage.setItem(CHAVE_PAINEL, `${new Date().toDateString()}|${p ?? ""}`); } catch { /* sem armazenamento: abre de novo na próxima vez */ }
@@ -262,16 +259,43 @@ let ultimoAberto: string | null = null;
 /** O último painel usado foi o de Contratos: a "Próxima" segue por lá, mesmo quando o lead está nas duas listas. */
 let porContratos = false;
 
-function ItemDoTrilho({ rotulo, dica, Icone, ativo, clique, n = 0, tom = "", painel = false }: {
-  rotulo: string; dica: string; Icone: LucideIcon; ativo: boolean; clique: () => void; n?: number; tom?: string; painel?: boolean;
+/** O nome do ícone, ao passar o mouse ou chegar pelo teclado. Fica no body: dentro do trilho, que rola, sairia cortado. */
+interface Dica { rotulo: string; texto: string; left: number; top: number }
+
+function ItemDoTrilho({ rotulo, dica, Icone, ativo, clique, dizer, anima, n = 0, tom = "", painel = false }: {
+  rotulo: string; dica: string; Icone: LucideIcon; ativo: boolean; clique: () => void; dizer: (d: Dica | null) => void; anima: string;
+  n?: number; tom?: string; painel?: boolean;
 }) {
+  const mostrar = (alvo: HTMLElement) => {
+    const r = alvo.getBoundingClientRect();
+    dizer({ rotulo, texto: dica, left: r.right + 14, top: r.top + r.height / 2 });
+  };
   return (
-    <button type="button" className={`sup-i${ativo ? " on" : ""}`} onClick={clique} title={dica} aria-label={n ? `${rotulo}, ${n}` : rotulo}
+    <button type="button" className={`sup-i a-${anima}${ativo ? " on" : ""}`} onClick={() => { dizer(null); clique(); }} aria-label={n ? `${rotulo}, ${n}` : rotulo}
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") mostrar(e.currentTarget); }} onPointerLeave={() => dizer(null)}
+      onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) mostrar(e.currentTarget); }} onBlur={() => dizer(null)}
       aria-pressed={painel ? ativo : undefined} aria-current={!painel && ativo ? "page" : undefined}>
-      <span className="sup-i-ic"><Icone size={20} aria-hidden />{n > 0 && <b className={tom}>{n > 99 ? "99+" : n}</b>}</span>
+      <span className="sup-i-ic"><Icone size={20} aria-hidden />{n > 0 && <b key={n} className={tom}>{n > 99 ? "99+" : n}</b>}</span>
       <span className="sup-i-t">{rotulo}</span>
     </button>
   );
+}
+
+/** Os ícones se mexem um de cada vez, de cima para baixo, com uma pausa entre as voltas (o desenho de cada um está em
+ *  supervisao.css). Mexe direto na classe: não redesenha a lateral a cada passo. */
+function useIconesAnimados(trilho: RefObject<HTMLElement>) {
+  const visivel = useVisivel();
+  useEffect(() => {
+    if (!visivel || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let vez = -1;
+    const t = window.setInterval(() => {
+      const itens = [...(trilho.current?.querySelectorAll(".sup-i") ?? [])];
+      itens.forEach((i) => i.classList.remove("mexe"));
+      vez = (vez + 1) % (itens.length + 4);
+      itens[vez]?.classList.add("mexe");
+    }, 900);
+    return () => window.clearInterval(t);
+  }, [visivel, trilho]);
 }
 
 export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcesso: () => void }) {
@@ -293,13 +317,10 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
   const followup = useLeadsFollowup();
   const [aberto, setAberto] = useState<Painel | null>(() => painelInicial(atual, encaixado));
   const escolher = useCallback((p: Painel | null) => { setAberto(p); if (atual === "central") lembrarPainel(p); }, [atual]);
-  const [minimizada, setMinimizada] = useState(estaMinimizada);
-  const trocarTamanho = () => {
-    guardar(CHAVE_MINIMIZADA, !minimizada);
-    setMinimizada(!minimizada);
-    if (!minimizada) escolher(null);                // minimizar é para ficar com a conversa na tela inteira
-  };
+  const [dica, dizer] = useState<Dica | null>(null);
+  const versaoNova = useAtualizarSemAtrapalhar();
   const trilho = useRef<HTMLElement>(null);
+  useIconesAnimados(trilho);
   // Quem fechou pelo X ou pelo Esc volta para o botão de onde veio.
   const fechar = useCallback(() => { trilho.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true }); escolher(null); }, [escolher]);
   const soSair = useCallback(() => setAberto(null), []);       // saiu da frente ao abrir a conversa: na próxima vez abre de novo
@@ -360,7 +381,7 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
   const clicou = useRef(false);                     // o painel que a pessoa abriu recebe o teclado; o que já veio aberto, não
   const alternar = (p: Painel) => { clicou.current = true; escolher(aberto === p ? null : p); };
   const botao = (p: Painel, rotulo: string, dica: string, Icone: LucideIcon, n = 0, tom = "") =>
-    <ItemDoTrilho painel rotulo={rotulo} dica={dica} Icone={Icone} ativo={aberto === p} clique={() => alternar(p)} n={n} tom={tom} />;
+    <ItemDoTrilho painel rotulo={rotulo} dica={dica} Icone={Icone} ativo={aberto === p} clique={() => alternar(p)} n={n} tom={tom} dizer={dizer} anima={p} />;
   const vista: Vista = { fechar, lugar: lugar ?? {}, encaixado, focar: clicou.current };
   const vistaDeAntes = { fechar: encaixado ? fechar : soSair, lugar: lugar ?? {}, encaixado };      // esses painéis usam o mesmo "fechar" ao abrir uma conversa
   const proxima = quemVem(sup.fila.filter((l) => l.grupo !== "encerrada"), leadAberto);
@@ -380,8 +401,8 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
 
   return (
     <>
-      <nav ref={trilho} className={`sup-trilho${minimizada ? " mini" : ""}`} aria-label="Supervisão do atendimento">
-        <ItemDoTrilho rotulo="Conversas" dica="Todas as conversas, na tela inteira" Icone={Headset} ativo={atual === "central" && !aberto}
+      <nav ref={trilho} className={"sup-trilho"} aria-label="Supervisão do atendimento">
+        <ItemDoTrilho rotulo="Conversas" dica="Todas as conversas, na tela inteira" Icone={Headset} dizer={dizer} anima="conversas" ativo={atual === "central" && !aberto}
           clique={() => { setAberto(null); lembrarPainel(null); ultimoAberto = null; setLeadAberto(null); navegar("/atendimento"); }} />
         <span className="sup-sep" />
         {botao("agora", "Fale agora", "Quem está esperando uma pessoa da equipe, em ordem de prioridade", MessageCircleWarning, agora || atrasados, agora ? "urgente" : "atrasado")}
@@ -393,15 +414,13 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
         {botao("desativada", "IA desativada", "Conversas das últimas 24 h com a IA desativada", BotOff, leads.filter((l) => l.situacao_ia === "desativada").length, "vermelho")}
         {botao("followup", "Follow-up", "Quem parou de responder e a IA vai chamar de novo", Repeat, followup.dados?.liberado ? followup.dados.leads.length : 0, "azul")}
         <span className="sup-sep" />
-        <ItemDoTrilho rotulo="Tempo real" dica="O mapa da IA atendendo agora" Icone={Radio} ativo={atual === "tempo" && !aberto}
+        <ItemDoTrilho rotulo="Tempo real" dica="O mapa da IA atendendo agora" Icone={Radio} dizer={dizer} anima="tempo" ativo={atual === "tempo" && !aberto}
           clique={() => { setAberto(null); navegar("/atendimento/tempo-real"); }} />
         <span className="sup-resto" />
-        <button type="button" className="sup-i sup-tamanho" onClick={trocarTamanho} aria-label={minimizada ? "Mostrar os nomes" : "Minimizar"}
-          title={minimizada ? "Mostrar os nomes embaixo dos ícones" : "Deixar só os ícones, com a conversa na tela inteira"}>
-          <span className="sup-i-ic">{minimizada ? <PanelLeftOpen size={20} aria-hidden /> : <PanelLeftClose size={20} aria-hidden />}</span>
-          <span className="sup-i-t">Minimizar</span>
-        </button>
+        {versaoNova && <ItemDoTrilho rotulo="Atualizar" dica="Saiu uma versão nova do painel. Clique para atualizar" Icone={RefreshCw} ativo={false}
+          clique={() => window.location.reload()} dizer={dizer} anima="gira" n={1} tom="verde" />}
       </nav>
+      {dica && createPortal(<div className="sup-dica" style={{ left: dica.left, top: dica.top }} aria-hidden><b>{dica.rotulo}</b>{dica.texto}</div>, document.body)}
       <span className={`aov-encaixe${aberto && encaixado ? " aberto" : ""}`} aria-hidden />
       {comFaixa && (
         <Faixa conversa={conversa} saidas={saidas} proxima={seguinte} abrir={abrirConversa} daFila={!!daFila}
