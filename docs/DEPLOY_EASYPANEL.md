@@ -1,6 +1,6 @@
-# Deploy no Easypanel: quatro apps
+# Deploy no Easypanel: um app para cada parte
 
-O sistema sobe em **quatro apps** no Easypanel, todos a partir do **mesmo repositório**:
+O sistema sobe em **apps separados** no Easypanel, todos a partir do **mesmo repositório**:
 
 | App | O que faz | Dockerfile | Ponto de entrada | Domínio sugerido |
 |---|---|---|---|---|
@@ -8,6 +8,7 @@ O sistema sobe em **quatro apps** no Easypanel, todos a partir do **mesmo reposi
 | **painel** | Entrega o painel (as telas) e a API de gestão `/api/*`, e o login pela Helena (`/entrar/helena`). **Não** roda nenhuma tarefa de fundo. | `Dockerfile.painel` | `app.entrada_painel:app` | `painel.seudominio.com.br` |
 | **analista** | Responde às perguntas da equipe sobre a conversa de um lead (botão do CRM da Helena), lendo só o banco. Veja a seção 4.1. | `Dockerfile.analista` | `app.entrada_analista:app` | `analista.seudominio.com.br` |
 | **resumo** | O pop-up de resumo de conversas (botão do CRM da Helena): o resumo entra como nota no atendimento. Veja a seção 4.2. | `Dockerfile.resumo` | `app.entrada_resumo:app` | `resumo.seudominio.com.br` |
+| **exportar** | A conversa em PDF, pelo botão do CRM da Helena, para baixar e mandar para a pessoa. Veja a seção 4.3. | `Dockerfile.exportar` | `app.entrada_exportar:app` | `exportar.seudominio.com.br` |
 
 Por que separar: se o painel cair ou for atualizado, o atendimento continua respondendo os clientes, e vice-versa.
 
@@ -180,6 +181,79 @@ Banco: rode `db/migracoes/028_agentesia_resumos.sql` no SQL Editor (só acrescen
 O token da Helena para a nota é o da integração do escritório (o mesmo que o app ia usa).
 
 Demonstração local, sem banco e sem custo: `.venv/Scripts/python -m uvicorn app.resumo_conversa.demo:app --port 8032`.
+
+## 4.3 App "exportar" (a conversa em PDF)
+
+A equipe abre pelo botão do atendimento, escolhe o que exportar (a conversa completa, só este atendimento ou um período) e
+baixa o PDF para mandar para a pessoa. Vale para toda conta do **plano Ouro em diante** (Ouro e Diamante), em qualquer
+conversa, **com ou sem IA**. Não usa IA, não gasta saldo e não manda nada sozinho. Substitui o app antigo `exportarpdf`.
+
+Sem migração e sem mounts: lê a conversa na Helena, com o token da integração do escritório, e só completa com o nosso
+banco (qual fala é da IA e a transcrição de áudio que faltar). O PDF fica 15 minutos na memória do app e some.
+
+**Subir o app**
+
+1. **+ Service > App**, nome `exportar`, **no mesmo servidor dos outros apps** (a chave da Helena só aceita o IP dele).
+2. **Source**: o mesmo repositório e branch.
+3. **Build**: **Dockerfile**, caminho `Dockerfile.exportar`. No fim do build ele gera um PDF de prova: se algo faltar no
+   servidor, o deploy falha ali e nada muda no ar.
+4. **Environment**:
+   ```
+   AGENTESIA_BANCO_URL=<a mesma do app ia>
+   AGENTESIA_EXPORTAR_SEGREDO=<um texto longo e aleatório, só deste app>
+   ```
+   Para criar o texto: no **Console** de qualquer app que já está no ar, rode
+   `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Sem ele o app abre fechado: ninguém consegue usar.
+5. **Domains**: `exportar.seudominio.com.br`, HTTPS ligado, **porta 8000**.
+6. **Resources**: limite de memória de **1024 MB** (com menos, conversa longa pode derrubar o app) e **1 réplica só** (o PDF pronto fica na memória desta).
+7. **Deploy** e abra `https://exportar.seudominio.com.br/saude`. O esperado é
+   `{"ok": true, "app": "exportar", "acesso": "assinatura por conta"}` (com o link único, `"acesso": "chave única"`).
+
+**Trocar o botão na Helena**
+
+Primeiro veja como é o botão antigo "Exportar PDF": cada conta tem o seu, ou é um só para todas?
+
+- **Cada conta tem o seu (mais seguro).** No **Console** do app `exportar`, rode o comando abaixo. Sai um link pronto para
+  cada conta do Ouro em diante; ponha cada um no botão da conta dele. Conta nova: rode de novo.
+- **É um só para todas.** No passo 4, troque `AGENTESIA_EXPORTAR_SEGREDO` por `AGENTESIA_EXPORTAR_CHAVE` (outro texto longo),
+  faça o deploy e rode o mesmo comando: sai um link único. Com os dois preenchidos, só o segredo vale.
+
+```
+python -m app.exportar_conversa.links https://exportar.seudominio.com.br
+```
+
+Antes de salvar, olhe um botão que já funciona: se nele os campos têm duas chaves (`{{sessionId}}`), use duas também.
+Depois abra uma conversa, clique no botão e gere um PDF.
+
+No link por conta, o de um escritório não abre a conversa de outro nem trocando os ids. No link único, a proteção é a chave
+mais o id da conversa, que não dá para adivinhar. Vazou um link? Troque o segredo (ou a chave), faça o deploy e refaça os
+botões: os antigos param na hora.
+
+Com o app novo funcionando em uma conta de cada tipo (com e sem IA), desligue o app antigo `exportarpdf`.
+
+**Se algo não abrir**
+
+| A tela diz | O que é |
+|---|---|
+| Disponível a partir do plano Ouro | A conta está no Prata, no Bronze ou sem plano no painel. |
+| Link sem permissão | O link é de outra conta, ou o segredo mudou depois que ele foi gerado. Gere o link de novo, com o comando de **Trocar o botão na Helena**. |
+| Abra pelo atendimento | O botão não preencheu o id do atendimento: confira se o campo leva uma ou duas chaves (veja **Trocar o botão na Helena**). |
+| Integração pendente | O escritório está sem o token da Helena, ou ela recusou (chave trocada ou sem o IP do servidor). |
+| Conta não ativa | O id da conta não está em nenhum escritório ativo do painel. |
+| Atendimento não encontrado | Esse atendimento não é dessa conta. Abra de novo pelo botão; se continuar, confira o token do escritório. |
+| App em configuração | Falta o `AGENTESIA_EXPORTAR_SEGREDO` (ou a `AGENTESIA_EXPORTAR_CHAVE`) no app. Preencha e faça o deploy. |
+| Muitas exportações agora | A conta já tem 3 PDFs entre o que está sendo gerado e a fila (sai um por vez em cada conta), ou passou de 30 em 10 minutos. É só esperar. |
+| Não deu certo agora | Falha passageira: a Helena não respondeu ou estava com muito uso. Se continuar, veja os logs do app. |
+
+Cada exportação fica em **Superadmin › Logs** ("Conversa exportada em PDF"): quem gerou, qual atendimento e quantas
+mensagens, sem nada do que foi falado.
+
+Opcionais: `AGENTESIA_EXPORTAR_JUNTOS` (2: PDFs feitos ao mesmo tempo; os outros esperam a vez),
+`AGENTESIA_EXPORTAR_CONEXOES` (2) e `AGENTESIA_HELENA_TOKEN_PARCEIRO` (o mesmo do painel: gera o token do escritório que
+ainda não tem).
+
+Demonstração local, sem banco e sem custo: `.venv/Scripts/python -m uvicorn app.exportar_conversa.demo:app --port 8034` e
+abra `http://localhost:8034/demo`.
 
 ## 5. Variáveis de ambiente
 

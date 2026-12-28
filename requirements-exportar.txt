@@ -1,0 +1,4 @@
+# Só o app "exportar" usa, além do requirements.txt (Dockerfile.exportar). Os testes dele também precisam destes dois.
+# typst: monta o PDF, sem navegador nem pacote do sistema. pillow: reduz as fotos da conversa.
+typst==0.15.2
+pillow==13.0.0
