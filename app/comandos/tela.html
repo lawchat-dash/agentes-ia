@@ -81,7 +81,20 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .andares .fora { margin-left: 5px; padding-left: 9px; border-left: 1px solid var(--line-2); }
 .fora .andar[aria-current] { background: var(--bad); }
 
-.bolas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* Comandos: uma linha por assunto, com o que faz, como está agora e só os botões que valem neste momento. */
+.linhas-cmd { border: 1.5px solid var(--line); border-radius: var(--r-lg); overflow: hidden; animation: subir .4s var(--ease-out) backwards; }
+.cmd { display: grid; grid-template-columns: 40px minmax(0, 1fr) 180px 242px; gap: 14px; align-items: center; padding: 10px 12px 10px 14px; transition: background-color .15s; }
+.cmd + .cmd { border-top: 1px solid var(--line); }
+.cmd:hover { background: var(--surface-2); }
+.cmd .anel { width: 40px; height: 40px; } .cmd .anel svg { width: 20px; height: 20px; }
+.cmd h3 { font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+.cmd .faz { color: var(--ink-3); font-size: 13px; line-height: 1.35; }
+.cmd .agora { display: flex; align-items: baseline; gap: 8px; color: var(--ink-2); font-size: 13px; line-height: 1.35; }
+.cmd .agora.atencao { color: var(--warn); font-weight: 600; } .cmd .agora.ruim { color: var(--bad); font-weight: 600; }
+.cmd .acoes { display: flex; gap: 8px; justify-content: flex-end; }
+.cmd .acao { min-height: 38px; min-width: 116px; padding: 7px 14px; font-size: 13.5px; }
+.cmd .acao:not(.outra) { box-shadow: inset 0 1px 0 rgb(255 255 255 / .16); }
+.bolas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .bola {
   display: flex; align-items: center; gap: 13px; min-width: 0; padding: 14px; text-align: left; border: 1.5px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
   transition: border-color .18s, box-shadow .2s, transform .18s; animation: subir .4s var(--ease-out) calc(var(--i, 0) * 35ms) backwards;
@@ -97,7 +110,6 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .bola .tx { min-width: 0; }
 .bola .nome { display: block; font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
 .bola .legenda { display: block; margin-top: 2px; color: var(--ink-3); font-size: 13px; line-height: 1.3; }
-.bola.apagada .anel { background: var(--surface-3); color: var(--ink-3); }
 .bola.atencao { border-color: color-mix(in srgb, var(--cor) 45%, #fff); background: linear-gradient(120deg, color-mix(in srgb, var(--cor) 9%, #fff), var(--surface) 62%); }
 .bola.atencao .legenda { color: var(--warn); font-weight: 600; }
 #recado { min-height: 22px; margin: 12px 4px 0; font-weight: 600; font-size: 14px; }
@@ -232,14 +244,16 @@ input[type="datetime-local"].caixa { max-width: 270px; }
 @keyframes girar { to { transform: rotate(360deg); } }
 
 @media (max-width: 720px) {
-  .bolas { grid-template-columns: 1fr 1fr; }
-  .bola { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .cmd { grid-template-columns: 40px minmax(0, 1fr); gap: 4px 13px; padding: 14px; }
+  .cmd .anel { grid-row: span 2; align-self: start; }
+  .cmd .acoes { grid-column: 1 / -1; margin-top: 8px; }
+  .cmd .acao { flex: 1; min-height: 44px; }
   .andares .fora { margin-left: 0; padding-left: 0; border-left: 0; }
   .rodape .acao { flex: 1 1 100%; order: -1; }
   .rodape .lig { margin: 0 auto; }
 }
 @media (max-width: 480px) {
-  .sinais { grid-template-columns: 1fr; }
+  .sinais, .bolas { grid-template-columns: 1fr; }
   .pessoa > span { display: none; }
   .linhas div { grid-template-columns: 1fr; gap: 0; }
 }
@@ -418,7 +432,7 @@ const topo = (...direita) => el('header', { class: 'top' }, marca(),
 function telaCarregando() {
   tela.replaceChildren(el('main', { class: 'painel', 'aria-busy': 'true' }, topo(),
     el('section', { class: 'ficha', 'aria-label': 'Abrindo o lead' }, el('div', { class: 'ossos' }, el('div', { class: 'osso t' }), el('div', { class: 'osso l' }))),
-    el('div', { class: 'bolas' }, Array.from({ length: 6 }, () => el('div', { class: 'osso g' })))));
+    el('div', { class: 'bolas' }, Array.from({ length: 4 }, () => el('div', { class: 'osso g' })))));
 }
 
 // ------------------------------------------------------------------ o painel
@@ -459,9 +473,13 @@ function desenharPainel() {
   document.getElementById('visor').replaceChildren(...visorDoLead());
   for (const f of funcoes) {
     const bola = bolas.get(f.id);
+    if (!bola) continue;
     bola.className = `bola ${f.tom}`;
     bola.querySelector('.legenda').textContent = f.legenda;
   }
+  const focado = document.activeElement?.dataset?.funcao;
+  document.getElementById('comandos').replaceChildren(...linhasDeComando().map(linhaDeComando));
+  if (focado) document.querySelector(`#comandos [data-funcao="${focado}"]`)?.focus();
   for (const [codigo, no] of andares) {
     const atual = etapas.some((e) => e.codigo === codigo && e.atual);
     no.disabled = atual;
@@ -481,17 +499,46 @@ function visorDoLead() {
     el('ul', { class: 'sinais' }, sinal(lead.ia_tom, `IA ${lead.ia[0].toLowerCase()}${lead.ia.slice(1)}`, lead.ia_motivo), sinal(...fala, lead.fala))];
 }
 
+// Ligar e desligar são o mesmo assunto, e marcar e cancelar também: cada par vira uma linha, com o botão que vale agora.
+// Função nova que não esteja aqui ganha a própria linha sozinha.
+function linhasDeComando() {
+  const { lead, funcoes } = painel;
+  const f = Object.fromEntries(funcoes.map((x) => [x.id, x])), linhas = [], feitas = new Set();
+  const { ativar_ia: ativar, desativar_ia: desativar, agendar_followup: agendar, cancelar_followup: cancelar } = f;
+  for (const x of funcoes) {
+    if (x.consulta || feitas.has(x.id)) continue;
+    if (ativar && desativar && (x === ativar || x === desativar)) {
+      const ligada = ativar.tom === 'apagada';
+      feitas.add(ativar.id).add(desativar.id);
+      linhas.push({ icone: ligada ? ativar.icone : desativar.icone, cor: ligada ? ativar.cor : desativar.cor, nome: 'IA deste lead', frase: 'Liga ou desliga a IA só nesta conversa.',
+        agora: lead.ia, tom: lead.ia_tom, botoes: ligada ? [[desativar, 'Desativar']]
+          : [lead.ia !== 'Encerrada' && [desativar, 'Definir prazo'], [ativar, 'Ativar', true]] });
+    } else if (agendar && cancelar && (x === agendar || x === cancelar)) {
+      const marcado = cancelar.tom !== 'apagada';
+      feitas.add(agendar.id).add(cancelar.id);
+      linhas.push({ ...agendar, nome: 'Follow-up', agora: agendar.legenda, tom: marcado ? 'bom' : '',
+        botoes: [marcado && [cancelar, 'Cancelar'], [agendar, 'Agendar']] });
+    } else linhas.push({ ...x, agora: x.legenda, tom: x.tom === 'atencao' ? 'atencao' : '', botoes: [[x, x.nome, x.tom === 'atencao']] });
+  }
+  return linhas;
+}
+function linhaDeComando(l) {
+  return pintar(el('li', { class: 'cmd' }, anel(l.icone), el('div', {}, el('h3', {}, l.nome), el('p', { class: 'faz' }, l.frase)),
+    el('p', { class: 'agora ' + l.tom }, l.agora && el('i', { class: 'luz ' + l.tom }), el('span', {}, l.agora)),
+    el('div', { class: 'acoes' }, l.botoes.filter(Boolean).map(([f, texto, principal]) => el('button', { class: 'acao' + (principal ? '' : ' outra'),
+      type: 'button', title: f.frase, 'data-funcao': f.id, 'aria-label': texto === f.nome ? null : `${texto}: ${f.nome}`,
+      onclick: () => abrirFuncao(f.id, {}, true) }, texto)))), l.cor);
+}
+
 function montarPainel(ids) {
   const { funcoes, etapas, usuario } = painel;
   bolas = new Map();
-  funcoes.forEach((f, i) => {
+  funcoes.filter((f) => f.consulta).forEach((f, i) => {
     const bola = pintar(el('button', { class: 'bola', type: 'button', title: f.frase, onclick: () => abrirFuncao(f.id, {}, bola.firstChild) },
       anel(f.icone), el('span', { class: 'tx' }, el('span', { class: 'nome' }, f.nome), el('span', { class: 'legenda' }))), f.cor);
     bola.style.setProperty('--i', i);
     bolas.set(f.id, bola);
   });
-  const grupo = (titulo, consulta) => el('div', { class: 'bolas', role: 'group', 'aria-label': titulo },
-    funcoes.filter((f) => f.consulta === consulta).map((f) => bolas.get(f.id)));
   // As etapas na ordem do funil; o desqualificado fica separado, no fim.
   andares = new Map();
   const andar = (e) => {
@@ -510,8 +557,8 @@ function montarPainel(ids) {
       el('button', { class: 'lig', type: 'button', onclick: () => { acesso.limpar(); telaDeEntrada(); } }, 'Sair'))),
     el('section', { class: 'ficha', id: 'visor', 'aria-label': 'Lead aberto' }),
     funil.length > 0 && el('nav', { 'aria-label': 'Etapas do funil' }, el('h2', { class: 'titulo' }, 'Etapa'), el('ol', { class: 'andares' }, funil.map(andar))),
-    el('h2', { class: 'titulo' }, 'Comandos'), grupo('Comandos', false),
-    el('h2', { class: 'titulo' }, 'Consultas'), grupo('Consultas', true),
+    el('h2', { class: 'titulo' }, 'Comandos'), el('ul', { class: 'linhas-cmd', id: 'comandos' }),
+    el('h2', { class: 'titulo' }, 'Consultas'), el('div', { class: 'bolas', role: 'group', 'aria-label': 'Consultas' }, [...bolas.values()]),
     el('p', { id: 'recado', role: 'status' }));
   principal.dataset.ids = ids;
   tela.replaceChildren(principal);
