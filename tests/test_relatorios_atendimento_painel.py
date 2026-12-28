@@ -121,7 +121,8 @@ async def test_do_pedido_ao_pdf_com_revisao(painel):
     resposta = await p.cliente.get(f"{BASE}/{id_}/pdf")
     assert resposta.status_code == 200 and resposta.content[:5] == b"%PDF-" and resposta.headers["content-disposition"].startswith("inline;")
     assert (await p.cliente.get(f"{BASE}/{id_}/pdf?baixar=1")).headers["content-disposition"].startswith("attachment;")
-    antes = _texto(resposta.content)
+    fora_do_quadro = lambda pdf: _texto(pdf).split("Os últimos leads de cada etapa")[1]              # noqa: E731  o quadro do CRM mostra todo mundo
+    antes = fora_do_quadro(resposta.content)
     assert "Bruno Modelo" in antes and "Carla Modelo" in antes and "Kátia" not in antes and "Olga" not in antes
 
     # desmarcou a Carla e trocou o próximo passo: o PDF é desenhado de novo sem ela
@@ -133,7 +134,7 @@ async def test_do_pedido_ao_pdf_com_revisao(painel):
     editado = editado.json()
     assert editado["relatorio"]["editado"] and editado["relatorio"]["resumo"]["retornos"] == 4 and editado["edicoes"]["pontos"] == {da_carla: {"incluir": False}}
     assert await p.pool.fetchval("select pdf is null from agentesia_relatorios_atendimento where id = $1", id_)
-    depois = _texto((await p.cliente.get(f"{BASE}/{id_}/pdf")).content)
+    depois = fora_do_quadro((await p.cliente.get(f"{BASE}/{id_}/pdf")).content)
     assert "Carla Modelo" not in depois and "Ligar para o Bruno ainda hoje." in depois and "Ligar no mesmo dia do contrato." in depois
     assert await p.pool.fetchval("select pdf is not null from agentesia_relatorios_atendimento where id = $1", id_)      # guardou para a próxima
 

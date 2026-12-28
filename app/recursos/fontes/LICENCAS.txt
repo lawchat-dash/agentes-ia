@@ -1,7 +1,9 @@
-Fontes usadas pelo PDF e pela tela de exportar conversa (app/exportar_conversa). As duas são livres para uso comercial.
+Fontes usadas pelo PDF e pela tela de exportar conversa (app/exportar_conversa). Todas são livres para uso comercial.
 
 - Inter (Inter_*.ttf e o recorte latino inter-*.woff2): The Inter Project Authors, SIL Open Font License 1.1.
 - Noto Color Emoji (NotoColorEmoji.ttf): Google Inc., SIL Open Font License 1.1.
+- Poppins (Poppins_*.ttf, relatório de atendimento): The Poppins Project Authors, SIL Open Font License 1.1.
+- Lora (Lora_*.ttf, relatório de atendimento): The Lora Project Authors, com nome reservado "Lora", SIL Open Font License 1.1.
 
 ================================ Inter ================================
 
@@ -188,3 +190,7 @@ RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES O
 LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES,
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR
 INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+
+Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
+Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name "Lora".
+As duas seguem a mesma SIL Open Font License 1.1 reproduzida acima.
