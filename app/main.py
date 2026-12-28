@@ -273,6 +273,7 @@ from app.gestao.rotas_interacao import api as api_interacao; app.include_router(
 from app.gestao.rotas_equipe_ia import api as api_equipe_ia; app.include_router(api_equipe_ia)  # noqa: E402,E702  Equipe × IA (Relatórios e Placar)
 from app.gestao.rotas_tramitasign import api as api_tramitasign; app.include_router(api_tramitasign)  # noqa: E402,E702  Integrações: TramitaSign e a escolha do assinador
 from app.gestao.rotas_ao_vivo import api as api_ao_vivo; app.include_router(api_ao_vivo)  # noqa: E402,E702  Ao vivo com a IA (conta do escritório, Ouro+)
+from app.gestao.rotas_supervisao import api as api_supervisao; app.include_router(api_supervisao)  # noqa: E402,E702  Atendimento: versão nova da supervisão (quem espera a equipe e contratos)
 from app.gestao.rotas_sem_resposta import api as api_sem_resposta; app.include_router(api_sem_resposta)  # noqa: E402,E702  Placar: quem não respondeu
 from app.gestao.rotas_analise_manual import api as api_analise_manual; app.include_router(api_analise_manual)  # noqa: E402,E702  Superadmin: etapa Análise Manual do CRM
 from app.gestao.rotas_tempo_real import api as api_tempo_real; app.include_router(api_tempo_real)  # noqa: E402,E702  Superadmin > Tempo real

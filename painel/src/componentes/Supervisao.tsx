@@ -1,0 +1,806 @@
+// Supervisão do Atendimento (dono, 27/12): a versão nova da lateral da aba Atendimento. O lado direito não muda: é sempre
+// o painel da plataforma, pelo login integrado. O que muda é a lateral:
+//   - cada ícone do trilho ganha o nome embaixo, e só "Fale agora" tem número vermelho;
+//   - "Fale agora" abre sozinho: quem está esperando uma pessoa, o que fazer e por quê, na ordem em que vale atender;
+//   - "Contratos": quem recebeu o contrato e não assinou, e quem parou nos dados;
+//   - a busca acha qualquer lead da conta e diz onde ele está;
+//   - Ao vivo, Potencial, Análise, IA desativada e Follow-up são os mesmos painéis de antes (MonitorDaCentral.tsx).
+// "Tela de antes" volta para o trilho de sempre, e a escolha fica neste navegador. Quem pode abrir e qual abre primeiro é o
+// servidor que diz (GET /api/supervisao/versao): enquanto o dono não liberar, o cliente vê só a tela de antes.
+// As regras da lista (ordem, textos, grupos) ficam no servidor: app/gestao/supervisao.py.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  BotOff, Check, ChevronDown, ChevronRight, Clock3, Copy, FileText, Headset, LayoutPanelLeft, LifeBuoy, Link2, MapPin, MessageCircle,
+  MessageCircleWarning, MessagesSquare, Mic, PenLine, Phone, Radio, Repeat, ScanText, Search, TrendingUp, Undo2, UserCheck, Video, X, type LucideIcon,
+} from "lucide-react";
+import { ErroApi, api, formatarTelefone } from "../api";
+import { useSessao } from "../sessao";
+import { ETAPAS, haQuanto, useVisivel, type Fase } from "../telas/AoVivo";
+import { pedirConversaNaCentral } from "./camadaLawChat";
+import {
+  PopupAoVivo, PopupFollowup, TrilhoDaIA, ePotencial, naAba, useEncaixado, useLeadsAoVivo, useLeadsFollowup, type Filtro,
+} from "./MonitorDaCentral";
+import "../telas/aoVivo.css";
+import "../telas/supervisao.css";
+
+type Tela = "central" | "tempo";
+
+// ------------------------------------------------------------------ qual versão mostrar
+type Versao = "nova" | "atual";
+interface Liberacao { disponivel: boolean; padrao: Versao }
+const CHAVE_ESCOLHA = "lc-supervisao:escolha";
+const chaveLiberacao = (escritorio: string | null, visao: string) => `lc-supervisao:liberacao:${escritorio ?? ""}:${visao}`;
+
+function lerGuardado<T>(chave: string): T | null {
+  try { return JSON.parse(localStorage.getItem(chave) ?? "null") as T | null; } catch { return null; }
+}
+function guardar(chave: string, valor: unknown) {
+  try { localStorage.setItem(chave, JSON.stringify(valor)); } catch { /* sem armazenamento: vale enquanto a aba estiver aberta */ }
+}
+
+/** A última resposta do servidor fica guardada: quem já tem a versão nova não vê a de antes piscar a cada abertura. */
+function useVersao() {
+  const { escritorio, visao } = useSessao();
+  const chave = chaveLiberacao(escritorio, visao);
+  const [liberacao, setLiberacao] = useState<Liberacao | null>(() => lerGuardado<Liberacao>(chave));
+  const [escolha, setEscolha] = useState<Versao | null>(() => lerGuardado<Versao>(CHAVE_ESCOLHA));
+  const pedido = useRef(0);
+  const perguntar = useCallback(() => {
+    const meu = ++pedido.current;
+    api<Liberacao>("/supervisao/versao")
+      .then((r) => { if (meu === pedido.current) { setLiberacao(r); guardar(chave, r); } })
+      .catch(() => { /* sem resposta: fica com a última que valia (ou a tela de antes) */ });
+  }, [chave]);
+  useEffect(() => {
+    setLiberacao(lerGuardado<Liberacao>(chave));
+    perguntar();
+    return () => { pedido.current += 1; };
+  }, [chave, perguntar]);
+  const trocar = useCallback((v: Versao) => { setEscolha(v); guardar(CHAVE_ESCOLHA, v); }, []);
+  const disponivel = !!liberacao?.disponivel;
+  return { disponivel, versao: disponivel ? escolha ?? liberacao!.padrao : "atual" as Versao, trocar, perguntar };
+}
+
+/** A lateral da aba Atendimento (e do Tempo real): a de sempre ou a nova. */
+export function LateralDoAtendimento({ atual }: { atual: Tela }) {
+  const { versao, disponivel, trocar, perguntar } = useVersao();
+  if (versao === "nova") return <TrilhoDaSupervisao atual={atual} voltar={() => trocar("atual")} semAcesso={perguntar} />;
+  return (
+    <TrilhoDaIA atual={atual} noFim={disponivel && (
+      <button type="button" className="aov-trilho-i sup-ir-nova" onClick={() => trocar("nova")} title="Abrir a versão nova desta lateral">
+        <LayoutPanelLeft size={19} aria-hidden /><span>Versão nova</span>
+      </button>
+    )} />
+  );
+}
+
+// ------------------------------------------------------------------ dados
+type Grupo = "risco" | "perto" | "hoje" | "atrasado" | "antigo" | "encerrada";
+interface Pessoa { id: string; nome: string; telefone: string | null; link_contrato?: string | null }
+interface NaFila extends Pessoa {
+  fase: Fase; grupo: Grupo; fazer: string; porque: string; icone: string; ligar: boolean;
+  espera_desde: string | null; ultimo_texto: string | null; sem_resposta: number;
+  janela: "aberta" | "fechando" | "fechada" | null; janela_ate: string | null; ia_volta_em: string | null;
+  atendente?: string | null; alguem_pegou?: boolean; com_voce?: boolean;
+}
+interface Contrato extends Pessoa {
+  situacao: "falta_assinar" | "faltam_dados"; desde: string | null; com_link: boolean; parado: boolean; fazer: string;
+  porque?: string;             // de quem também está em "Fale agora" (as duas listas dizem a mesma coisa) ou quando há algo a conferir
+  faltam: string[]; ia_ligada: boolean; ultimo_autor: string | null; ultima_em: string | null; na_fila: boolean;
+}
+interface Resolvido extends Pessoa { resolvido_em: string }
+interface RespostaSup { ia_ligada: boolean; fila: NaFila[]; antigos: NaFila[]; resolvidos: Resolvido[]; contratos: Contrato[]; numeros: { antigo: number } }
+interface Caso { id: string; sabemos: { rotulo: string; valor: string }[]; faltam: string[] }
+
+/** A lista (o trilho e os painéis usam a mesma busca): de novo a cada 15 s com a aba visível. */
+function useSupervisao(semAcesso: () => void) {
+  const visivel = useVisivel();
+  const [dados, setDados] = useState<RespostaSup | null>(null);
+  const [erro, setErro] = useState(false);
+  const [lidaEm, setLidaEm] = useState<string | null>(null);
+  // Saiu da tela na hora do clique em "Já resolvi". O número é o da primeira busca que já sabe disso: sem ele, uma resposta
+  // antiga que chega atrasada traria a pessoa de volta por um instante.
+  const [ocultos, setOcultos] = useState<ReadonlyMap<string, number>>(new Map());
+  const pedido = useRef(0);
+  const buscar = useCallback(async () => {
+    const meu = ++pedido.current;
+    try {
+      const r = await api<RespostaSup>("/supervisao");
+      if (meu !== pedido.current) return;
+      setDados(r); setErro(false); setLidaEm(new Date().toISOString());
+      setOcultos((m) => new Map([...m].filter(([, desde]) => desde > meu)));
+    } catch (e) {
+      if (meu !== pedido.current) return;
+      if (e instanceof ErroApi && e.status === 404) semAcesso();      // a versão nova foi desligada com a tela aberta: volta para a de antes
+      setErro(true);
+    }
+  }, [semAcesso]);
+  useEffect(() => {
+    if (!visivel) return;
+    void buscar();
+    const t = window.setInterval(buscar, 15_000);
+    return () => window.clearInterval(t);
+  }, [visivel, buscar]);
+  const escrita = useRef<Promise<unknown>>(Promise.resolve());         // uma de cada vez: o "Desfazer" nunca passa na frente do "Já resolvi"
+  const marcar = useCallback(async (id: string, resolvido: boolean) => {
+    const esconder = (desde: number | null) => setOcultos((m) => { const n = new Map(m); if (desde === null) n.delete(id); else n.set(id, desde); return n; });
+    if (resolvido) esconder(Infinity);
+    const minha = escrita.current.catch(() => undefined).then(() => api(`/supervisao/${id}/resolvido`, { metodo: resolvido ? "POST" : "DELETE" }));
+    escrita.current = minha;
+    try { await minha; } catch (e) { esconder(null); throw e; }
+    if (resolvido) esconder(pedido.current + 1);
+    await buscar();
+  }, [buscar]);
+  const fila = useMemo(() => (dados?.fila ?? []).filter((l) => !ocultos.has(l.id)), [dados, ocultos]);
+  const antigos = useMemo(() => (dados?.antigos ?? []).filter((l) => !ocultos.has(l.id)), [dados, ocultos]);
+  return { dados, erro, lidaEm, fila, antigos, marcar };
+}
+type Supervisao = ReturnType<typeof useSupervisao>;
+
+const nLeads = (n: number) => `${n} ${n === 1 ? "lead" : "leads"}`;
+const semPais = (t: string | null) => formatarTelefone(t).replace(/^\+55 /, "");
+const quem = (l: Pessoa) => (l.nome !== "Sem nome" ? l.nome : semPais(l.telefone) || l.nome);
+const primeiroNome = (l: Pessoa) => (l.nome !== "Sem nome" ? l.nome.trim().split(/\s+/)[0] : quem(l));
+const maiuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** A pessoa casa com a busca? `termo` já vem sem acento. */
+function casa(l: Pessoa, termo: string): boolean {
+  const digitos = termo.replace(/\D/g, "");
+  return !termo || semAcento(l.nome).includes(termo) || (digitos.length >= 3 && (l.telefone ?? "").includes(digitos));
+}
+
+/** "18:40", "amanhã às 09:10" ou "28/12 às 09:10". */
+function horaDe(iso: string): string {
+  const d = new Date(iso), hoje = new Date();
+  const hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === hoje.toDateString()) return hora;
+  const amanha = new Date(hoje); amanha.setDate(hoje.getDate() + 1);
+  return d.toDateString() === amanha.toDateString() ? `amanhã às ${hora}` : `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${hora}`;
+}
+
+/** Quando cada conversa foi aberta por aqui. Quem a pessoa abriu há pouco e não resolveu (ligou e não atenderam) dá a vez. */
+const abertaEm = new Map<string, number>();
+const DA_A_VEZ_MS = 30 * 60_000;
+
+/** Quem vem agora: o primeiro da lista, sem contar o que está aberto e os que acabaram de ser vistos.
+ *  Já viu todos? Volta a quem viu há mais tempo. */
+function quemVem<T extends Pessoa>(lista: T[], leadAberto: string | null): T | null {
+  const outros = lista.filter((l) => l.id !== leadAberto);
+  const vista = (l: T) => abertaEm.get(l.id) ?? 0;
+  return outros.find((l) => Date.now() - vista(l) > DA_A_VEZ_MS) ?? outros.sort((a, b) => vista(a) - vista(b))[0] ?? null;
+}
+
+/** "Já resolvi" (12 segundos para desfazer) e o aviso de quem saiu sozinho da lista porque a equipe respondeu. */
+function useSaidas(sup: Supervisao, leadAberto: string | null) {
+  const { dados, marcar } = sup;
+  const [recado, setRecado] = useState<{ id: string; nome: string; desfaz: boolean } | null>(null);
+  const [falhou, setFalhou] = useState<string | null>(null);
+  useEffect(() => {
+    if (!recado) return;
+    const t = window.setTimeout(() => setRecado(null), recado.desfaz ? 12_000 : 20_000);
+    return () => window.clearTimeout(t);
+  }, [recado]);
+  useEffect(() => {
+    if (!falhou) return;
+    const t = window.setTimeout(() => setFalhou(null), 12_000);
+    return () => window.clearTimeout(t);
+  }, [falhou]);
+  const resolver = async (l: Pessoa) => {
+    setFalhou(null);
+    setRecado({ id: l.id, nome: primeiroNome(l), desfaz: true });
+    try { await marcar(l.id, true); } catch { setRecado(null); setFalhou("Não deu para tirar da lista. Tente de novo."); }
+  };
+  const desfazer = async (id: string) => {
+    setFalhou(null);
+    setRecado(null);
+    try { await marcar(id, false); } catch { setFalhou("Não deu para trazer de volta. Tente de novo."); }
+  };
+  const antes = useRef<NaFila | null>(null);
+  useEffect(() => {
+    if (!dados) return;
+    const ainda = leadAberto ? dados.fila.concat(dados.antigos).find((l) => l.id === leadAberto) ?? null : null;
+    const era = antes.current;
+    if (era && era.id === leadAberto && !ainda) setRecado((r) => (r?.id === era.id ? r : { id: era.id, nome: primeiroNome(era), desfaz: false }));
+    antes.current = ainda;
+  }, [dados, leadAberto]);
+  return { recado, limpar: () => setRecado(null), falhou, resolver, desfazer };
+}
+type Saidas = ReturnType<typeof useSaidas>;
+
+function RecadoDaSaida({ saidas, proxima, abrir }: { saidas: Saidas; proxima: Pessoa | null; abrir: (l: Pessoa) => void }) {
+  const { recado, limpar, desfazer } = saidas;
+  if (!recado) return null;
+  return (
+    <>
+      <Check size={15} aria-hidden /><span><b>{recado.nome}</b> saiu da lista.</span>
+      {recado.desfaz ? <button type="button" onClick={() => void desfazer(recado.id)}>Desfazer</button>
+        : proxima && <button type="button" onClick={() => { limpar(); abrir(proxima); }}>Abrir a próxima</button>}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ o trilho
+type Painel = "agora" | "contratos" | "followup" | Filtro;
+const CHAVE_PAINEL = "lc-supervisao:painel";       // "dia|painel" que ficou aberto (sem painel = a pessoa fechou); dia novo abre em "Fale agora"
+const DEITADO = "(max-width: 700px)";              // celular: o trilho vira uma faixa em cima da conversa
+// O painel já vem aberto: só divide a tela com a conversa quando sobra espaço para ela. Abaixo disso abre por cima e sai
+// sozinho quando a pessoa abre a conversa (no lugar dele fica a faixa com o que fazer e quem é a próxima).
+// 1440: com o painel ao lado, a Central ainda fica com 960 px; com menos que isso ela vira tela de celular.
+const CABE_AO_LADO = "(min-width: 1440px)";
+
+function painelInicial(atual: Tela, encaixado: boolean): Painel | null {
+  if (atual === "tempo") return null;
+  if (!encaixado && new URLSearchParams(window.location.search).has("lead")) return null;     // por cima da conversa que acabou de abrir, não
+  try {
+    const [dia, painel] = (sessionStorage.getItem(CHAVE_PAINEL) ?? "").split("|");
+    return dia !== new Date().toDateString() ? "agora" : (painel as Painel) || null;
+  } catch { return "agora"; }
+}
+function lembrarPainel(p: Painel | null) {
+  try { sessionStorage.setItem(CHAVE_PAINEL, `${new Date().toDateString()}|${p ?? ""}`); } catch { /* sem armazenamento: abre de novo na próxima vez */ }
+}
+
+/** O último lead aberto por aqui. O endereço só mostra ?lead= por um instante (a camada da Central tira ao abrir a conversa),
+ *  então a lateral guarda; fica fora do componente para valer também na ida e volta do Tempo real. */
+let ultimoAberto: string | null = null;
+/** O último painel usado foi o de Contratos: a "Próxima" segue por lá, mesmo quando o lead está nas duas listas. */
+let porContratos = false;
+
+function ItemDoTrilho({ rotulo, dica, Icone, ativo, clique, n = 0, tom = "", painel = false }: {
+  rotulo: string; dica: string; Icone: LucideIcon; ativo: boolean; clique: () => void; n?: number; tom?: string; painel?: boolean;
+}) {
+  return (
+    <button type="button" className={`sup-i${ativo ? " on" : ""}`} onClick={clique} title={dica} aria-label={n ? `${rotulo}, ${n}` : rotulo}
+      aria-pressed={painel ? ativo : undefined} aria-current={!painel && ativo ? "page" : undefined}>
+      <span className="sup-i-ic"><Icone size={20} aria-hidden />{n > 0 && <b className={tom}>{n > 99 ? "99+" : n}</b>}</span>
+      <span className="sup-i-t">{rotulo}</span>
+    </button>
+  );
+}
+
+export function TrilhoDaSupervisao({ atual, voltar, semAcesso }: { atual: Tela; voltar: () => void; semAcesso: () => void }) {
+  const navegar = useNavigate();
+  const local = useLocation();
+  const leadNoEndereco = new URLSearchParams(local.search).get("lead");
+  const [leadAberto, setLeadAberto] = useState<string | null>(ultimoAberto);
+  useEffect(() => {
+    if (!leadNoEndereco) return;
+    ultimoAberto = leadNoEndereco;
+    abertaEm.set(leadNoEndereco, Date.now());
+    setLeadAberto(leadNoEndereco);
+  }, [leadNoEndereco]);
+  const encaixado = useEncaixado(CABE_AO_LADO);
+  const sup = useSupervisao(semAcesso);
+  const saidas = useSaidas(sup, leadAberto);
+  const aoVivo = useLeadsAoVivo();
+  const followup = useLeadsFollowup();
+  const [aberto, setAberto] = useState<Painel | null>(() => painelInicial(atual, encaixado));
+  const escolher = useCallback((p: Painel | null) => { setAberto(p); if (atual === "central") lembrarPainel(p); }, [atual]);
+  const trilho = useRef<HTMLElement>(null);
+  // Quem fechou pelo X ou pelo Esc volta para o botão de onde veio.
+  const fechar = useCallback(() => { trilho.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true }); escolher(null); }, [escolher]);
+  const soSair = useCallback(() => setAberto(null), []);       // saiu da frente ao abrir a conversa: na próxima vez abre de novo
+  useEffect(() => { if (aberto) porContratos = aberto === "contratos"; }, [aberto]);
+  // Por cima da conversa, clicar nela tira o painel da frente. O clique lá dentro não chega aqui: o sinal é o foco ir para o
+  // quadro com o mouse em cima dele. Sem o mouse, foi a Central que puxou o foco sozinha ao abrir: ele volta para onde estava,
+  // para o próximo clique ser percebido e para o que se digita na busca não cair na mensagem do lead.
+  useEffect(() => {
+    if (!aberto) return;
+    let ultimo: HTMLElement | null = document.activeElement as HTMLElement | null;
+    const guardar = (e: FocusEvent) => { const alvo = e.target as HTMLElement; if (alvo.tagName !== "IFRAME") ultimo = alvo; };
+    const foiParaAConversa = () => window.setTimeout(() => {
+      const quadro = document.activeElement;
+      if (quadro?.tagName !== "IFRAME") return;
+      if (quadro.matches(":hover")) { if (!encaixado) soSair(); return; }
+      const digitando = ultimo?.isConnected && ultimo.matches(".sup-painel input, .aov-pop-lado input");
+      if (digitando) ultimo?.focus({ preventScroll: true });
+      else if (!encaixado) trilho.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true });
+    });
+    document.addEventListener("focusin", guardar);
+    window.addEventListener("blur", foiParaAConversa);
+    return () => { document.removeEventListener("focusin", guardar); window.removeEventListener("blur", foiParaAConversa); };
+  }, [aberto, encaixado, soSair]);
+
+  // O painel fica preso ao lado do trilho (ou embaixo dele, no celular) e acompanha a janela.
+  const [lugar, setLugar] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    if (!aberto || !trilho.current) return;
+    const medir = () => {
+      const r = trilho.current?.getBoundingClientRect();
+      if (!r) return;
+      setLugar(window.matchMedia(DEITADO).matches
+        ? { left: 8, width: "calc(100vw - 16px)", top: r.bottom + 8, height: window.innerHeight - r.bottom - 16 }
+        : { left: r.right + 10, top: r.top, height: r.height });
+    };
+    medir();
+    const obs = new ResizeObserver(medir);
+    obs.observe(trilho.current);
+    window.addEventListener("resize", medir);
+    window.addEventListener("scroll", medir, true);
+    return () => { obs.disconnect(); window.removeEventListener("resize", medir); window.removeEventListener("scroll", medir, true); };
+  }, [aberto]);
+
+  const abrirConversa = (l: Pessoa) => {
+    pedirConversaNaCentral(l.id, l.nome);
+    if (encaixado) lembrarPainel(aberto);           // do Tempo real para a Central, o painel continua aberto
+    navegar(`/atendimento?lead=${encodeURIComponent(l.id)}`);
+    if (!encaixado) setAberto(null);
+  };
+
+  const leads = aoVivo.dados?.liberado ? aoVivo.dados.leads : [];
+  const naFila = new Set(sup.fila.map((l) => l.id));
+  const comAIa = leads.filter((l) => l.situacao_ia === "ativa" && !naFila.has(l.id)).length;
+  const agora = sup.fila.filter((l) => DE_AGORA.includes(l.grupo)).length;
+  const atrasados = sup.fila.filter((l) => l.grupo === "atrasado").length;
+  const contratos = sup.dados?.contratos ?? [];
+
+  const clicou = useRef(false);                     // o painel que a pessoa abriu recebe o teclado; o que já veio aberto, não
+  const alternar = (p: Painel) => { clicou.current = true; escolher(aberto === p ? null : p); };
+  const botao = (p: Painel, rotulo: string, dica: string, Icone: LucideIcon, n = 0, tom = "") =>
+    <ItemDoTrilho painel rotulo={rotulo} dica={dica} Icone={Icone} ativo={aberto === p} clique={() => alternar(p)} n={n} tom={tom} />;
+  const vista: Vista = { fechar, lugar: lugar ?? {}, encaixado, focar: clicou.current };
+  const vistaDeAntes = { fechar: encaixado ? fechar : soSair, lugar: lugar ?? {}, encaixado };      // esses painéis usam o mesmo "fechar" ao abrir uma conversa
+  const proxima = quemVem(sup.fila.filter((l) => l.grupo !== "encerrada"), leadAberto);
+  const daFila = sup.fila.concat(sup.antigos).find((l) => l.id === leadAberto);
+  const doContrato = contratos.find((c) => c.id === leadAberto);
+  const conversa = daFila ?? doContrato;
+  // Quem abriu pela lista de Contratos segue por ela.
+  const segueContratos = doContrato ? porContratos || !daFila : porContratos && !!saidas.recado;
+  const seguinte = segueContratos ? quemVem(contratos.filter((c) => c.parado), leadAberto) : proxima;
+  const comFaixa = !aberto && atual === "central" && (!!conversa || !!saidas.recado || !!saidas.falhou);
+  // Saiu da lista (respondida ou resolvida): se escrever de novo, volta a ter a vez na hora.
+  useEffect(() => {
+    if (!sup.dados) return;
+    const naLista = new Set([...sup.fila, ...sup.antigos, ...sup.dados.contratos.filter((c) => c.parado)].map((l) => l.id));
+    for (const id of abertaEm.keys()) if (!naLista.has(id)) abertaEm.delete(id);
+  }, [sup.dados, sup.fila, sup.antigos]);
+
+  return (
+    <>
+      <nav ref={trilho} className="sup-trilho" aria-label="Supervisão do atendimento">
+        <ItemDoTrilho rotulo="Conversas" dica="Todas as conversas, na tela inteira" Icone={Headset} ativo={atual === "central" && !aberto}
+          clique={() => { setAberto(null); lembrarPainel(null); ultimoAberto = null; setLeadAberto(null); navegar("/atendimento"); }} />
+        <span className="sup-sep" />
+        {botao("agora", "Fale agora", "Quem está esperando uma pessoa da equipe, em ordem de prioridade", MessageCircleWarning, agora || atrasados, agora ? "urgente" : "atrasado")}
+        {botao("contratos", "Contratos", "Quem falta assinar e quem parou nos dados", PenLine, contratos.length)}
+        <span className="sup-sep" />
+        {botao("todos", "Ao vivo com a IA", "Quem conversou com a IA nas últimas 24 h", MessagesSquare, leads.length)}
+        {botao("potencial", "Potencial", "Leads da proposta em diante, nas últimas 24 h", TrendingUp, leads.filter(ePotencial).length)}
+        {botao("analise", "Análise humana", "A IA pediu a análise da equipe nas últimas 24 h", UserCheck, leads.filter((l) => naAba(l, "analise")).length)}
+        {botao("desativada", "IA desativada", "Conversas das últimas 24 h com a IA desativada", BotOff, leads.filter((l) => l.situacao_ia === "desativada").length)}
+        {botao("followup", "Follow-up", "Quem parou de responder e a IA vai chamar de novo", Repeat, followup.dados?.liberado ? followup.dados.leads.length : 0)}
+        <span className="sup-sep" />
+        <ItemDoTrilho rotulo="Tempo real" dica="O mapa da IA atendendo agora" Icone={Radio} ativo={atual === "tempo" && !aberto}
+          clique={() => { setAberto(null); navegar("/atendimento/tempo-real"); }} />
+        <span className="sup-resto" />
+        <ItemDoTrilho rotulo="Tela de antes" dica="Voltar para a tela de antes. Dá para vir de novo quando quiser" Icone={Undo2} ativo={false} clique={voltar} />
+      </nav>
+      <span className={`aov-encaixe${aberto && encaixado ? " aberto" : ""}`} aria-hidden />
+      {comFaixa && (
+        <Faixa conversa={conversa} saidas={saidas} proxima={seguinte} abrir={abrirConversa} daFila={!!daFila}
+          verLista={() => { clicou.current = true; escolher(segueContratos ? "contratos" : "agora"); }} />
+      )}
+      {createPortal(
+        <AnimatePresence>
+          {aberto && lugar && (
+            aberto === "agora" ? <PainelFaleAgora key="agora" {...vista} sup={sup} saidas={saidas} comAIa={comAIa} leadAberto={leadAberto} proxima={proxima}
+              abrir={abrirConversa} ver={escolher} />
+              : aberto === "contratos" ? <PainelContratos key="contratos" {...vista} sup={sup} leadAberto={leadAberto} abrir={abrirConversa} />
+                : aberto === "followup" ? <PopupFollowup key="followup" dados={followup.dados} erro={followup.erro} nova {...vistaDeAntes} />
+                  : <PopupAoVivo key="vivo" filtroInicial={aberto} dados={aoVivo.dados} erro={aoVivo.erro} nova marcado={leadAberto} {...vistaDeAntes} />
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+/** Com o painel fechado (na tela menor ele sai da frente sozinho), esta faixa em cima da conversa diz o que fazer e leva à próxima. */
+function Faixa({ conversa, daFila, saidas, proxima, abrir, verLista }: {
+  conversa: NaFila | Contrato | undefined; daFila: boolean; saidas: Saidas; proxima: NaFila | Contrato | null; abrir: (l: Pessoa) => void; verLista: () => void;
+}) {
+  return (
+    <section className={`sup-faixa${saidas.recado ? " saiu" : ""}`} aria-label="A conversa que você abriu pela lista">
+      {saidas.recado ? <RecadoDaSaida saidas={saidas} proxima={proxima} abrir={abrir} /> : saidas.falhou ? <span className="sup-faixa-t" role="alert">{saidas.falhou}</span> : conversa && (
+        <>
+          <span className="sup-faixa-t"><span title={quem(conversa)}>Você abriu {quem(conversa)}</span><b>{conversa.fazer}</b></span>
+          {"ligar" in conversa && conversa.ligar && conversa.telefone && <Telefone numero={conversa.telefone} />}
+          {daFila && <button type="button" className="sup-resolvi" onClick={() => void saidas.resolver(conversa)}>Já resolvi</button>}
+          {proxima && <button type="button" className="btn sm" onClick={() => abrir(proxima)} title={`${quem(proxima)}: ${proxima.fazer}`}>Próxima <ChevronRight size={14} /></button>}
+        </>
+      )}
+      <button type="button" className="btn sm" onClick={verLista}>Ver a lista</button>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ peças dos dois painéis novos
+interface Vista { fechar: () => void; lugar: CSSProperties; encaixado: boolean; focar: boolean }
+
+function Moldura({ titulo, fechar, lugar, encaixado, focar, children }: Vista & { titulo: string; children: ReactNode }) {
+  const caixa = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focar) caixa.current?.focus({ preventScroll: true });
+    // só ao abrir
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    const fora = (e: MouseEvent) => {
+      if (encaixado) return;                  // encaixado não cobre nada: só fecha no X, no Esc ou no próprio ícone
+      const alvo = e.target as HTMLElement;
+      if (caixa.current && !caixa.current.contains(alvo) && !alvo.closest(".sup-trilho, .sup-faixa")) fechar();
+    };
+    document.addEventListener("keydown", tecla);
+    document.addEventListener("mousedown", fora);
+    return () => { document.removeEventListener("keydown", tecla); document.removeEventListener("mousedown", fora); };
+  }, [fechar, encaixado]);
+  return (
+    <motion.div ref={caixa} tabIndex={-1} className={`aov-pop-lado sup-painel${encaixado ? " encaixado" : ""}`} role="dialog" aria-label={titulo} style={lugar}
+      initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>
+      <header className="sup-topo">
+        <h2>{titulo}</h2>
+        <button type="button" className="btn ghost sm" onClick={fechar} aria-label="Fechar"><X size={16} /></button>
+      </header>
+      {children}
+    </motion.div>
+  );
+}
+
+const POR_VEZ = 15;       // desenha 15 cartões e carrega mais ao rolar: a fila pode ter 90
+function useAosPoucos(zerarQuando: unknown) {
+  const [mostrar, setMostrar] = useState(POR_VEZ);
+  useEffect(() => setMostrar(POR_VEZ), [zerarQuando]);
+  const aoRolar = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight > el.scrollHeight - 300) setMostrar((m) => m + POR_VEZ);
+  };
+  return { mostrar, aoRolar };
+}
+
+function Busca({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
+  return (
+    <label className="aov-busca sup-busca"><Search size={14} aria-hidden />
+      <input value={valor} onChange={(e) => mudar(e.target.value)} placeholder="Buscar qualquer lead" aria-label="Buscar qualquer lead por nome ou telefone"
+        // Esc limpa a busca antes de fechar o painel
+        onKeyDown={(e) => { if (e.key === "Escape" && valor) { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); mudar(""); } }} />
+      {valor && <button type="button" onClick={() => mudar("")} aria-label="Limpar busca"><X size={13} /></button>}
+    </label>
+  );
+}
+
+/** Quem não está na lista que está na tela: procura em todas as conversas da conta e diz onde a pessoa está. */
+interface Achado extends Pessoa { situacao: string; ultima_em: string | null }
+function useOutrasConversas(termo: string, naLista: Pessoa[]) {
+  const [achados, setAchados] = useState<{ termo: string; leads: Achado[]; falhou: boolean } | null>(null);
+  useEffect(() => {
+    if (termo.length < 2) { setAchados(null); return; }
+    let vivo = true;
+    const t = window.setTimeout(() => {
+      api<{ leads: Achado[] }>(`/supervisao/busca?q=${encodeURIComponent(termo)}`)
+        .then((r) => { if (vivo) setAchados({ termo, leads: r.leads, falhou: false }); })
+        .catch(() => { if (vivo) setAchados({ termo, leads: [], falhou: true }); });
+    }, 300);
+    return () => { vivo = false; window.clearTimeout(t); };
+  }, [termo]);
+  if (termo.length < 2) return { leads: [] as Achado[], procurando: false, falhou: false };
+  const ja = new Set(naLista.map((l) => l.id));
+  return { leads: (achados?.leads ?? []).filter((l) => !ja.has(l.id)), procurando: achados?.termo !== termo, falhou: !!achados?.falhou };
+}
+
+function ResultadoDaBusca({ termo, outras, achouNaLista, agora, abrir }: {
+  termo: string; outras: ReturnType<typeof useOutrasConversas>; achouNaLista: boolean; agora: number; abrir: (l: Pessoa) => void;
+}) {
+  if (!termo) return null;
+  if (!outras.leads.length) {
+    return <div className="aov-vazio" role="status">{outras.procurando ? "Procurando em todas as conversas…" : outras.falhou ? "Não deu para procurar agora. Tente de novo."
+      : achouNaLista ? "" : "Ninguém com esse nome ou telefone."}</div>;
+  }
+  return (
+    <section className="sup-grupo" aria-label={`Em outras conversas: ${outras.leads.length}`}>
+      <h3 className="sup-grupo-topo"><span>Em outras conversas</span><small>{outras.leads.length}</small></h3>
+      {outras.leads.map((l) => (
+        <Linha key={l.id} nome={quem(l)} texto={[l.situacao, haQuanto(l.ultima_em, agora)].filter(Boolean).join(", ")} botao="Abrir conversa" clique={() => abrir(l)} />
+      ))}
+    </section>
+  );
+}
+
+/** Uma pessoa em uma linha só, para o que não pede ação agora. */
+function Linha({ nome, texto, botao, clique }: { nome: string; texto: string; botao: string; clique: () => void }) {
+  return (
+    <div className="sup-linha">
+      <span><b title={nome}>{nome}</b><small title={texto}>{texto}</small></span>
+      <button type="button" className="btn sm" onClick={clique}>{botao}</button>
+    </div>
+  );
+}
+
+/** Sem resposta do servidor: a lista que está na tela continua valendo, com a hora dela. */
+function SemAtualizar({ sup, falhou }: { sup: Supervisao; falhou?: string | null }) {
+  if (!sup.erro && !falhou) return null;
+  return <div className="aov-erro" role="status">{falhou ?? (sup.lidaEm ? `Sem atualizar desde ${horaDe(sup.lidaEm)}. Tentando de novo.` : "Não deu para carregar agora. Tentando de novo.")}</div>;
+}
+
+function Esqueleto() {
+  return <>{[0, 1, 2].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}</>;
+}
+
+// ------------------------------------------------------------------ Fale agora
+const GRUPOS: { id: Grupo; titulo: string; recolhido?: boolean; dica?: string }[] = [
+  { id: "risco", titulo: "Antes de todos" },
+  { id: "perto", titulo: "Perto de fechar o contrato" },
+  { id: "hoje", titulo: "Esperando há menos de 1 dia" },
+  { id: "atrasado", titulo: "Esperando há mais de 1 dia" },
+  { id: "encerrada", titulo: "Conversa já encerrada", recolhido: true, dica: "Alguém encerrou a conversa, mas a última mensagem ficou sem resposta." },
+  { id: "antigo", titulo: "Esperando há mais de 7 dias", recolhido: true },
+];
+const DE_AGORA: Grupo[] = ["risco", "perto", "hoje"];
+const ETAPA_CURTA: Partial<Record<Fase, string>> = { contratos: "Contrato", analise: "Análise" };       // os mesmos nomes do Tempo real
+const ICONES: Record<string, LucideIcon> = {
+  assinar: PenLine, contrato: FileText, ligar: Phone, video: Video, visita: MapPin, audio: Mic, ler: ScanText, responder: MessageCircle, socorro: LifeBuoy,
+};
+
+function PainelFaleAgora({ sup, saidas, comAIa, leadAberto, proxima, abrir, ver, ...vista }: Vista & {
+  sup: Supervisao; saidas: Saidas; comAIa: number; leadAberto: string | null; proxima: NaFila | null; abrir: (l: Pessoa) => void; ver: (p: Painel) => void;
+}) {
+  const { dados, fila, antigos } = sup;
+  const [busca, setBusca] = useState("");
+  const [abertos, setAbertos] = useState<ReadonlySet<Grupo | "resolvidos">>(new Set());
+  const abrirOuFechar = (g: Grupo | "resolvidos") => setAbertos((s) => { const x = new Set(s); if (x.has(g)) x.delete(g); else x.add(g); return x; });
+  const termo = semAcento(busca);
+  const { mostrar, aoRolar } = useAosPoucos(termo);
+  const agora = Date.now();
+
+  const doGrupo = (g: Grupo) => (g === "antigo" ? antigos : fila.filter((l) => l.grupo === g)).filter((l) => casa(l, termo));
+  const paraAgora = fila.filter((l) => DE_AGORA.includes(l.grupo)).length;
+  const atrasados = fila.filter((l) => l.grupo === "atrasado").length;
+  const emDia = !!dados && !paraAgora && !atrasados;       // antes de a lista chegar, não dá para dizer que está em dia
+  const semIa = !!dados && !dados.ia_ligada;
+  const titulo = !dados || (emDia && semIa) ? "Fale agora" : paraAgora ? `Fale com ${nLeads(paraAgora)} agora`
+    : atrasados ? `${nLeads(atrasados)} esperando há mais de 1 dia` : "Tudo em dia";
+  const resumo = [
+    paraAgora && atrasados ? `Mais ${atrasados} ${atrasados === 1 ? "espera" : "esperam"} há mais de 1 dia.` : "",
+    semIa && !emDia ? "A IA não está atendendo nesta conta: quem escreve espera a equipe." : "",
+  ].filter(Boolean).join(" ");
+  const contratosParados = (dados?.contratos ?? []).filter((c) => c.parado && !c.na_fila).length;
+  const resolvidos = (dados?.resolvidos ?? []).filter((l) => casa(l, termo));
+
+  const abertoNaLista = !!leadAberto && fila.concat(antigos).some((l) => l.id === leadAberto);
+  const naLista = termo ? fila.concat(antigos).filter((l) => casa(l, termo)) : [];
+  const outras = useOutrasConversas(termo, naLista);
+
+  let resta = mostrar;
+  const desenhar = (g: typeof GRUPOS[number]) => {
+    const itens = doGrupo(g.id);
+    const n = g.id === "antigo" && !termo ? Math.max(dados?.numeros.antigo ?? 0, itens.length) : itens.length;
+    if (!n || resta <= 0) return null;
+    const fechado = !!g.recolhido && !abertos.has(g.id) && !termo && !itens.some((l) => l.id === leadAberto);
+    const desenha = fechado ? [] : itens.slice(0, resta);
+    resta -= desenha.length;
+    // Quase todos daqui passaram das 24 h do número oficial: o aviso vai uma vez no título, e o cartão só fala quando é exceção.
+    const soModelo = (g.id === "atrasado" || g.id === "antigo") && itens.some((l) => l.janela === "fechada");
+    const dica = [g.dica, soModelo && "Passou de 24 h: o WhatsApp só deixa enviar uma mensagem pronta (modelo). Comece por ela ou ligue."].filter(Boolean).join(" ");
+    return (
+      <section key={g.id} className={`sup-grupo g-${g.id}`} aria-label={`${g.titulo}: ${n}`}>
+        {g.recolhido ? <TopoQueAbre titulo={g.titulo} n={n} aberto={!fechado} clique={() => abrirOuFechar(g.id)} />
+          : <h3 className="sup-grupo-topo"><span>{g.titulo}</span><small>{n}</small></h3>}
+        {!fechado && dica && <p className="sup-grupo-dica">{dica}</p>}
+        {desenha.map((l) => (
+          <CartaoDaFila key={l.id} l={l} agora={agora} aberto={l.id === leadAberto} vez={l.id === proxima?.id} depois={abertoNaLista} soModelo={soModelo}
+            abrir={() => abrir(l)} resolver={() => void saidas.resolver(l)} />
+        ))}
+      </section>
+    );
+  };
+
+  return (
+    <Moldura titulo={titulo} {...vista}>
+      {resumo && <p className="sup-resumo">{resumo}</p>}
+      <Busca valor={busca} mudar={setBusca} />
+      <div className="aov-mon-lista sup-lista" onScroll={aoRolar}>
+        <SemAtualizar sup={sup} falhou={saidas.falhou} />
+        {!dados && !sup.erro && <Esqueleto />}
+        {dados && emDia && !termo && (
+          <div className="sup-em-dia">
+            {!semIa && <span className="sup-em-dia-ic"><Check size={22} /></span>}
+            <b>{semIa ? "A IA não está atendendo nesta conta" : "Ninguém está esperando a equipe"}</b>
+            <p>{semIa ? "As conversas que chegam ficam com a equipe." : "Quando a IA passar alguém para a equipe, a pessoa aparece aqui com o que fazer."}</p>
+            {comAIa > 0 && <button type="button" className="btn sm" onClick={() => ver("todos")}>Ver {comAIa} {comAIa === 1 ? "conversa" : "conversas"} da IA</button>}
+            {dados.contratos.length > 0 && <button type="button" className="btn sm" onClick={() => ver("contratos")}>Ver {dados.contratos.length} {dados.contratos.length === 1 ? "contrato" : "contratos"} para fechar</button>}
+          </div>
+        )}
+        {dados && GRUPOS.filter((g) => DE_AGORA.includes(g.id)).map(desenhar)}
+        {dados && !termo && !emDia && contratosParados > 0 && resta > 0 && (
+          <button type="button" className="sup-atalho" onClick={() => ver("contratos")}>
+            <PenLine size={15} aria-hidden /><span>{paraAgora ? "Mais " : ""}{contratosParados} {contratosParados === 1 ? "contrato parado" : "contratos parados"}</span><ChevronRight size={15} aria-hidden />
+          </button>
+        )}
+        {dados && GRUPOS.filter((g) => !DE_AGORA.includes(g.id)).map(desenhar)}
+        {resolvidos.length > 0 && resta > 0 && (
+          <section className="sup-grupo" aria-label={`Já resolvidos: ${resolvidos.length}`}>
+            <TopoQueAbre titulo="Já resolvidos" n={resolvidos.length} aberto={abertos.has("resolvidos") || !!termo} clique={() => abrirOuFechar("resolvidos")} />
+            {(abertos.has("resolvidos") || !!termo) && (
+              <>
+                <p className="sup-grupo-dica">A equipe marcou nas últimas 24 h. Se a pessoa escrever de novo, ela volta sozinha.</p>
+                {resolvidos.map((l) => <Linha key={l.id} nome={quem(l)} texto={`Resolvido ${haQuanto(l.resolvido_em, agora)}`} botao="Voltar para a lista" clique={() => void saidas.desfazer(l.id)} />)}
+              </>
+            )}
+          </section>
+        )}
+        <ResultadoDaBusca termo={termo} outras={outras} achouNaLista={naLista.length > 0 || resolvidos.length > 0} agora={agora} abrir={abrir} />
+      </div>
+      <AnimatePresence initial={false}>
+        {saidas.recado && (
+          <motion.div key={saidas.recado.id} className="sup-recado" role="status" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} transition={{ duration: .18 }}>
+            <RecadoDaSaida saidas={saidas} proxima={proxima} abrir={abrir} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {!emDia && !saidas.recado && <p className="sup-pe">Respondeu? O lead sai da lista sozinho.</p>}
+    </Moldura>
+  );
+}
+
+function TopoQueAbre({ titulo, n, aberto, clique }: { titulo: string; n: number; aberto: boolean; clique: () => void }) {
+  return (
+    <button type="button" className="sup-grupo-topo" aria-expanded={aberto} onClick={clique}>
+      <span>{titulo}</span><small>{n}</small><ChevronDown size={15} className={aberto ? "aberto" : ""} />
+    </button>
+  );
+}
+
+function CartaoDaFila({ l, agora, aberto, vez, depois, soModelo, abrir, resolver }: {
+  l: NaFila; agora: number; aberto: boolean; vez: boolean; depois: boolean; soModelo: boolean; abrir: () => void; resolver: () => void;
+}) {
+  const Icone = ICONES[l.icone] ?? MessageCircle;
+  const quando = haQuanto(l.espera_desde, agora);
+  return (
+    <article className={`sup-cartao${aberto ? " on" : vez ? " vez" : ""}`}>
+      {(aberto || vez) && <span className="sup-cartao-marca">{aberto ? "Última que você abriu por aqui" : depois ? "A próxima" : "Comece por aqui"}</span>}
+      <div className="sup-cartao-topo">
+        <b title={quem(l)}>{quem(l)}</b>
+        <span className="sup-espera" title={l.espera_desde ? `Esperando desde ${new Date(l.espera_desde).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : undefined}>
+          {quando === "agora" ? (l.sem_resposta ? "escreveu agora" : "agora") : `espera ${quando}`}
+        </span>
+      </div>
+      <div className="sup-fazer">
+        <span className="sup-fazer-ic" aria-hidden><Icone size={16} /></span>
+        <span><b>{l.fazer}</b><small>{l.porque}</small></span>
+      </div>
+      {l.ultimo_texto && <p className="sup-fala">“{l.ultimo_texto}”{l.sem_resposta > 1 && <small>{l.sem_resposta} mensagens sem resposta</small>}</p>}
+      {(l.ligar || aberto) && l.telefone && <Telefone numero={l.telefone} />}
+      {aberto && l.link_contrato && <LinkDoContrato url={l.link_contrato} />}
+      {l.janela === "fechando" && l.janela_ate && <p className="sup-nota fechando"><Clock3 size={14} />Responda até {horaDe(l.janela_ate)}. Depois o WhatsApp só deixa enviar uma mensagem pronta (modelo).</p>}
+      {soModelo && l.janela === "aberta" && l.janela_ate && <p className="sup-nota"><Clock3 size={14} />Dá para responder normalmente até {horaDe(l.janela_ate)}.</p>}
+      {!soModelo && l.janela === "fechada" && <p className="sup-nota"><Clock3 size={14} />Passou de 24 h: comece com uma mensagem pronta (modelo){l.ligar && l.icone !== "socorro" ? "" : " ou ligue"}.</p>}
+      {l.ia_volta_em && <p className="sup-nota"><Clock3 size={14} />Se ninguém responder, a IA volta às {horaDe(l.ia_volta_em)}.</p>}
+      {l.alguem_pegou && <p className="sup-nota equipe"><Headset size={14} />{l.com_voce ? "Está com você" : l.atendente ? `Está com ${l.atendente}. Avise antes de responder.` : "Alguém da equipe pegou esta conversa"}</p>}
+      {aberto && <OQueJaSabemos id={l.id} />}
+      <footer>
+        <small title={`Etapa: ${ETAPAS[l.fase]?.nome}`}>{ETAPAS[l.fase]?.emoji} {ETAPA_CURTA[l.fase] ?? ETAPAS[l.fase]?.nome}</small>
+        <button type="button" className="sup-resolvi" onClick={resolver} title="Tira da lista. Se a pessoa escrever de novo, ela volta.">Já resolvi</button>
+        <button type="button" className={`btn sm${vez ? " pri" : ""}`} onClick={abrir}><MessageCircle size={14} /> {aberto ? "Abrir de novo" : "Abrir conversa"}</button>
+      </footer>
+    </article>
+  );
+}
+
+function Copiavel({ Icone, texto, valor, dica }: { Icone: LucideIcon; texto: string; valor: string; dica: string }) {
+  const [copiou, setCopiou] = useState(false);
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(valor); setCopiou(true); window.setTimeout(() => setCopiou(false), 1800); } catch { /* sem permissão do navegador */ }
+  };
+  return (
+    <button type="button" className="sup-telefone" onClick={() => void copiar()} title={dica}>
+      <Icone size={14} /><span>{texto}</span>{copiou ? <em><Check size={13} /> Copiado</em> : <em><Copy size={13} /> Copiar</em>}
+    </button>
+  );
+}
+
+/** No computador copia o número; no celular liga direto. */
+function Telefone({ numero }: { numero: string }) {
+  if (window.matchMedia("(pointer: coarse)").matches) {
+    return <a className="sup-telefone" href={`tel:+${numero.replace(/\D/g, "")}`}><Phone size={14} /><span>{semPais(numero)}</span><em>Ligar</em></a>;
+  }
+  return <Copiavel Icone={Phone} texto={semPais(numero)} valor={numero.replace(/^55/, "")} dica="Copiar o telefone" />;
+}
+
+const LinkDoContrato = ({ url }: { url: string }) => <Copiavel Icone={Link2} texto="Link do contrato" valor={url} dica="Copiar o link para mandar de novo" />;
+
+/** O caso em poucas linhas, para quem vai atender não perguntar de novo o que a pessoa já respondeu. */
+function OQueJaSabemos({ id }: { id: string }) {
+  const [caso, setCaso] = useState<Caso | null | "erro">(null);
+  useEffect(() => {
+    let vivo = true;
+    setCaso(null);
+    api<Caso>(`/supervisao/${id}`).then((r) => { if (vivo) setCaso(r); }).catch(() => { if (vivo) setCaso("erro"); });
+    return () => { vivo = false; };
+  }, [id]);
+  if (caso === "erro") return null;
+  if (!caso) return <div className="sup-caso"><small>Buscando o que a pessoa já contou…</small></div>;
+  if (!caso.sabemos.length && !caso.faltam.length) return null;
+  return (
+    <div className="sup-caso">
+      {caso.sabemos.length > 0 && <><b>O que já sabemos</b><dl>{caso.sabemos.map((s) => <div key={s.rotulo}><dt>{s.rotulo}</dt><dd>{s.valor}</dd></div>)}</dl></>}
+      {caso.faltam.length > 0 && <><b>Ainda falta</b><p>{caso.faltam.join(", ")}</p></>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ Contratos
+const PARTES = [
+  { id: "falta_assinar", titulo: "Falta assinar", dica: "A maioria assina em até 4 horas. Passou disso, vale perguntar se teve dificuldade." },
+  { id: "faltam_dados", titulo: "Faltam dados para o contrato", dica: "A pessoa aceitou a proposta, mas ainda falta passar os dados." },
+] as const;
+
+function PainelContratos({ sup, leadAberto, abrir, ...vista }: Vista & { sup: Supervisao; leadAberto: string | null; abrir: (l: Pessoa) => void }) {
+  const { dados } = sup;
+  const [busca, setBusca] = useState("");
+  const termo = semAcento(busca);
+  const { mostrar, aoRolar } = useAosPoucos(termo);
+  const agora = Date.now();
+  const todos = dados?.contratos ?? [];
+  const assinar = todos.filter((c) => c.situacao === "falta_assinar").length, dadosFaltando = todos.length - assinar;
+  const contagem = [assinar && `${assinar} ${assinar === 1 ? "espera" : "esperam"} a assinatura`, dadosFaltando && `${dadosFaltando} ${dadosFaltando === 1 ? "tem" : "têm"} dados faltando`].filter(Boolean).join(" e ");
+  const naLista = todos.filter((c) => casa(c, termo));
+  const outras = useOutrasConversas(termo, naLista);
+  let resta = mostrar;
+  return (
+    <Moldura titulo="Contratos para fechar" {...vista}>
+      {contagem && <p className="sup-resumo">{maiuscula(contagem)}.{dados?.ia_ligada ? " Quando você escreve para um lead, a IA espera." : ""}</p>}
+      <Busca valor={busca} mudar={setBusca} />
+      <div className="aov-mon-lista sup-lista" onScroll={aoRolar}>
+        <SemAtualizar sup={sup} />
+        {!dados && !sup.erro && <Esqueleto />}
+        {dados && !todos.length && !termo && (
+          <div className="sup-em-dia"><span className="sup-em-dia-ic"><Check size={22} /></span><b>Nenhum contrato parado</b><p>Quem receber o link do contrato aparece aqui até assinar.</p></div>
+        )}
+        {PARTES.map((p) => {
+          const itens = naLista.filter((c) => c.situacao === p.id);
+          if (!itens.length || resta <= 0) return null;
+          const desenha = itens.slice(0, resta);
+          resta -= desenha.length;
+          return (
+            <section key={p.id} className="sup-grupo" aria-label={`${p.titulo}: ${itens.length}`}>
+              <h3 className="sup-grupo-topo"><span>{p.titulo}</span><small>{itens.length}</small></h3>
+              <p className="sup-grupo-dica">{p.dica}</p>
+              {desenha.map((c) => <CartaoDoContrato key={c.id} c={c} agora={agora} aberto={c.id === leadAberto} abrir={() => abrir(c)} />)}
+            </section>
+          );
+        })}
+        <ResultadoDaBusca termo={termo} outras={outras} achouNaLista={naLista.length > 0} agora={agora} abrir={abrir} />
+      </div>
+    </Moldura>
+  );
+}
+
+const QUEM_FALOU: Record<string, string> = { ia: "A IA", humano: "A equipe", lead: "O lead" };
+
+function CartaoDoContrato({ c, agora, aberto, abrir }: { c: Contrato; agora: number; aberto: boolean; abrir: () => void }) {
+  const Icone = c.situacao === "falta_assinar" ? PenLine : FileText;
+  const onde = c.porque ?? (c.com_link ? "O link do contrato já foi enviado" : c.situacao === "falta_assinar" ? "Está na etapa de assinatura" : c.parado ? "Parou nos dados do contrato" : "Está passando os dados");
+  const falou = QUEM_FALOU[c.ultimo_autor ?? ""];
+  return (
+    <article className={`sup-cartao${aberto ? " on" : ""}`}>
+      {aberto && <span className="sup-cartao-marca">Última que você abriu por aqui</span>}
+      <div className="sup-cartao-topo"><b title={quem(c)}>{quem(c)}</b><span className="sup-espera">{c.com_link ? "link enviado" : "última mensagem"} {haQuanto(c.desde, agora)}</span></div>
+      <div className={`sup-fazer${c.parado ? "" : " calmo"}`}>
+        <span className="sup-fazer-ic" aria-hidden>{c.parado ? <Icone size={16} /> : <Clock3 size={16} />}</span>
+        <span><b>{c.fazer}</b><small>{onde}</small></span>
+      </div>
+      {c.faltam.length > 3 && <p className="sup-faltam">Falta: {c.faltam.join(", ")}</p>}
+      {aberto && c.telefone && <Telefone numero={c.telefone} />}
+      {aberto && c.link_contrato && <LinkDoContrato url={c.link_contrato} />}
+      <footer>
+        <small>{c.na_fila ? "Está em Fale agora" : !c.ia_ligada && c.ultimo_autor !== "humano" ? "Sem a IA nesta conversa"
+          : falou && `${falou} falou ${c.com_link ? haQuanto(c.ultima_em, agora) : "por último"}`}</small>
+        <button type="button" className="btn sm" onClick={abrir}><MessageCircle size={14} /> {aberto ? "Abrir de novo" : "Abrir conversa"}</button>
+      </footer>
+    </article>
+  );
+}

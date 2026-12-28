@@ -1,0 +1,157 @@
+/* Supervisão do Atendimento (componentes/Supervisao.tsx): a versão nova da lateral. Usa o painel lateral, a busca, os
+   botões e as cores que já existem (aoVivo.css e estilo.css); aqui só o que é novo. Vermelho só no número do "Fale agora" e em risco à vida. */
+
+/* trilho com o nome embaixo de cada ícone */
+.sup-trilho { flex: none; width: 90px; margin: 8px 5px 8px 8px; padding: 8px 6px; border-radius: 18px; background: #101a14; z-index: 2;
+  display: flex; flex-direction: column; gap: 2px; overflow-y: auto; scrollbar-width: none; box-shadow: 0 6px 18px rgba(6, 19, 12, .18); }
+.sup-trilho::-webkit-scrollbar { display: none; }
+.sup-i { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 52px; padding: 6px 2px;
+  border: 0; border-radius: 12px; background: transparent; color: #a9bab0; transition: background .15s, color .15s; }
+.sup-i:hover { background: rgb(255 255 255 / .08); color: #fff; }
+.sup-i.on { background: rgb(255 255 255 / .13); color: #fff; }
+.sup-i-ic { position: relative; display: grid; place-items: center; }
+.sup-i-t { max-width: 76px; font-size: 11px; font-weight: 500; line-height: 1.15; text-align: center; text-wrap: balance; }
+.sup-i.on .sup-i-t { font-weight: 600; }
+.sup-i b { position: absolute; left: 19px; top: -8px; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
+  font-size: 10.5px; font-weight: 700; line-height: 1; color: #dfe8e2; background: #3a4a40; box-shadow: 0 0 0 2px #101a14; }
+.sup-i b.urgente { color: #fff; background: #d92d20; }
+.sup-i b.atrasado { color: #fff; background: var(--warn); }
+.sup-sep { flex: none; align-self: center; width: 40px; height: 1px; margin: 4px 0; background: rgb(255 255 255 / .12); }
+.sup-resto { flex: 1; }
+/* na tela de antes: o botão que leva para a versão nova fica no pé do trilho, com nome (a dica dos ícones some atrás da conversa) */
+.aov-trilho-i.sup-ir-nova { margin-top: auto; width: 52px; height: auto; padding: 8px 0 7px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.sup-ir-nova span { font-size: 10.5px; font-weight: 500; line-height: 1.15; text-align: center; }
+@media (max-height: 760px) {
+  .sup-trilho { padding: 6px; gap: 0; }
+  .sup-i { min-height: 43px; gap: 3px; padding: 4px 2px; }
+  .sup-i-t { font-size: 10.5px; }
+  .sup-i-ic svg { width: 18px; height: 18px; }
+  .sup-sep { margin: 2px 0; }
+}
+
+/* painel */
+.sup-painel:focus { outline: 0; }          /* recebe o teclado ao abrir; quem navega por Tab vê o contorno em cada botão */
+.sup-topo { display: flex; align-items: flex-start; gap: 8px; padding: 14px 10px 2px 16px; }
+.sup-topo h2 { flex: 1; font-size: 18px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; color: var(--ink); }
+.sup-resumo { margin: 0; padding: 0 16px 12px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.sup-busca { margin: 0 12px 12px; }
+.sup-topo + .sup-busca { margin-top: 8px; }
+.sup-busca input:focus-visible { box-shadow: none; }          /* o contorno já é o da caixa toda */
+.aov-mon-lista.sup-lista { gap: 0; padding: 0 10px 12px; }
+.sup-lista > :is(.aov-erro, .aov-mon-esqueleto) { margin-top: 10px; }
+
+/* grupos: o título acompanha a rolagem, para a pessoa saber onde está */
+.sup-grupo { display: flex; flex-direction: column; gap: 8px; }
+.sup-grupo-topo { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 12px 4px 4px; border: 0;
+  background: var(--surface-2); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.3; letter-spacing: 0; text-align: left; }
+.sup-grupo-topo small { font-size: 12px; font-weight: 600; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sup-grupo-topo svg { margin-left: auto; color: var(--ink-3); transition: transform .2s; }
+.sup-grupo-topo svg.aberto { transform: rotate(180deg); }
+button.sup-grupo-topo { padding-bottom: 8px; }
+button.sup-grupo-topo:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.sup-grupo-dica { margin: -4px 4px 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
+
+/* cartão: quem, o que fazer, por quê e o que a pessoa disse */
+.sup-cartao { flex: none; display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+  transition: border-color .15s, box-shadow .15s; }
+.sup-cartao:hover { border-color: var(--line-2); }
+.sup-cartao.vez { border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave); }
+.sup-cartao.on { border-color: var(--info); box-shadow: 0 0 0 3px var(--info-soft); }
+.sup-cartao-marca { font-size: 13px; font-weight: 600; line-height: 1.1; color: var(--brand-700); }
+.sup-cartao.on .sup-cartao-marca { color: var(--info); }
+.sup-cartao-topo { display: flex; align-items: baseline; gap: 10px; }
+.sup-cartao-topo b { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sup-espera { flex: none; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sup-fazer { display: flex; align-items: center; gap: 10px; }
+.sup-fazer-ic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--acento-suave); color: var(--brand-700); }
+.sup-fazer b { display: block; font-size: 14.5px; font-weight: 650; line-height: 1.3; color: var(--ink); }
+.sup-fazer small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
+.g-risco .sup-fazer-ic { background: var(--bad-soft); color: var(--bad); }
+.sup-fazer.calmo .sup-fazer-ic { background: var(--surface-3); color: var(--ink-3); }
+.sup-fazer.calmo b { font-weight: 600; color: var(--ink-2); }
+.sup-fala { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
+.sup-fala small { display: block; margin-top: 3px; font-size: 12px; color: var(--ink-3); }
+.sup-nota { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.sup-nota svg { flex: none; margin-top: 2px; }
+.sup-nota.fechando { padding: 7px 10px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-weight: 500; }
+.sup-nota.equipe { color: var(--info); }
+.sup-telefone { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  font-size: 13.5px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; text-align: left; text-decoration: none; white-space: nowrap; }
+.sup-telefone:hover { background: var(--surface-2); }
+.sup-telefone > svg { color: var(--ink-3); }
+.sup-telefone span { flex: 1; }
+.sup-telefone em { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-style: normal; font-weight: 500; color: var(--ink-3); }
+.sup-faltam { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.sup-cartao footer { display: flex; align-items: center; gap: 6px; }
+.sup-cartao footer small { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sup-resolvi { flex: none; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.sup-resolvi:hover { background: var(--surface-2); color: var(--ink); }
+.sup-cartao footer .btn { flex: none; }
+
+/* uma pessoa em uma linha: busca em outras conversas e quem já foi resolvido */
+.sup-linha { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.sup-linha > span { flex: 1; min-width: 0; }
+.sup-linha b, .sup-linha small { display: block; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sup-linha b { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.sup-linha small { font-size: 12.5px; color: var(--ink-2); }
+.sup-linha .btn { flex: none; }
+
+/* leva aos contratos parados, entre quem é de agora e quem ficou para trás */
+.sup-atalho { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--ink-2); text-align: left; }
+.sup-atalho:hover { border-color: var(--line-2); color: var(--ink); }
+.sup-atalho span { flex: 1; }
+.sup-atalho svg { flex: none; color: var(--ink-3); }
+
+/* o que já sabemos do caso (só no cartão da conversa aberta) */
+.sup-caso { display: flex; flex-direction: column; gap: 5px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; line-height: 1.4; }
+.sup-caso > b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.sup-caso > b:not(:first-child) { margin-top: 5px; }
+.sup-caso small, .sup-caso p { margin: 0; color: var(--ink-2); }
+.sup-caso dl { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.sup-caso dl div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; }
+.sup-caso dt { color: var(--ink-3); }
+.sup-caso dd { margin: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+
+/* nada para fazer */
+.sup-em-dia { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 44px 24px 28px; text-align: center; }
+.sup-em-dia-ic { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 6px; border-radius: 50%; background: var(--acento-suave); color: var(--brand-700); }
+.sup-em-dia b { font-size: 15px; font-weight: 600; color: var(--ink); }
+.sup-em-dia p { max-width: 30ch; margin: 0 0 8px; font-size: 13px; color: var(--ink-2); }
+
+/* painel fechado: em cima da conversa, o que fazer com quem a pessoa abriu e quem é a próxima. A conversa desce para dar lugar */
+.sup-faixa { position: absolute; left: 108px; right: 8px; top: 8px; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; color: var(--ink-2); }
+.sup-faixa ~ .aov-central-vaga { margin-top: 62px; }
+.sup-faixa-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sup-faixa-t b { margin-left: 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.sup-faixa .btn { flex: none; }
+.sup-faixa .sup-telefone { flex: none; width: auto; padding: 5px 10px; }
+.sup-faixa.saiu { border-color: transparent; background: var(--acento-suave); color: var(--acento-texto); }
+
+/* pé: como a lista funciona, ou o recado de quem acabou de sair */
+.sup-pe { flex: none; margin: 0; padding: 9px 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); }
+.sup-recado { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-top: 1px solid var(--line); background: var(--acento-suave); color: var(--acento-texto); font-size: 13px; }
+:is(.sup-recado, .sup-faixa.saiu) > svg { flex: none; }
+:is(.sup-recado, .sup-faixa.saiu) > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:is(.sup-recado, .sup-faixa.saiu) > button:not(.btn) { flex: none; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+:is(.sup-recado, .sup-faixa.saiu) > button:not(.btn):hover { background: rgb(0 0 0 / .05); }
+
+/* celular: o trilho vira uma faixa em cima da conversa, com os mesmos nomes */
+@media (max-width: 700px) {
+  .lc-tela-lawchat-cheia.aov-central:has(> .sup-trilho) { flex-direction: column; }
+  /* o fim da faixa some aos poucos: mostra que dá para arrastar e ver o resto */
+  .sup-trilho { flex-direction: row; width: auto; margin: 8px 8px 0; padding: 5px 26px 5px 5px; border-radius: 14px; overflow-x: auto; overflow-y: hidden;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 30px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 30px), transparent); }
+  .sup-i { min-width: 78px; min-height: 52px; padding: 5px 4px; }
+  .sup-sep, .sup-resto, .lc-tela-lawchat-cheia.aov-central:has(> .sup-trilho) > .aov-encaixe { display: none; }
+  /* dedo no lugar do mouse: nada menor que 40 px */
+  .sup-painel :is(.btn, .sup-telefone, .sup-resolvi), .sup-faixa :is(.btn, .sup-telefone, .sup-resolvi), .sup-recado button { min-height: 40px; }
+  .sup-topo .btn { min-width: 40px; justify-content: center; }
+  .sup-busca { height: 42px; }
+  .sup-busca button { width: 34px; height: 40px; }
+  .sup-faixa { position: static; flex-wrap: wrap; height: auto; margin: 8px 8px 0; padding: 8px 10px; }
+  .sup-faixa-t { flex-basis: 100%; }
+  .sup-faixa-t > :is(span, b) { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+  .sup-faixa ~ .aov-central-vaga { margin-top: 8px; }
+}

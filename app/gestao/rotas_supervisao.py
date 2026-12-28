@@ -1,0 +1,642 @@
+"""Supervisão do Atendimento (dono, 27/12): a versão nova da aba Atendimento. As regras (o que fazer, ordem, grupos) estão
+em app/gestao/supervisao.py; aqui é a leitura do banco e as rotas.
+
+GET    /api/supervisao/versao               a versão nova está liberada para quem pede? Qual abre primeiro?
+GET    /api/supervisao                      quem espera uma pessoa ("Fale agora") e os contratos que ainda não fecharam
+GET    /api/supervisao/busca?q=             qualquer lead da conta, por nome ou telefone, e onde ele está
+GET    /api/supervisao/{id_lead}            o que já sabemos do caso e o que falta
+POST   /api/supervisao/{id_lead}/resolvido  tira o lead da lista (volta sozinho se ele escrever de novo)
+DELETE /api/supervisao/{id_lead}/resolvido  desfaz
+
+Quem espera uma pessoa:
+  - IA fora da conversa (passou para a equipe, foi desligada ou a equipe assumiu) e o lead falou por último;
+  - a IA passou para a equipe, avisou o lead e ninguém da equipe falou depois;
+  - o contrato não saiu e a equipe precisa fazer;
+  - a IA da conta ou do número está desligada e o lead falou por último;
+  - a IA está ligada e não respondeu em 15 min (rede de segurança: quase nunca acontece);
+  - deu sinal de risco à vida e ninguém da equipe falou depois: entra mesmo com a IA conversando, desqualificado ou assinado.
+Não entra: caso já assinado, desqualificado ou resolvido no CRM; "ok, obrigado" depois da equipe; quem a equipe marcou
+como resolvido; conversa em andamento (a equipe falou agora há pouco), por 10 minutos; quem pediu um tempo, com a IA
+desligada, até a hora que combinou; número sem agente, com o agente ainda em teste, bloqueado no filtro, da LawChat ou do
+próprio escritório.
+
+Só leitura do banco; a única escrita é a marca de "Já resolvi", no histórico (agentesia_alteracoes), sem tabela nova.
+A situação da conversa na plataforma (já encerrada? com quem está?) é lida em segundo plano, pouca coisa por vez; se ela
+não responder, a lista sai só com o banco.
+
+Quem vê: a equipe LawChat sempre pode abrir. O cliente só depois do ok do dono: AGENTESIA_SUPERVISAO_NOVA=1 (todas as
+contas) ou config "supervisao": "nova" no escritório (piloto). "supervisao": "atual" segura uma conta na tela de antes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import time
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from app import conclusao
+from app.followup.servico import _voltou_a_conversar
+from app.gestao import placar_base, progresso_ia, supervisao as regra
+from app.gestao.cache_curto import CacheCurto
+from app.gestao.leads_de_teste import _chave, lead_da_lawchat, lead_de_teste
+from app.gestao.rotas import TODOS, Contexto, _repo
+from app.gestao.rotas_ao_vivo import _contexto_dos_leads, _iso, _liberado, _progresso, agora
+from app.pipeline import contato_salvo_como_cliente
+
+log = logging.getLogger(__name__)
+api = APIRouter(prefix="/api/supervisao")
+
+_UUID = re.compile(r"[0-9a-fA-F-]{36}")
+LIMITE = 500                                 # a maior conta tinha 93 esperando e 211 antigos em todas (27/12)
+MAX_ANTIGOS = 100
+CONVERSANDO_MIN = 10                         # equipe e lead falando agora: só entra se ficar 10 min sem resposta
+CONTRATO_DIAS = 15
+RESOLVIDO, REABERTO = regra.RESOLVIDO, regra.REABERTO
+_CARD_RESOLVIDO = ("assinado", "desqualificado", "nao_assinou")
+_FASE_RESOLVIDA = ("desqualificado", "assinado")
+# Pausas em que a equipe entrou por conta própria: a IA falar por último não quer dizer que alguém está esperando.
+_DA_EQUIPE = ("desativada_pela_equipe", "lead_suspeito", "humano_assumiu")
+_IA_FORA = ("ia_desligada", "desativada_pela_equipe")          # na conta inteira ou só nesta conversa
+# Erro de contrato que se resolve sozinho ou que o lead resolve (mesma lista de banco/postgres.fatos_do_sistema).
+_ERRO_PASSAGEIRO = ("email_recusado", "pedido_mais_novo", "fora_do_ar")
+# Como terminou o turno que leu a última mensagem, quando ninguém ficou esperando: engano, despedida ou a conversa é da equipe
+# (e "so_ruido:..."). Nos dois últimos, na época quem atendia era outro sistema. Calada por outro motivo (sem saldo, janela
+# fechada, etapa sem texto) é lead esperando de verdade.
+_NINGUEM_ESPERA = ("engano", "despedida_ja_dada", "equipe_respondeu", "equipe_atendendo", "modo_teste", "importado_n8n")
+
+
+def _lista_sql(valores: Any) -> str:
+    return ", ".join(f"'{v}'" for v in valores)
+
+
+def _codigos(fase: str) -> str:
+    return _lista_sql(c for c, f in progresso_ia._FASE.items() if f == fase)
+
+
+_CHAVE_ETAPA = "regexp_replace(lower(coalesce(et.codigo, 'sdr')), '[^a-z]', '', 'g')"
+_CARD = """left join lateral (select x.fase from agentesia_crm_espelho x where x.id_lead = {l}.id and not x.arquivado
+                    order by x.atualizado_em_helena desc nulls last limit 1) cd on true"""
+_ULTIMO_CONTRATO = """left join lateral (select k.situacao, coalesce(k.causa_erro, '') as causa, k.criado_em, k.gerado_em,
+                             case when k.situacao = 'gerado' then nullif(btrim(k.link), '') end as link
+                      from agentesia_contratos k where k.id_lead = {l}.id order by k.versao desc limit 1) k on true"""
+# O que a IA anotou da conversa: sinal de risco à vida, até quando o lead pediu para esperar e quando disse que não quer seguir.
+_AVISOS = f"""left join lateral (
+    select max(v.criado_em) filter (where v.tipo in ({_lista_sql(regra.SINAIS_DE_RISCO)})) as risco_em,
+           max(v.criado_em) filter (where v.tipo = 'lead_recusou_seguir') as recusou_em,
+           max(v.criado_em) filter (where v.tipo = 'pausa_temporaria') as pediu_em,
+           (array_agg(v.criado_em + substring(v.detalhe->>'horas' from '^[0-9]+')::int * interval '1 hour' order by v.criado_em desc)
+              filter (where v.tipo = 'pausa_temporaria'))[1] as esperar_ate
+      from agentesia_eventos v where v.id_lead = {{l}}.id
+       and v.tipo in ('pausa_temporaria', 'lead_recusou_seguir', {_lista_sql(regra.SINAIS_DE_RISCO)})) av on true"""
+_SQL_DEPOIS_DO_AVISO = """
+select m.id_lead, a.em, m.autor, coalesce(nullif(btrim(m.texto), ''), m.texto_extraido) as texto, m.enviada_em
+  from unnest($1::uuid[], $2::timestamptz[]) a(id_lead, em)
+  join agentesia_mensagens m on m.id_lead = a.id_lead and m.enviada_em > a.em
+ order by m.enviada_em"""
+_SEM_ASSINADO = "not exists (select 1 from agentesia_contratos z where z.id_lead = {l}.id and z.situacao = 'assinado')"
+_NO_AR = "(es.situacao = 'ativo' and ag.modo <> 'teste')"
+_IA_LIGADA = f"({_NO_AR} and not es.ia_desligada and ag.situacao = 'ativo')"
+_NUMERO_DA_CASA = f"""exists (select 1 from agentesia_contatos ct_p join agentesia_canais ca_p on ca_p.id_escritorio = ct_p.id_escritorio
+                 where ct_p.id = l.id_contato and {_chave('ca_p.numero_normalizado')} = {_chave('ct_p.telefone_normalizado')})"""
+# "numeros_bloqueados" do filtro (app/canal/filtro.py): a conta disse que ali não é lead
+_BLOQUEADO = f"""exists (select 1 from jsonb_array_elements_text(coalesce(ag.config->'filtro'->'numeros_bloqueados', '[]'::jsonb)
+                                                   || coalesce(es.config->'filtro'->'numeros_bloqueados', '[]'::jsonb)) nb(numero)
+                 where nullif({_chave('nb.numero')}, '') = {_chave('ct.telefone_normalizado')})"""
+
+# As conversas da conta em 30 dias -> a última fala de cada uma -> só quem espera alguém -> o resto dos dados. Nessa ordem
+# para as leituras caras (primeira mensagem sem resposta, histórico, card) rodarem só para quem está na fila.
+_SQL_FILA = f"""
+with risco as materialized (
+  select distinct ev.id_lead from agentesia_eventos ev
+   where ev.id_escritorio = $1::uuid and ev.tipo in ({_lista_sql(regra.SINAIS_DE_RISCO)}) and ev.id_lead is not null
+     and ev.criado_em >= $2::timestamptz - interval '{regra.ANTIGOS_DIAS} days'
+     and not exists (select 1 from agentesia_mensagens h where h.id_lead = ev.id_lead and h.autor = 'humano' and h.enviada_em > ev.criado_em)
+), base as materialized (
+  select l.id, l.id_escritorio, l.id_agente, l.id_contato, l.id_canal, l.estado, coalesce(l.motivo_estado, '') as motivo,
+         l.pausado_ate, l.responder_apos, l.id_sessao_helena, l.ultima_mensagem_lead_em as lead_em, et.codigo as etapa,
+         {_NO_AR} as no_ar, {_IA_LIGADA} as ia_ligada, l.id in (select id_lead from risco) as sem_ajuda
+    from agentesia_leads l
+    join agentesia_escritorios es on es.id = l.id_escritorio
+    join agentesia_agentes ag on ag.id = l.id_agente
+    left join agentesia_agente_etapas et on et.id = l.id_etapa
+   where l.id_escritorio = $1::uuid
+     and greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em) >= $2::timestamptz - interval '{regra.ANTIGOS_DIAS} days'
+     and (l.id in (select id_lead from risco) or (l.estado in ('ativo', 'pausado')
+     and {_CHAVE_ETAPA} not in ({_codigos('desqualificado')}, {_codigos('assinado')})
+     -- sem pausa, só interessa quem falou por último ou está com o contrato em erro (o resto é a IA atendendo)
+     and (l.estado = 'pausado' or l.ultima_resposta_ia_em is null or l.ultima_mensagem_lead_em >= l.ultima_resposta_ia_em
+          or exists (select 1 from agentesia_contratos k0 where k0.id_lead = l.id and k0.situacao = 'erro'))))
+     -- "lead de teste" inclui quem a IA nunca respondeu; com o agente no ar, esse é justamente quem não pode passar em branco
+     and not {lead_da_lawchat('l')}
+     and (not {lead_de_teste('l')} or (l.ultima_resposta_ia_em is null and {_NO_AR} and not {_NUMERO_DA_CASA}))
+), ultima as materialized (
+  select b.*, um.autor as ult_autor, um.enviada_em as ult_em, um.id_turno as ult_turno
+    from base b
+    join lateral (select m.autor, m.enviada_em, m.id_turno from agentesia_mensagens m
+                   where m.id_lead = b.id and m.autor in ('lead', 'ia', 'humano') order by m.enviada_em desc limit 1) um on true
+), com_contrato as materialized (
+  select u.*, k.criado_em as contrato_em, k.link as contrato_link,
+         (k.situacao = 'erro' and k.causa not in ({_lista_sql(_ERRO_PASSAGEIRO)})
+           and not exists (select 1 from agentesia_mensagens h where h.id_lead = u.id and h.autor = 'humano' and h.enviada_em > k.criado_em)
+         ) is true as contrato_falhou
+    from ultima u {_ULTIMO_CONTRATO.format(l='u')}
+), espera as materialized (
+  select * from com_contrato u
+   where contrato_falhou or sem_ajuda
+      or (estado = 'pausado' and (ult_autor = 'lead' or (ult_autor = 'ia' and motivo not in ({_lista_sql(_DA_EQUIPE)}))))
+      or (estado = 'ativo' and no_ar and ult_autor = 'lead'
+          -- com a IA ligada, os primeiros minutos são o tempo normal de ela responder
+          and (not ia_ligada or (ult_em < $2::timestamptz - interval '{regra.IA_SEM_RESPONDER_MIN} minutes'
+               and (responder_apos is null or responder_apos < $2::timestamptz - interval '{regra.IA_SEM_RESPONDER_MIN} minutes')))
+          and not exists (select 1 from agentesia_turnos t where t.id = u.ult_turno
+                             and (t.motivo like 'so_ruido:%' or t.motivo in ({_lista_sql(_NINGUEM_ESPERA)}))))
+)
+select e.*, nullif(btrim(ct.nome), '') as nome, ct.telefone_normalizado as telefone, ca.tipo as tipo_canal, rs.em as resolvido_em,
+       sa.autor as saida_autor, ld.desde as lead_desde, ld.quantas, ld.tipos, ld.textos, hu.em as equipe_em,
+       le.tipo as fala_tipo, le.texto as fala_texto, le.texto_extraido as fala_extraida, cd.fase as card,
+       av.risco_em, av.recusou_em, av.pediu_em, av.esperar_ate,
+       -- quem encerrou a conversa na plataforma foi o próprio sistema (24 h sem o lead falar), não uma pessoa
+       exists (select 1 from agentesia_eventos ev where ev.id_lead = e.id and ev.tipo = '{conclusao.EVENTO}'
+                  and ev.criado_em > coalesce(e.lead_em, '-infinity')) as concluiu_sozinha
+  from espera e
+  join agentesia_escritorios es on es.id = e.id_escritorio
+  join agentesia_agentes ag on ag.id = e.id_agente
+  join agentesia_contatos ct on ct.id = e.id_contato
+  left join agentesia_canais ca on ca.id = e.id_canal
+  left join lateral (select case when a.acao = '{RESOLVIDO}' then a.criado_em end as em from agentesia_alteracoes a
+                      where a.tabela = 'agentesia_leads' and a.id_registro = e.id and a.acao in ('{RESOLVIDO}', '{REABERTO}')
+                      order by a.criado_em desc limit 1) rs on true
+  -- a última palavra de cá: mensagem da IA, da equipe ou o "Já resolvi" (resolveu por telefone, por exemplo)
+  left join lateral (select x.autor, x.em from (
+                       (select m.autor, m.enviada_em as em from agentesia_mensagens m where m.id_lead = e.id and m.autor in ('ia', 'humano')
+                         order by m.enviada_em desc limit 1)
+                       union all select 'humano', rs.em where rs.em is not null) x order by x.em desc limit 1) sa on true
+  -- as mensagens do lead que ninguém respondeu ainda: desde quando espera, e se é só "ok, obrigado"
+  left join lateral (select min(m.enviada_em) as desde, count(*)::int as quantas, (array_agg(m.tipo order by m.enviada_em desc))[1:6] as tipos,
+                            (array_agg(coalesce(m.texto, '') order by m.enviada_em desc))[1:6] as textos
+                       from agentesia_mensagens m where m.id_lead = e.id and m.autor = 'lead'
+                        and m.enviada_em > coalesce(sa.em, '-infinity'::timestamptz)) ld on true
+  left join lateral (select max(m.enviada_em) as em from agentesia_mensagens m where m.id_lead = e.id and m.autor = 'humano') hu on true
+  -- o cartão mostra a última fala do lead, mesmo quando a IA falou depois ("vou avisar a equipe" não ajuda quem vai atender)
+  left join lateral (select m.tipo, m.texto, m.texto_extraido from agentesia_mensagens m where m.id_lead = e.id and m.autor = 'lead'
+                      order by m.enviada_em desc limit 1) le on true
+  {_CARD.format(l='e')}
+  {_AVISOS.format(l='e')}
+ where (e.sem_ajuda or (coalesce(cd.fase, '') not in ({_lista_sql(_CARD_RESOLVIDO)}) and {_SEM_ASSINADO.format(l='e')})) and not {_BLOQUEADO}
+ order by e.ult_em desc
+ limit {LIMITE}"""
+
+# Contratos que ainda não fecharam: sem assinatura (15 dias, pelo link, pela etapa da IA ou pelo card que a equipe moveu) ou
+# parados nos dados (7 dias).
+_SQL_CONTRATOS = f"""
+with base as materialized (
+  select l.id, greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em) as mexeu
+    from agentesia_leads l
+   where l.id_escritorio = $1::uuid and l.estado in ('ativo', 'pausado')
+     and (greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em) >= $2::timestamptz - interval '{CONTRATO_DIAS} days'
+          or l.id in (select k0.id_lead from agentesia_contratos k0 where k0.id_escritorio = $1::uuid and k0.situacao = 'gerado'
+                         and k0.gerado_em >= $2::timestamptz - interval '{CONTRATO_DIAS} days'))
+)
+select l.id, l.id_escritorio, l.id_agente, (l.estado = 'ativo' and {_IA_LIGADA}) as ia_ligada, et.codigo as etapa, cd.fase as card,
+       nullif(btrim(ct.nome), '') as nome, ct.telefone_normalizado as telefone, (k.situacao = 'gerado') is true as com_link, k.gerado_em,
+       k.link as contrato_link,
+       (k.situacao = 'cancelado') is true as cancelado, um.autor as ult_autor, um.enviada_em as ult_em,
+       av.recusou_em, av.pediu_em, av.esperar_ate
+  from base b
+  join agentesia_leads l on l.id = b.id
+  join agentesia_escritorios es on es.id = l.id_escritorio
+  join agentesia_agentes ag on ag.id = l.id_agente
+  join agentesia_contatos ct on ct.id = l.id_contato
+  left join agentesia_agente_etapas et on et.id = l.id_etapa
+  {_ULTIMO_CONTRATO.format(l='l')}
+  {_CARD.format(l='l')}
+  left join lateral (select m.autor, m.enviada_em from agentesia_mensagens m
+                      where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano') order by m.enviada_em desc limit 1) um on true
+  {_AVISOS.format(l='l')}
+ where ((k.situacao = 'gerado' and k.gerado_em >= $2::timestamptz - interval '{CONTRATO_DIAS} days')
+        or (b.mexeu >= $2::timestamptz - interval '{CONTRATO_DIAS} days' and ({_CHAVE_ETAPA} in ({_codigos('assinatura')}) or cd.fase = 'assinatura'))
+        or (b.mexeu >= $2::timestamptz - interval '{regra.FILA_DIAS} days' and ({_CHAVE_ETAPA} in ({_codigos('contratos')}) or cd.fase = 'contratos')))
+   and {_CHAVE_ETAPA} not in ({_codigos('desqualificado')}, {_codigos('assinado')})
+   and coalesce(cd.fase, '') not in ({_lista_sql(_CARD_RESOLVIDO)})
+   and {_SEM_ASSINADO.format(l='l')}
+   and not {lead_de_teste('l')}
+ limit {LIMITE}"""
+
+_SQL_IA_DA_CONTA = f"""select exists (select 1 from agentesia_agentes ag join agentesia_escritorios es on es.id = ag.id_escritorio
+                                where es.id = $1::uuid and {_IA_LIGADA})"""
+
+
+def _horas(desde: datetime, momento: datetime) -> float:
+    return max(0.0, (momento - desde).total_seconds() / 3600)
+
+
+def _so_confirmou(r: Any) -> bool:
+    """A equipe falou por último e o lead só agradeceu: ninguém está esperando resposta."""
+    if r["saida_autor"] != "humano" or r["ult_autor"] != "lead" or not r["tipos"] or r["quantas"] > len(r["tipos"]):
+        return False
+    return all(t == "figurinha" or (t == "texto" and regra.so_confirmou(x)) for t, x in zip(r["tipos"], r["textos"]))
+
+
+def _conversando(r: Any, desde: datetime, momento: datetime) -> bool:
+    """A equipe falou há menos de 1 h antes desta mensagem: é uma conversa em andamento, dá 10 min para ela responder."""
+    return (r["ult_autor"] == "lead" and r["saida_autor"] == "humano" and r["equipe_em"] is not None
+            and desde - r["equipe_em"] < timedelta(hours=1) and momento - desde < timedelta(minutes=CONVERSANDO_MIN))
+
+
+def _resolvido(r: Any) -> bool:
+    """O "Já resolvi" vale até o lead escrever de novo (ou até outro contrato não sair)."""
+    marcos = [d for d in (r["lead_em"], r["contrato_em"] if r["contrato_falhou"] else None) if d]
+    return r["resolvido_em"] is not None and all(r["resolvido_em"] >= d for d in marcos)
+
+
+def _motivo(r: Any, momento: datetime) -> str:
+    if regra.em_risco(r["risco_em"], r["equipe_em"], momento):
+        return regra.RISCO
+    if r["contrato_falhou"]:
+        return "contrato_falhou"
+    if r["estado"] == "ativo":
+        return "ia_sem_responder" if r["ia_ligada"] else "ia_desligada"
+    # Contato salvo como "cliente ..." (17/12): a IA se desligou sozinha porque a pessoa já fechou com o escritório.
+    if r["motivo"] == "desativada_pela_equipe" and contato_salvo_como_cliente(r["nome"]):
+        return "sinal:cliente_antigo"
+    return r["motivo"]
+
+
+def item_da_fila(r: Any, momento: datetime, esperar_ate: datetime | None = None) -> dict[str, Any] | None:
+    """Uma linha do banco -> um cartão da lista (ou None, quando ninguém está esperando de verdade)."""
+    fase = regra.fase_de_verdade(progresso_ia.fase_do_codigo(r["etapa"]), r["card"])
+    motivo = _motivo(r, momento)
+    # Com a IA desligada, "Responda ao lead" não vale antes da hora que ele pediu.
+    if motivo != regra.RISCO and fase in _FASE_RESOLVIDA or motivo in _IA_FORA and esperar_ate:
+        return None
+    if motivo == regra.RISCO and (r["equipe_em"] is None or r["equipe_em"] < r["risco_em"]):
+        desde = r["risco_em"]                                 # a IA pode ter continuado a conversa: a espera é por uma pessoa
+    elif motivo == "contrato_falhou" and r["ult_autor"] != "lead":
+        desde = r["contrato_em"]
+    else:
+        desde = (r["lead_desde"] if r["ult_autor"] == "lead" else None) or r["ult_em"]
+        if motivo != "contrato_falhou" and (_so_confirmou(r) or _conversando(r, desde, momento)):
+            return None
+    espera = _horas(desde, momento)
+    situacao_janela, ate = regra.janela(r["tipo_canal"], r["lead_em"], momento)
+    fazer, porque = regra.o_que_fazer(motivo)
+    grupo = regra.grupo("" if contato_salvo_como_cliente(r["nome"]) else fase, motivo, espera)      # já fechou: não está perto de fechar
+    return {
+        "id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"],
+        "fase": fase, "grupo": grupo, "fazer": fazer, "porque": porque, "icone": regra.icone(motivo), "ligar": regra.vale_ligar(motivo),
+        "espera_desde": _iso(desde),
+        "ultimo_texto": regra.previa(r["fala_tipo"], r["fala_texto"], r["fala_extraida"]) if r["fala_tipo"] else None,
+        "sem_resposta": r["quantas"] if r["ult_autor"] == "lead" else 0,          # mensagens do lead que ninguém respondeu
+        # Número oficial do WhatsApp: depois de 24 h, a conversa só recomeça com mensagem modelo.
+        "janela": situacao_janela, "janela_ate": _iso(ate),
+        "link_contrato": r["contrato_link"],                      # o de assinar, para mandar de novo a quem não achou
+        "ia_volta_em": _iso(r["pausado_ate"]) if r["estado"] == "pausado" and r["pausado_ate"] and r["pausado_ate"] > momento else None,
+        "_sessao": r["id_sessao_helena"], "_lead_em": r["lead_em"], "_concluiu_sozinha": r["concluiu_sozinha"],
+        "_ordem": regra.ordem(grupo, fase, espera, situacao_janela == "fechando"),
+    }
+
+
+def item_do_contrato(r: Any, prog: dict[str, Any], momento: datetime, disse_que_assinou: bool = False,
+                     esperar_ate: datetime | None = None, recusou: bool = False) -> dict[str, Any]:
+    fase = regra.fase_de_verdade(prog["fase"], r["card"])
+    falta_assinar = bool(r["com_link"] or fase == "assinatura")
+    situacao = "falta_assinar" if falta_assinar else "faltam_dados"
+    desde = (r["gerado_em"] if r["com_link"] else None) or r["ult_em"] or momento
+    horas, ia_ligada = _horas(desde, momento), r["ia_ligada"]
+    equipe_h = _horas(r["ult_em"], momento) if r["ult_autor"] == "humano" else None
+    # com a equipe à frente da IA, a lista da IA não vale: a equipe já pode ter pedido esses dados
+    faltam = [] if falta_assinar or fase != prog["fase"] else prog["faltam"]
+    parado = regra.contrato_parado(horas, ia_ligada, equipe_h)
+    fazer = regra.ajuda_no_contrato(situacao, horas, faltam, ia_ligada, equipe_h, r["cancelado"])
+    porque = "O contrato enviado não vale mais" if r["cancelado"] else None
+    da_equipe = not regra.vez_do_lead(equipe_h)                      # a equipe acabou de falar: agora é esperar a resposta
+    if disse_que_assinou and da_equipe:
+        fazer, porque, parado = "Confira se a assinatura saiu", "Disse que já assinou", True
+    elif esperar_ate:                                                # dono, 27/12: quem pede para esperar não é cobrado
+        fazer, porque, parado = f"Espere até {regra.ate_quando(esperar_ate, momento)}", "Pediu um tempo", False
+    elif recusou and da_equipe:
+        fazer, porque, parado = "Decida se vale tentar de novo", "Disse que não quer seguir", True
+    elif r["cancelado"] and da_equipe:
+        parado = True
+    return {
+        "id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"],
+        "situacao": situacao, "desde": _iso(desde), "com_link": bool(r["com_link"]), "link_contrato": r["contrato_link"],
+        "parado": parado, "fazer": fazer, **({"porque": porque} if porque else {}),
+        "faltam": faltam, "ia_ligada": ia_ligada, "ultimo_autor": r["ult_autor"], "ultima_em": _iso(r["ult_em"]), "_horas": horas,
+    }
+
+
+def _no_placar(id_lead: Any) -> str | None:
+    """O lead já fechou, pela régua do Placar? É a base que ele mantém em memória, atualizada a cada minuto; sem ela (painel
+    acabou de subir) vale o banco. "fechado": desqualificado, não assinou, ou assinou de verdade (pelo sistema, pelo card ou
+    conferido). "card_equipe" e "conversa": o Placar conta como contrato, mas a assinatura ainda não foi confirmada."""
+    placar = placar_base.base()
+    r = placar.leads.get(str(id_lead)) if placar.pronto else None
+    if r is None:
+        return None
+    if r["desq"] or r["nao_assinou"]:
+        return "fechado"
+    if r["assinado_em"] is None:
+        return None
+    motivo = placar_base.motivo_do_contrato(r)
+    return motivo if motivo in ("card_equipe", "conversa") else "fechado"
+
+
+async def _avisos(pool: Any, linhas: list[Any], momento: datetime) -> tuple[dict[Any, datetime], set[Any]]:
+    """Quem pediu para esperar (e até quando) e quem disse que não quer seguir. Vale até a pessoa voltar a conversar: "ok, obrigado"
+    não conta. É a regra que segura o follow-up e o lembrete do contrato (dono, 27/12: quem pede para esperar não é cobrado)."""
+    avisos = [(r["id"], r["pediu_em"], r["esperar_ate"]) for r in linhas if r["esperar_ate"] and r["esperar_ate"] > momento]
+    avisos += [(r["id"], r["recusou_em"], None) for r in linhas if r["recusou_em"]]
+    depois = defaultdict(list)
+    if marcos := list({(id_lead, em) for id_lead, em, _ in avisos}):
+        for m in await pool.fetch(_SQL_DEPOIS_DO_AVISO, [i for i, _ in marcos], [em for _, em in marcos]):
+            depois[m["id_lead"], m["em"]].append(m)
+    valem = [(i, ate) for i, em, ate in avisos if not _voltou_a_conversar(depois[i, em], em)]
+    return {i: ate for i, ate in valem if ate}, {i for i, ate in valem if not ate}
+
+
+async def _ler(pool: Any, id_escritorio: str) -> dict[str, Any]:
+    """Fila e contratos da conta, só com o banco. Em sequência de propósito: o pool é pequeno."""
+    momento = agora()
+    linhas_f = await pool.fetch(_SQL_FILA, id_escritorio, momento)
+    linhas_k = [(r, placar) for r in await pool.fetch(_SQL_CONTRATOS, id_escritorio, momento)
+                if (placar := _no_placar(r["id"])) not in ("fechado", "card_equipe") and not contato_salvo_como_cliente(r["nome"])]
+    esperar, recusou = await _avisos(pool, [r for r, _ in linhas_k] + [r for r in linhas_f if _motivo(r, momento) in _IA_FORA], momento)
+    fila, resolvidos = [], []
+    for r in linhas_f:
+        # Esperando uma pessoa, só sai da fila quem fechou de verdade: "já assinei" sem a assinatura confirmada continua aqui.
+        if _no_placar(r["id"]) == "fechado" and _motivo(r, momento) != regra.RISCO:
+            continue
+        if _resolvido(r):
+            if momento - r["resolvido_em"] < timedelta(hours=regra.HOJE_H):
+                resolvidos.append({"id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"], "resolvido_em": _iso(r["resolvido_em"])})
+        elif i := item_da_fila(r, momento, esperar.get(r["id"])):
+            fila.append(i)
+    fila.sort(key=lambda i: i["_ordem"])
+    resolvidos.sort(key=lambda i: i["resolvido_em"], reverse=True)
+    fatos, agentes, zapsign = await _contexto_dos_leads(pool, [r for r, _ in linhas_k]) if linhas_k else ({}, {}, {})
+    contratos = [item_do_contrato(r, _progresso(r, fatos, agentes, zapsign), momento, placar == "conversa", esperar.get(r["id"]), r["id"] in recusou)
+                 for r, placar in linhas_k]
+    # Falta assinar primeiro. Em cada parte: quem já passou das 4 h, do mais recente para o mais antigo; depois os de agora.
+    contratos.sort(key=lambda c: (c["situacao"] != "falta_assinar", not c["parado"], c["_horas"]))
+    return {"fila": fila, "resolvidos": resolvidos, "contratos": contratos, "momento": momento,
+            "ia_ligada": bool(await pool.fetchval(_SQL_IA_DA_CONTA, id_escritorio))}
+
+
+# ------------------------------------------------------------------ a conversa na plataforma (já encerrada? com quem está?)
+# A equipe encerra a conversa por lá e o nosso banco não fica sabendo. Uma leitura por conversa da fila, em segundo plano:
+# até 25 por vez, 3 ao mesmo tempo, no máximo uma rodada por minuto por conta (a plataforma permite 1.000 a cada 5 min, e
+# quem responde o lead usa a mesma cota). Erro ou limite: espera 10 min e a lista segue só com o banco.
+POR_RODADA, JUNTOS, ENTRE_RODADAS_S, VALE_S, DESCANSO_S = 25, 3, 60.0, 600.0, 600.0
+_ENCERRADA = ("COMPLETED", "CLOSED", "FINISHED", "CANCELED", "CANCELLED")
+_NUNCA = datetime.min.replace(tzinfo=timezone.utc)
+_conversas: dict[str, tuple[datetime, bool, str | None]] = {}       # atendimento -> (lida em, encerrada, id de quem atende)
+_proxima_rodada: dict[str, float] = {}
+_tarefas: set[Any] = set()
+_nomes_da_equipe = CacheCurto(300)
+
+
+def _a_conferir(fila: list[dict[str, Any]], momento: datetime) -> list[str]:
+    """Primeiro quem nunca foi lido, na ordem da lista; depois a leitura mais velha (fila grande: ninguém fica para trás)."""
+    saida: dict[str, datetime] = {}
+    for i in fila:
+        lida = _conversas.get(i["_sessao"] or "")
+        if i["_sessao"] and i["grupo"] != "antigo" and (
+                lida is None or (momento - lida[0]).total_seconds() > VALE_S or (i["_lead_em"] and i["_lead_em"] > lida[0])):
+            saida[i["_sessao"]] = lida[0] if lida else _NUNCA
+    return sorted(saida, key=saida.__getitem__)[:POR_RODADA]
+
+
+async def _conferir(pedido: Request, id_escritorio: str, sessoes: list[str]) -> None:
+    from app.canal.helena_conta import ErroHelenaApi, HelenaConta
+
+    def descansar() -> None:
+        _proxima_rodada[id_escritorio] = time.monotonic() + ENTRE_RODADAS_S + DESCANSO_S
+
+    async def uma(helena: Any, vez: asyncio.Semaphore, id_sessao: str) -> None:
+        async with vez:
+            if _proxima_rodada[id_escritorio] > time.monotonic() + ENTRE_RODADAS_S:
+                return                                           # outra leitura desta rodada já pediu descanso
+            try:
+                dados = await helena.sessao_completa(id_sessao)
+            except ErroHelenaApi as erro:
+                if erro.motivo != "nao_encontrado":
+                    descansar()
+                    return
+                dados = {}                                       # conversa apagada por lá: não há o que mostrar dela
+            _conversas[id_sessao] = (agora(), str(dados.get("status") or "").upper() in _ENCERRADA, dados.get("id_usuario"))
+
+    try:
+        repo = _repo(pedido)
+        token = await repo.ler_segredo((await repo.integracao(id_escritorio, "helena") or {}).get("id_segredo_vault"))
+        if not token:
+            descansar()
+            return
+        if len(_conversas) > 5000:                               # não cresce sem limite: sai o que já venceu
+            for velha in [s for s, lida in _conversas.items() if (agora() - lida[0]).total_seconds() > VALE_S]:
+                del _conversas[velha]
+        async with httpx.AsyncClient(timeout=8) as http:
+            helena, vez = HelenaConta(token, pedido.app.state.cfg.helena_url, http=http), asyncio.Semaphore(JUNTOS)
+            await asyncio.gather(*(uma(helena, vez, s) for s in sessoes))
+    except Exception:  # noqa: BLE001 - é um complemento: a lista continua valendo só com o banco
+        descansar()
+        log.warning("supervisão: não deu para conferir as conversas na plataforma", exc_info=True)
+
+
+def _conferir_em_fundo(pedido: Request, id_escritorio: str, fila: list[dict[str, Any]], momento: datetime) -> None:
+    if _proxima_rodada.get(id_escritorio, 0.0) > time.monotonic():
+        return
+    sessoes = _a_conferir(fila, momento)
+    if not sessoes:
+        return
+    _proxima_rodada[id_escritorio] = time.monotonic() + ENTRE_RODADAS_S
+    tarefa = asyncio.ensure_future(_conferir(pedido, id_escritorio, sessoes))
+    _tarefas.add(tarefa)                                         # sem isto o coletor de lixo pode matar a tarefa no meio
+    tarefa.add_done_callback(_tarefas.discard)
+
+
+async def _nomes(pool: Any, id_escritorio: str) -> dict[str, tuple[str, str]]:
+    async def ler() -> dict[str, tuple[str, str]]:
+        return {str(r["na_plataforma"]): (str(r["id"]), r["nome"]) for r in await pool.fetch(
+            "select id, id_usuario_helena as na_plataforma, nome from agentesia_usuarios where id_escritorio = $1::uuid and id_usuario_helena is not null",
+            id_escritorio)}
+    return await _nomes_da_equipe.obter(id_escritorio, ler)
+
+
+async def _com_a_plataforma(pool: Any, id_escritorio: str, fila: list[dict[str, Any]], id_usuario: Any) -> list[dict[str, Any]]:
+    """Junta o que já foi lido por lá: conversa encerrada sai da conta (grupo próprio, recolhido) e o nome de quem atende."""
+    if not any(i["_sessao"] in _conversas for i in fila):
+        return fila
+    nomes = await _nomes(pool, id_escritorio)
+    saida = []
+    for i in fila:
+        lida = _conversas.get(i["_sessao"] or "")
+        if lida:
+            # O lead escreveu depois da leitura: a plataforma reabre a conversa sozinha, então ela não vale mais como encerrada.
+            # E a que o próprio sistema concluiu (24 h sem o lead falar) não foi ninguém que encerrou.
+            encerrada = lida[1] and not i["_concluiu_sozinha"] and not (i["_lead_em"] and i["_lead_em"] > lida[0])
+            quem, nome = nomes.get(lida[2] or "", (None, None))
+            i = {**i, "atendente": nome, "alguem_pegou": bool(lida[2]), "com_voce": quem is not None and quem == str(id_usuario)}
+            if encerrada and i["grupo"] not in ("risco", "antigo"):
+                i["grupo"] = "encerrada"
+        saida.append(i)
+    return saida
+
+
+# ------------------------------------------------------------------ rotas
+_CACHE = CacheCurto(10)
+_CACHE_VERSAO = CacheCurto(60)
+
+
+def _para_todos() -> bool:
+    return os.environ.get("AGENTESIA_SUPERVISAO_NOVA", "").strip().lower() in ("1", "true", "sim", "todos", "on")
+
+
+async def _versao(pool: Any, ctx: Contexto) -> dict[str, Any]:
+    """{disponivel, padrao}: a equipe LawChat sempre pode abrir a nova; o cliente, só com a liberação do dono."""
+    esc = ctx.escritorio()
+    if not await _liberado(pool, esc):                           # plano sem o Ao vivo: continua a tela de hoje, com o aviso
+        return {"disponivel": False, "padrao": "atual"}
+
+    async def ler() -> str:
+        return str(await pool.fetchval("select config->>'supervisao' from agentesia_escritorios where id = $1::uuid", esc) or "")
+    escolha = await _CACHE_VERSAO.obter(esc, ler)
+    liberada = escolha == "nova" or (_para_todos() and escolha != "atual")
+    return {"disponivel": liberada or ctx.admin, "padrao": "nova" if liberada else "atual"}
+
+
+async def _so_se_disponivel(pedido: Request, ctx: Contexto) -> Any:
+    pool = _repo(pedido).pool
+    if not (await _versao(pool, ctx))["disponivel"]:
+        raise HTTPException(404, "Esta tela ainda não está disponível para a sua conta.")
+    return pool
+
+
+@api.get("/versao")
+async def versao(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    return await _versao(_repo(pedido).pool, ctx)
+
+
+def _publico(item: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in item.items() if not k.startswith("_")}
+
+
+@api.get("")
+async def supervisao(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    pool = await _so_se_disponivel(pedido, ctx)
+    esc = ctx.escritorio()
+    lido = await _CACHE.obter(esc, lambda: _ler(pool, esc))
+    _conferir_em_fundo(pedido, esc, lido["fila"], lido["momento"])
+    fila = await _com_a_plataforma(pool, esc, lido["fila"], ctx.id_usuario)
+    na_fila = {i["id"]: i for i in fila if i["grupo"] not in ("antigo", "encerrada")}
+    conta = {g: sum(1 for i in fila if i["grupo"] == g) for g in (*regra.GRUPOS, "encerrada")}
+    antigos = [i for i in fila if i["grupo"] == "antigo"][:MAX_ANTIGOS]
+    # Quem também está em "Fale agora" diz a mesma coisa nas duas listas.
+    contratos = [{**_publico(c), "na_fila": c["id"] in na_fila,
+                  **({"fazer": na_fila[c["id"]]["fazer"], "porque": na_fila[c["id"]]["porque"], "parado": True} if c["id"] in na_fila else {})}
+                 for c in lido["contratos"]]
+    return {
+        "ia_ligada": lido["ia_ligada"],
+        "fila": [_publico(i) for i in fila if i["grupo"] != "antigo"], "antigos": [_publico(i) for i in antigos],
+        "resolvidos": lido["resolvidos"], "contratos": contratos,
+        "numeros": {**conta, "agora": sum(conta[g] for g in regra.DE_AGORA), "esperando": len(na_fila),
+                    "falta_assinar": sum(1 for c in contratos if c["situacao"] == "falta_assinar"),
+                    "faltam_dados": sum(1 for c in contratos if c["situacao"] == "faltam_dados")},
+    }
+
+
+# ------------------------------------------------------------------ busca: qualquer lead da conta e onde ele está
+BUSCA_MAX = 8
+_NOME_SEM_ACENTO = "translate(lower(coalesce(ct.nome, '')), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')"
+_SQL_BUSCA = f"""
+with achados as materialized (
+  select l.id, l.id_contato, l.id_etapa, l.estado, coalesce(l.motivo_estado, '') as motivo, l.ultima_mensagem_lead_em as lead_em,
+         greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em) as mexeu
+    from agentesia_contatos ct
+    join agentesia_leads l on l.id_contato = ct.id and l.id_escritorio = $1::uuid
+   where ct.id_escritorio = $1::uuid
+     and ({_NOME_SEM_ACENTO} like '%' || $2 || '%' or ($3::text <> '' and ct.telefone_normalizado like '%' || $3 || '%'))
+     -- número sem agente não tem IA; "produto_trocado" é a ficha antiga de quem trocou de produto
+     and l.id_agente is not null and coalesce(l.motivo_estado, '') <> 'produto_trocado' and not {lead_da_lawchat('l')}
+   order by (l.estado = 'encerrado'), greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em) desc nulls last
+   limit {BUSCA_MAX}
+)
+select a.id, a.estado, a.motivo, et.codigo as etapa, cd.fase as card, nullif(btrim(ct.nome), '') as nome, ct.telefone_normalizado as telefone,
+       um.autor as ult_autor, um.enviada_em as ult_em, not {_SEM_ASSINADO.format(l='a')} as assinou,
+       exists (select 1 from agentesia_eventos ev where ev.id_lead = a.id and ev.tipo = '{conclusao.EVENTO}'
+                  and ev.criado_em > coalesce(a.lead_em, '-infinity')) as concluido
+  from achados a
+  join agentesia_contatos ct on ct.id = a.id_contato
+  left join agentesia_agente_etapas et on et.id = a.id_etapa
+  {_CARD.format(l='a')}
+  left join lateral (select m.autor, m.enviada_em from agentesia_mensagens m
+                      where m.id_lead = a.id and m.autor in ('lead', 'ia', 'humano') order by m.enviada_em desc limit 1) um on true
+ order by (a.estado = 'encerrado'), a.mexeu desc nulls last"""
+
+
+@api.get("/busca")
+async def busca(pedido: Request, q: str = "", ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """Quem procura alguém que não está em "Fale agora" descobre onde a pessoa está e abre a conversa."""
+    pool = await _so_se_disponivel(pedido, ctx)
+    termo = regra.sem_acento(re.sub(r"[%_\\]", "", q.strip())[:60]).strip()
+    digitos = re.sub(r"\D", "", termo)
+    if len(termo) < 2:
+        return {"leads": []}
+    return {"leads": [{
+        "id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"], "ultima_em": _iso(r["ult_em"]),
+        "situacao": regra.onde_esta(r["estado"], r["motivo"], progresso_ia.fase_do_codigo(r["etapa"]), r["card"], r["ult_autor"],
+                                    assinou=r["assinou"], concluido=r["concluido"]),
+    } for r in await pool.fetch(_SQL_BUSCA, ctx.escritorio(), termo, digitos if len(digitos) >= 4 else "")]}
+
+
+async def _do_escritorio(pool: Any, id_lead: str, id_escritorio: str) -> Any:
+    """O lead, só se for desta conta."""
+    linha = _UUID.fullmatch(id_lead or "") and await pool.fetchrow(
+        f"""select l.id, l.id_escritorio, l.id_agente, et.codigo as etapa, ct.telefone_normalizado as telefone, cd.fase as card
+             from agentesia_leads l join agentesia_contatos ct on ct.id = l.id_contato
+             left join agentesia_agente_etapas et on et.id = l.id_etapa
+             {_CARD.format(l='l')}
+            where l.id = $1::uuid and l.id_escritorio = $2::uuid""", id_lead, id_escritorio)
+    if not linha:
+        raise HTTPException(404, "Lead não encontrado.")
+    return linha
+
+
+@api.get("/{id_lead}")
+async def caso(id_lead: str, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    pool = await _so_se_disponivel(pedido, ctx)
+    r = await _do_escritorio(pool, id_lead, ctx.escritorio())
+    fatos, agentes, zapsign = await _contexto_dos_leads(pool, [r])
+    prog = _progresso(r, fatos, agentes, zapsign)
+    fase = regra.fase_de_verdade(prog["fase"], r["card"])
+    # A equipe já passou da etapa da IA: o que a IA não sabe não quer dizer que falta.
+    faltam = prog["faltam"] if fase == prog["fase"] else ["assinatura do contrato"] if fase == "assinatura" else []
+    return {"id": str(r["id"]), "sabemos": regra.resumo_do_caso(fatos.get(str(r["id"]), {})), "faltam": faltam, "fase": fase}
+
+
+async def _marcar(id_lead: str, pedido: Request, ctx: Contexto, acao: str, resumo: str) -> dict[str, Any]:
+    pool = await _so_se_disponivel(pedido, ctx)
+    r = await _do_escritorio(pool, id_lead, ctx.escritorio())
+    await _repo(pedido).registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_leads",
+                                            id_registro=str(r["id"]), acao=acao, resumo=resumo)
+    _CACHE.limpar()
+    return {"ok": True}
+
+
+@api.post("/{id_lead}/resolvido")
+async def resolver(id_lead: str, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """"Já resolvi": sai da lista. Não mexe na IA nem na conversa; se o lead escrever de novo, ele volta."""
+    return await _marcar(id_lead, pedido, ctx, RESOLVIDO, "Lead marcado como resolvido na lista Fale agora")
+
+
+@api.delete("/{id_lead}/resolvido")
+async def reabrir(id_lead: str, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    return await _marcar(id_lead, pedido, ctx, REABERTO, "Lead devolvido à lista Fale agora")
