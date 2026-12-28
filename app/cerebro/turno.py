@@ -1430,7 +1430,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # Honorários do produto (transcrição do áudio): só em Closer, Contratos e Assinatura (montar_sistema decide).
     honorarios_texto = _com_midias(entrada, str((produto.config.get("conhecimento") or {}).get("honorarios") or ""))
     if honorarios_texto:
-        honorarios_texto += "\n\n" + SEM_CONTA_DOS_HONORARIOS
+        exemplo = _exemplo_da_conta(produto)
+        honorarios_texto += "\n\n" + (SO_O_EXEMPLO_DA_CONTA + exemplo if exemplo else SEM_CONTA_DOS_HONORARIOS)
     sistema = catalogo.montar_sistema(
         prompt=prompt, nome_agente=entrada.agente, escritorio=entrada.escritorio,
         conhecimento_texto=conhecimento_texto, regras=regras_escritorio, destinos=destinos, acoes=acoes,
@@ -19023,10 +19024,22 @@ def _ficha_antes_dos_honorarios(entrada: Entrada, etapa: str, mensagens: list[di
 SEM_CONTA_DOS_HONORARIOS = (
     "Não faça conta nem dê exemplo em reais, nem com o valor que o lead disser, e o sistema também não manda exemplo: explique só "
     "com as condições acima.")
+SO_O_EXEMPLO_DA_CONTA = (
+    "O único exemplo em reais permitido é o deste escritório; copie igual, sem mudar número, se o lead não puder ouvir, não "
+    "entender ou perguntar quanto fica, e não faça outra conta: ")
 ORIENTACAO_CONTA_DE_HONORARIO = (
     "Você escreveu um valor de honorários em reais que não está no cadastro. Tire essa conta e explique as condições sem valor em "
     "reais.")
 TEXTO_SEM_CONTA = "O valor exato só dá para saber quando o INSS aprovar o benefício."
+
+
+def _exemplo_da_conta(produto: Any) -> str:
+    """O exemplo em reais que o próprio escritório pediu (ajuste interno da conta, depois da mídia dos honorários), ou ""."""
+    from app import ajustes
+
+    midia = ajustes.do_agente(getattr(produto, "config", None))["midias"].get("honorarios") or {}
+    frase = str(midia.get("frase_depois") or "").strip()
+    return frase if "R$" in frase else ""
 
 
 def _condicoes_dos_honorarios(entrada: Entrada, produto: Any) -> str:
@@ -19047,7 +19060,7 @@ def _valores_permitidos(entrada: Entrada, produto: Any, etapa: str) -> set[Any]:
     from app.cerebro import conta_honorarios
 
     config = getattr(produto, "config", None) or {}
-    fontes = [entrada.honorarios, (config.get("conhecimento") or {}).get("honorarios"),
+    fontes = [_exemplo_da_conta(produto), entrada.honorarios, (config.get("conhecimento") or {}).get("honorarios"),
               entrada.instrucoes.get(etapa), (config.get("catalogo") or {}).get("regras"),
               agente.montar_conhecimento(entrada.conhecimento), *(entrada.novas or []),
               *(m.get("texto") for m in entrada.historico or []
@@ -19087,13 +19100,13 @@ _FALA_ENTRE_ASPAS = re.compile(r"[“\"]([^”\"\n]{8,240})[”\"]")
 
 def _falas_depois_dos_honorarios(entrada: Entrada, etapa: str) -> tuple[str, str]:
     """(frase, pergunta) que o roteiro deste escritório manda logo depois da mídia dos honorários. A frase só existe onde ele
-    escreve "No balão seguinte" (Sousa & Costa, o 12x); sem pergunta no roteiro, vale a de sempre."""
+    escreve "No balão seguinte" (Sousa & Costa, o 12x) ou no ajuste interno da conta; sem pergunta no roteiro, vale a de sempre."""
     achado = re.search(r"\[\[[^\]\n]*honor[aá]ri[^\]\n]*\]\]|https?://\S*honorari\S*", str(entrada.instrucoes.get(etapa) or ""), re.I)
     if not achado:
         return "", PERGUNTA_ENTENDEU_OS_HONORARIOS
     bloco = re.split(r"\n\s*(?:#|- )", str(entrada.instrucoes.get(etapa))[achado.end():achado.end() + 900])[0]
     falas = [f.strip() for f in _FALA_ENTRE_ASPAS.findall(bloco)]
-    seguinte = re.search(r"no bal[aã]o seguinte:?\s*\**[“\"]([^”\"\n?]{8,240})[”\"]", bloco, re.I)
+    seguinte = re.search(r"(?:no bal[aã]o seguinte|em outro bal[aã]o, diga exatamente):?\s*\**[“\"]([^”\"\n?]{8,240})[”\"]", bloco, re.I)
     return (seguinte[1].strip() if seguinte else ""), next((f for f in falas if f.endswith("?")), PERGUNTA_ENTENDEU_OS_HONORARIOS)
 
 

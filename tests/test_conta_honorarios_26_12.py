@@ -3,12 +3,13 @@ não sai; e o contrato segue sem poder sair antes de o lead conhecer as condiç�
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 
-from app.cerebro import catalogo, conta_honorarios as c, turno
+from app import ajustes
+from app.cerebro import catalogo, conta_honorarios as c, salario_minimo, turno
 from app.modelo import ModeloFalso
 from tests.test_qualifica_14_12 import entrada, extrai, resposta, tipos
 
@@ -106,3 +107,27 @@ async def test_vantagens_levam_direto_ao_preco():
     saida, _ = await _rodar(closer(["Entendi"], historico=historico), vantagens, vantagens)
     assert turno._proximo_passo_do_closer(closer(["Entendi"], historico=historico), saida, produto(), [
         {"tipo": "texto", "texto": "✅ Renda extra"}]) == turno.PERGUNTA_DOS_HONORARIOS
+
+
+EXEMPLO = ("Por exemplo, com um benefício de 1 salário mínimo (R$ 1.621), os 30% são R$ 486,30 por mês, só durante 12 meses. "
+           "Depois disso, o benefício fica inteiro com você.")
+
+
+@pytest.mark.parametrize("fala", [resposta(AUDIO), COM_AUDIO, resposta(AUDIO, EXEMPLO, "Conseguiu entender certinho as condições dos honorários?")])
+async def test_exemplo_que_o_escritorio_pediu_sai_uma_vez_antes_da_pergunta(fala):
+    """28/12: ajuste interno de uma conta (config.ajustes). As outras seguem sem exemplo."""
+    prod = produto("- O escritório recebe 30% das 12 primeiras parcelas.\n- Dos atrasados, 30%.")
+    bloco = {"midias": {"honorarios": {"frase_depois": EXEMPLO}}}
+    prod.config["ajustes"] = bloco
+    roteiro = ("[[audio:Honorários]]\n\nNão escreva outra conta nem outro exemplo em reais.\n\nPerguntar:\n"
+               "**“Conseguiu entender certinho as condições dos honorários?”**")
+    roteiro = ajustes.instrucao({"ajustes": bloco}, "closer", roteiro).replace("[[audio:Honorários]]", AUDIO)
+    saida, modelo = await _rodar(replace(closer(["Pode sim"], prod=prod), instrucoes={"closer": roteiro}), fala, fala)
+    textos = [m["texto"] for m in saida.mensagens if m["tipo"] == "texto"]
+    assert _textos(saida).count("R$ 486,30") == 1 and "R$ 486,30" not in textos[-1] and textos[-1].endswith("honorários?")
+    assert "conta_de_honorario_errada" not in tipos(saida)
+    assert turno.SEM_CONTA_DOS_HONORARIOS not in str(modelo.pedidos) and turno.SO_O_EXEMPLO_DA_CONTA[:40] in str(modelo.pedidos)
+
+
+def test_o_exemplo_acompanha_o_salario_minimo():
+    assert "(R$ 1.743), os 30% são R$ 522,90 por mês" in salario_minimo.atualizar(EXEMPLO, date(2027, 1, 2))
