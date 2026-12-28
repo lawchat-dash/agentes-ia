@@ -54,7 +54,7 @@ class HelenaFalsa:
                      "steps": [{"id": f"w{i}-{sufixo}", "title": t, "position": i, "isInitial": i == 1}
                                for i, t in enumerate(["📞SDR", "🛒 Comercial", "📄 Contrato em Elaboração",
                                                       "✍️ Aguardando Assinatura", "✅ Contrato Assinado",
-                                                      "❌ Desqualificado"], 1)]},
+                                                      "❌ Desqualificado", "Análise Manual"], 1)]},
                     {"id": f"p1-{sufixo}", "title": "Comercial", "type": "SALES",
                      "steps": [{"id": f"s2-{sufixo}", "title": "Proposta", "position": 2},
                                {"id": f"s1-{sufixo}", "title": "Novo lead", "position": 1, "isInitial": True}]},
@@ -201,7 +201,7 @@ async def test_sincronizar_conta_copia_e_marca_o_que_sumiu(ambiente):
     feita = (await cliente.post(f"/api/admin/escritorios/{id_escritorio}/sincronizar")).json()
     assert feita["completa"] is True and feita["erros"] == {}
     assert {t: v["total"] for t, v in feita["tipos"].items()} == {
-        "canal": 2, "painel": 3, "coluna": 9, "etiqueta": 2, "equipe": 1, "usuario": 1}
+        "canal": 2, "painel": 3, "coluna": 10, "etiqueta": 2, "equipe": 1, "usuario": 1}
     assert all(v["novos"] == v["total"] and v["sumiram"] == 0 for v in feita["tipos"].values())
 
     recursos = (await cliente.get(f"/api/admin/escritorios/{id_escritorio}/helena-recursos")).json()
@@ -344,7 +344,8 @@ async def test_onboarding_em_passos(ambiente):
     assert ids["id_departamento"] == next(e["id"] for e in conta["equipes"] if e["name"] == "🤖 Comercial IA")
     assert ids["etapas_por_tipo"] == {"SDR": f"w1-{painel['id'][3:]}", "COMERCIAL": f"w2-{painel['id'][3:]}",
                                       "CONTRATO": f"w3-{painel['id'][3:]}", "AGUARDANDO_ASSINATURA": f"w4-{painel['id'][3:]}",
-                                      "CONTRATO_ASSINADO": f"w5-{painel['id'][3:]}", "DESQUALIFICADO": f"w6-{painel['id'][3:]}"}
+                                      "CONTRATO_ASSINADO": f"w5-{painel['id'][3:]}", "DESQUALIFICADO": f"w6-{painel['id'][3:]}",
+                                      "ANALISE_MANUAL": f"w7-{painel['id'][3:]}"}
     assert set(ids["etiquetas"]) == {n for n, _ in ETIQUETAS_PADRAO}
     criada_tag = next(e for e in conta["etiquetas"] if e["name"] == "✅ Contrato Assinado")
     assert criada_tag["color"] == "GREEN_600"

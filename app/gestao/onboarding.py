@@ -75,6 +75,16 @@ def _titulo_chave(titulo: Any) -> str:
     return "".join(c for c in texto if c.isalnum() and c.isascii()).lower()
 
 
+def _sem_analise(mapa: dict[str, str]) -> str:
+    """Cobrança da etapa "Análise Manual" (dono, 27/12): sem ela o lead em análise só ganha a etiqueta."""
+    return "" if mapa.get(sincronizar_conta.ANALISE_MANUAL) else \
+        "; falta a etapa \"Análise Manual\": crie no painel, entre Comercial e Contrato, e avance de novo"
+
+
+def _ligados(mapa: dict[str, str]) -> str:
+    return f"{sum(t in mapa for t in sincronizar_conta.TIPOS_DE_ETAPA)}/6 tipos ligados"
+
+
 def etapas_do_painel_padrao(painel: dict[str, Any]) -> dict[str, str] | None:
     """{tipo: id da coluna} quando o painel tem as 6 etapas fixas do painel padrão (painel_crm_padrao), pelo título;
     None quando falta alguma. Colunas a mais não atrapalham."""
@@ -87,6 +97,8 @@ def etapas_do_painel_padrao(painel: dict[str, Any]) -> dict[str, str] | None:
     mapa = {}
     for tipo, titulo in zip(painel_crm_padrao.TIPOS_NA_ORDEM, painel_crm_padrao.TITULOS_DAS_ETAPAS):
         achado = por_titulo.get(_titulo_chave(titulo))
+        if not achado and tipo in painel_crm_padrao.OPCIONAIS:
+            continue                                     # painel de antes de 27/12: ainda sem "Análise Manual"
         if not achado:
             return None
         mapa[tipo] = achado
@@ -411,12 +423,12 @@ async def conferir(
                     ids_novos.update({"id_painel": str(painel["id"]), "etapas_por_tipo": mapa})
                     extra["etapas_por_tipo"] = mapa
                     faltam = [t for t in sincronizar_conta.TIPOS_DE_ETAPA if t not in mapa]
-                    p_painel("aviso" if faltam else ("ok" if igual else "feito"),
+                    p_painel("aviso" if faltam or _sem_analise(mapa) else ("ok" if igual else "feito"),
                              f"painel {painel.get('titulo') or ''} "
                              + ("já estava escolhido" if igual else "escolhido")
                              + (" sozinho (tem as etapas padrão)" if automatico else "")
-                             + f"; {len(mapa)}/6 tipos ligados"
-                             + (f"; sem coluna para: {', '.join(faltam)}" if faltam else ""))
+                             + f"; {_ligados(mapa)}"
+                             + (f"; sem coluna para: {', '.join(faltam)}" if faltam else "") + _sem_analise(mapa))
             elif crm.get("id_painel"):
                 painel = next((p for p in paineis if str(p["id"]) == str(crm["id_painel"])), None)
                 if painel:
@@ -424,9 +436,9 @@ async def conferir(
                     mapa = {t: c for t, c in (crm.get("etapas_por_tipo") or {}).items() if c in colunas}
                     extra["etapas_por_tipo"] = mapa
                     faltam = [t for t in sincronizar_conta.TIPOS_DE_ETAPA if t not in mapa]
-                    p_painel("aviso" if faltam else "ok",
-                             f"painel {painel.get('titulo') or ''}; {len(mapa)}/6 tipos ligados"
-                             + (f"; sem coluna para: {', '.join(faltam)}" if faltam else ""))
+                    p_painel("aviso" if faltam or _sem_analise(mapa) else "ok",
+                             f"painel {painel.get('titulo') or ''}; {_ligados(mapa)}"
+                             + (f"; sem coluna para: {', '.join(faltam)}" if faltam else "") + _sem_analise(mapa))
                 else:
                     p_painel("erro", f"o painel {crm.get('titulo_painel') or ''} não existe mais na LawChat; escolha outro")
             elif len(candidatos) == 1:

@@ -57,7 +57,7 @@ const INFORMATIVOS = ["produto"];
 // Números e ZapSign são da ativação do agente (lá o sistema sincroniza com a LawChat). O painel do CRM fica AQUI:
 // a ativação não cria nem escolhe painel, só usa o escolhido (app/gestao/ativacao.py, passo "crm").
 const FORA_DA_INTEGRACAO = ["canais", "zapsign"];
-const NOME_ETAPA: Record<string, string> = { SDR: "SDR", COMERCIAL: "Comercial", CONTRATO: "Contrato em Elaboração",
+const NOME_ETAPA: Record<string, string> = { SDR: "SDR", COMERCIAL: "Comercial", ANALISE_MANUAL: "Análise Manual", CONTRATO: "Contrato em Elaboração",
   AGUARDANDO_ASSINATURA: "Aguardando Assinatura", CONTRATO_ASSINADO: "Contrato Assinado", DESQUALIFICADO: "Desqualificado" };
 const PASSO_OK = (p?: { situacao: string }) => p?.situacao === "ok" || p?.situacao === "feito";
 /** Painel sugerido: o "🤖 CRM COMERCIAL IA" (ou outro com "Comercial IA" no nome), quando existe na conta. */
@@ -68,7 +68,7 @@ function painelSugerido(paineis: { id: string; titulo: string; padrao?: boolean 
   const chave = (t: string) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   return (paineis.find((x) => chave(x.titulo).includes("crm comercial ia")) ?? paineis.find((x) => chave(x.titulo).includes("comercial ia")))?.id ?? "";
 }
-const TIPOS_ETAPA = ["SDR", "COMERCIAL", "CONTRATO", "AGUARDANDO_ASSINATURA", "CONTRATO_ASSINADO", "DESQUALIFICADO"];
+const TIPOS_ETAPA = ["SDR", "COMERCIAL", "ANALISE_MANUAL", "CONTRATO", "AGUARDANDO_ASSINATURA", "CONTRATO_ASSINADO", "DESQUALIFICADO"];
 const NOME_TIPO: Record<string, string> = { canal: "números", painel: "painéis", coluna: "colunas", etiqueta: "etiquetas", equipe: "equipes", usuario: "usuários",
   usuarios_painel: "usuários do painel" };
 const SITUACAO_PASSO: Record<string, [string, string]> = {

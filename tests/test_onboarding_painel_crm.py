@@ -46,6 +46,24 @@ def test_reconhece_o_painel_com_as_etapas_fixas():
     assert onboarding.etapas_do_painel_padrao({"etapas": None}) is None
 
 
+async def test_cobra_a_etapa_analise_manual_e_liga_quando_ela_aparece(ambiente):
+    """27/12 (dono): a conta nova só fecha o onboarding com a etapa "Análise Manual" no painel."""
+    cliente, falsa, _banco = ambiente
+    conta, _id, base = await _conta(cliente, falsa)
+    padrao = conta["paineis"][0]
+    nova = padrao["steps"].pop()
+    assert nova["title"] == "Análise Manual"
+    antes = (await cliente.post(f"{base}/onboarding/avancar", json={})).json()
+    painel = _situacao(antes)["painel"]
+    assert painel["situacao"] == "aviso" and "6/6" in painel["detalhe"] and 'falta a etapa "Análise Manual"' in painel["detalhe"]
+    assert "ANALISE_MANUAL" not in antes["dados_helena"]["ids"]["etapas_por_tipo"]
+    padrao["steps"].append(nova)
+    depois = (await cliente.post(f"{base}/onboarding/avancar", json={"passos": ["painel"], "id_painel": padrao["id"]})).json()
+    painel = _situacao(depois)["painel"]
+    assert painel["situacao"] == "feito" and "Análise Manual" not in painel["detalhe"], painel
+    assert depois["dados_helena"]["ids"]["etapas_por_tipo"]["ANALISE_MANUAL"] == nova["id"]
+
+
 async def test_escolhe_sozinho_o_painel_com_as_etapas_fixas(ambiente):
     cliente, falsa, banco = ambiente
     conta, id_escritorio, base = await _conta(cliente, falsa)
@@ -64,7 +82,7 @@ async def test_escolhe_sozinho_o_painel_com_as_etapas_fixas(ambiente):
     painel = _situacao(avancado)["painel"]
     assert painel["situacao"] == "feito" and "sozinho" in painel["detalhe"] and "6/6" in painel["detalhe"]
     esperado = {t: f"w{i}-{sufixo}" for i, t in enumerate(
-        ["SDR", "COMERCIAL", "CONTRATO", "AGUARDANDO_ASSINATURA", "CONTRATO_ASSINADO", "DESQUALIFICADO"], 1)}
+        ["SDR", "COMERCIAL", "CONTRATO", "AGUARDANDO_ASSINATURA", "CONTRATO_ASSINADO", "DESQUALIFICADO", "ANALISE_MANUAL"], 1)}
     ids = avancado["dados_helena"]["ids"]
     assert ids["id_painel"] == padrao["id"] and ids["etapas_por_tipo"] == esperado
     linha = await banco._pool.fetchrow(               # a integração crm (que o motor lê) também ficou com o painel
@@ -355,7 +373,7 @@ async def test_copia_em_lote_grava_o_mesmo_que_linha_a_linha(ambiente):
     falsa.conta(token)
     recursos, erros = await sincronizar_conta.ler_conta(HelenaConta(token))
     assert not erros and {t: len(v) for t, v in recursos.items()} == {
-        "canal": 2, "painel": 3, "coluna": 9, "etiqueta": 2, "equipe": 1, "usuario": 1}
+        "canal": 2, "painel": 3, "coluna": 10, "etiqueta": 2, "equipe": 1, "usuario": 1}
     antigo = str(await pool.fetchval("insert into agentesia_escritorios (nome) values ('Linha a linha') returning id"))
     lote = str(await pool.fetchval("insert into agentesia_escritorios (nome) values ('Em lote') returning id"))
 

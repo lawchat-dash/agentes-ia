@@ -214,12 +214,21 @@ async def _espelho_do_card(pool: asyncpg.Pool, id_escritorio: str, evento: dict[
     try:
         await pool.execute(
             """update agentesia_crm_espelho e set id_etapa_helena = $3,
-                      etapa_titulo = coalesce(o.etapa_titulo, e.etapa_titulo), fase = coalesce(o.fase, e.fase),
-                      atualizado_em_helena = now(), visto_em = now()
+                      etapa_titulo = coalesce(o.etapa_titulo, case when o.analise then 'Análise Manual' end, e.etapa_titulo),
+                      -- 27/12: a etapa "Análise Manual" não mexe no funil: na ida e na volta ficam a fase e a data que o
+                      -- card tinha (ver reconciliar_crm._FASE_MANTIDA)
+                      fase = case when o.analise then e.fase else coalesce(o.fase, e.fase) end,
+                      atualizado_em_helena = case when o.analise or (coalesce(o.fase, e.fase) = e.fase and exists (
+                          select 1 from agentesia_acoes a where a.id_lead = e.id_lead and a.tipo = 'mover_card'
+                             and a.dados->>'gatilho' = 'analise_manual_saida' and a.situacao in ('executando', 'feita')
+                             and a.criado_em > now() - interval '1 hour')) then e.atualizado_em_helena else now() end,
+                      visto_em = now()
                  from (select (select x.etapa_titulo from agentesia_crm_espelho x where x.id_escritorio = $1::uuid
                                   and x.id_etapa_helena = $3 and x.etapa_titulo is not null limit 1) as etapa_titulo,
                               (select x.fase from agentesia_crm_espelho x where x.id_escritorio = $1::uuid
-                                  and x.id_etapa_helena = $3 and x.fase is not null limit 1) as fase) o
+                                  and x.id_etapa_helena = $3 and x.fase is not null limit 1) as fase,
+                              exists (select 1 from agentesia_integracoes i where i.id_escritorio = $1::uuid and i.tipo = 'crm'
+                                  and i.config->'etapas_por_tipo'->>'ANALISE_MANUAL' = $3) as analise) o
                 where e.id_escritorio = $1::uuid and e.id_card_helena = $2 and e.id_etapa_helena is distinct from $3""",
             id_escritorio, evento["id_card"], evento["id_etapa"])
     except asyncpg.UndefinedTableError:                    # banco sem a 012: relatórios sem espelho

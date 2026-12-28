@@ -274,11 +274,12 @@ async def salvar_etapas_crm(dados: EtapasCrm, pedido: Request, ctx: Contexto = D
     tipos = set(painel_crm_padrao.TIPOS_NA_ORDEM)
     if (set(dados.etapas_por_tipo) | set(dados.etapas_sem_uso)) - tipos:
         raise HTTPException(400, "Etapa da IA desconhecida.")
-    sem_uso = [t for t in painel_crm_padrao.TIPOS_NA_ORDEM if t in set(dados.etapas_sem_uso)]
+    opcionais = set(painel_crm_padrao.OPCIONAIS)                 # "Análise Manual" (27/12): não trava quem ainda não tem
+    sem_uso = [t for t in painel_crm_padrao.TIPOS_NA_ORDEM if t in set(dados.etapas_sem_uso) - opcionais]
     mapa = {t: str(c) for t, c in dados.etapas_por_tipo.items() if t in tipos and c and t not in sem_uso}
     if "SDR" in sem_uso or "SDR" not in mapa:
         raise HTTPException(400, "A etapa SDR precisa de uma coluna: é nela que o card do lead novo é criado.")
-    if set(mapa) | set(sem_uso) != tipos:
+    if set(mapa) | set(sem_uso) | opcionais != tipos:
         raise HTTPException(400, "Marque uma coluna do painel (ou \"Não uso esta etapa\") para cada etapa.")
     if len(set(mapa.values())) != len(mapa):
         raise HTTPException(400, "Cada etapa precisa de uma coluna diferente.")
@@ -289,6 +290,12 @@ async def salvar_etapas_crm(dados: EtapasCrm, pedido: Request, ctx: Contexto = D
     colunas = {str(e.get("id")) for e in painel.get("etapas") or []}
     if not set(mapa.values()) <= colunas:
         raise HTTPException(400, "Alguma coluna marcada não é deste painel.")
+    if "ANALISE_MANUAL" not in mapa:
+        # A pessoa não marcou, mas a coluna existe com esse nome: liga sozinha (salvar de novo não pode desligar a etapa).
+        from app.gestao import sincronizar_conta
+        achada = sincronizar_conta.mapear_etapas(painel).get("ANALISE_MANUAL")
+        if achada and achada not in mapa.values():
+            mapa["ANALISE_MANUAL"] = achada
     repo = _repo(pedido)
     antes = (await repo.integracao(ctx.escritorio(), "crm") or {}).get("config")
     config = await onboarding.guardar_painel(repo, ctx.escritorio(), {"id": str(painel["id"]), "titulo": painel.get("titulo") or ""},

@@ -48,7 +48,10 @@ EQUIPE_IA = "🤖 Comercial IA"
 # cair em CONTRATO).
 PAINEL_PADRAO = "🤖 CRM COMERCIAL IA"
 TIPOS_DE_ETAPA = ["SDR", "COMERCIAL", "CONTRATO", "AGUARDANDO_ASSINATURA", "CONTRATO_ASSINADO", "DESQUALIFICADO"]
+# 27/12 (dono): etapa de quem está com a equipe (app/analise_manual.py). Opcional: a conta sem ela funciona como antes.
+ANALISE_MANUAL = "ANALISE_MANUAL"
 _PALAVRAS_DO_TIPO: list[tuple[str, tuple[str, ...]]] = [
+    (ANALISE_MANUAL, ("analise manual",)),
     ("CONTRATO_ASSINADO", ("contrato assinado", "assinado")),
     ("AGUARDANDO_ASSINATURA", ("aguardando assinatura", "assinatura", "assinar")),
     ("DESQUALIFICADO", ("desqualif", "perdid", "descart")),
@@ -71,7 +74,7 @@ def mapear_etapas(painel: dict[str, Any], escolhidas: dict[str, str] | None = No
     """{tipo: id da coluna} pelos nomes das colunas do painel; `escolhidas` (da tela) vence o palpite. Cada coluna
     vale para um tipo só. Colunas que não existem no painel são ignoradas."""
     colunas = {e["id"]: _sem_acento(e.get("titulo")) for e in painel.get("etapas") or [] if e.get("id")}
-    mapa = {t: c for t, c in (escolhidas or {}).items() if t in TIPOS_DE_ETAPA and c in colunas}
+    mapa = {t: c for t, c in (escolhidas or {}).items() if t in (*TIPOS_DE_ETAPA, ANALISE_MANUAL) and c in colunas}
     usadas = set(mapa.values())
     for tipo, palavras in _PALAVRAS_DO_TIPO:
         if tipo in mapa:
@@ -82,7 +85,7 @@ def mapear_etapas(painel: dict[str, Any], escolhidas: dict[str, str] | None = No
                 mapa[tipo] = achada
                 usadas.add(achada)
                 break
-    return {t: mapa[t] for t in TIPOS_DE_ETAPA if t in mapa}
+    return {t: mapa[t] for t in (*TIPOS_DE_ETAPA, ANALISE_MANUAL) if t in mapa}
 
 
 async def criar_equipe_ia(helena: HelenaConta, equipes: list[dict[str, Any]] | None = None) -> dict[str, Any]:

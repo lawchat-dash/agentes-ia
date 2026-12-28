@@ -1038,6 +1038,14 @@ class RepositorioPostgres:
         from app import ia_controle
         return await ia_controle.conciliar_etiqueta_pausada(self._pool)
 
+    async def card_para_analise_manual(self, id_lead) -> int:
+        from app import analise_manual
+        return await analise_manual.por(self._pool, str(id_lead))
+
+    async def conciliar_analise_manual(self) -> int:
+        from app import analise_manual
+        return await analise_manual.conciliar(self._pool)
+
     async def agendar_followup(self, id_lead, base) -> None:
         from app.followup import servico
         await servico.agendar(self._pool, id_lead, base)

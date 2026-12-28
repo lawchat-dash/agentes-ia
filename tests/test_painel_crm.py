@@ -32,6 +32,14 @@ CAB = {"x-lawchat-acao": "painel-crm"}
 # O corpo combinado com o dono (cópia do n8n), para conferir a constante byte a byte.
 CORPO_N8N = '{"available":false,"title":"🤖 CRM COMERCIAL IA","key":"CCI","description":"A IA analisa o histórico de interações de cada lead — mensagens, respostas, qualificação e avanços nas etapas e posiciona automaticamente o contato na etapa correta do funil","scope":"COMPANY","adminUserIds":["<userId>"],"departmentIds":null,"customType":"UNDEFINED","type":"SALE","autoLossDays":60,"steps":[{"title":"📞SDR","type":0,"primaryColor":"rgb(102, 204, 255)","secondaryColor":"white","position":1,"isInitial":true,"isFinal":false},{"title":"🛒 Comercial","type":2,"primaryColor":"rgb(120, 75, 209)","secondaryColor":"white","position":2,"isInitial":false,"isFinal":false},{"title":"📄 Contrato em Elaboração","type":2,"primaryColor":"rgb(253, 171, 61)","secondaryColor":"#4F4F4F","position":3,"isInitial":false,"isFinal":false},{"title":"✍️ Aguardando Assinatura","type":2,"position":4,"primaryColor":"rgb(255, 203, 0)","secondaryColor":"#4F4F4F","isInitial":false,"isFinal":false},{"title":"✅ Contrato Assinado","type":2,"position":5,"primaryColor":"rgb(0, 200, 117)","secondaryColor":"white","isInitial":false,"isFinal":false},{"title":"❌ Desqualificado","type":2,"position":6,"primaryColor":"rgb(226, 68, 92)","secondaryColor":"white","isInitial":false,"isFinal":false}],"details":{"viewMode":"ALL","allowRestrictedAgent":false,"celebrateOnWin":true,"celebrationSound":true}}'
 
+# 27/12 (dono): o painel do cliente novo já nasce com a etapa "Análise Manual", entre Comercial e Contrato em Elaboração.
+ETAPA_NOVA = ('{"title":"Análise Manual","type":2,"primaryColor":"rgb(162, 93, 220)","secondaryColor":"white","position":3,'
+              '"isInitial":false,"isFinal":false},')
+CORPO = CORPO_N8N
+for _p in (6, 5, 4, 3):
+    CORPO = CORPO.replace(f'"position":{_p},', f'"position":{_p + 1},')
+CORPO = CORPO.replace('{"title":"📄 Contrato', ETAPA_NOVA + '{"title":"📄 Contrato')
+
 
 class InternaFalsa:
     def __init__(self, id_conta: str):
@@ -40,7 +48,7 @@ class InternaFalsa:
         self.empresas = [{"id": "outra-" + uuid.uuid4().hex[:6], "name": "Outra"}, {"id": id_conta, "name": "Silva Adv"}]
         self.usuarios = [{"id": "ag-1", "userId": "usr-admin-1", "name": "IA LawChat", "email": ADMIN_EMAIL},
                          {"id": "ag-2", "userId": "usr-2", "name": "Dra. Ana", "email": "ana@escritorio.teste"}]
-        self.etapas = 6
+        self.etapas = 7
         self.timeout_no_painel = False
         self.atraso_login = 0.0
 
@@ -118,8 +126,8 @@ async def _simular(cliente, base):
 
 
 def test_corpo_do_painel_e_o_do_n8n_byte_a_byte():
-    assert painel_crm_padrao.CORPO_PAINEL_PADRAO.encode("utf-8") == CORPO_N8N.encode("utf-8")
-    assert painel_crm_padrao.corpo_para("usr-1") == CORPO_N8N.replace('"<userId>"', '"usr-1"').encode("utf-8")
+    assert painel_crm_padrao.CORPO_PAINEL_PADRAO.encode("utf-8") == CORPO.encode("utf-8")
+    assert painel_crm_padrao.corpo_para("usr-1") == CORPO.replace('"<userId>"', '"usr-1"').encode("utf-8")
 
 
 async def test_criacao_completa_com_as_chamadas_do_n8n(ambiente):
@@ -136,9 +144,9 @@ async def test_criacao_completa_com_as_chamadas_do_n8n(ambiente):
     feito = await cliente.post(base, json={"codigo": "123456"}, headers=CAB)
     resultado = feito.json()
     assert resultado["ok"] and resultado["estado"] == "criado" and resultado["id_painel"] == "painel-novo"
-    assert resultado["etapas_por_tipo"] == {"SDR": "etapa-0", "COMERCIAL": "etapa-1", "CONTRATO": "etapa-2",
-                                            "AGUARDANDO_ASSINATURA": "etapa-3", "CONTRATO_ASSINADO": "etapa-4",
-                                            "DESQUALIFICADO": "etapa-5"}
+    assert resultado["etapas_por_tipo"] == {"SDR": "etapa-0", "COMERCIAL": "etapa-1", "ANALISE_MANUAL": "etapa-2",
+                                            "CONTRATO": "etapa-3", "AGUARDANDO_ASSINATURA": "etapa-4",
+                                            "CONTRATO_ASSINADO": "etapa-5", "DESQUALIFICADO": "etapa-6"}
     p = {r.url.path: r for r in falsa.pedidos}
     assert falsa.caminhos() == ["/auth/v2/login/send-otp", "/auth/v2/login/authenticate", "/core/v5/company",
                                 "/core/v1/agent", "/auth/v2/login/authenticate/impersonate", "/crm/v1/panel"]
@@ -174,7 +182,7 @@ async def test_criacao_completa_com_as_chamadas_do_n8n(ambiente):
     # Gravado por tipo (integração crm e dados_helena); token em lugar nenhum.
     crm = json.loads(await banco._pool.fetchval(
         "select config from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'crm'", id_escritorio))
-    assert crm["id_painel"] == "painel-novo" and crm["etapas_por_tipo"]["DESQUALIFICADO"] == "etapa-5"
+    assert crm["id_painel"] == "painel-novo" and crm["etapas_por_tipo"]["DESQUALIFICADO"] == "etapa-6"
     tudo = await banco._pool.fetchval(
         """select coalesce((select string_agg(coalesce(resumo,'') || coalesce(erro,'') || coalesce(depois::text,''), ' ')
                             from agentesia_alteracoes where id_escritorio = $1::uuid), '')

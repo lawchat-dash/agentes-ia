@@ -16,7 +16,7 @@ from typing import Any
 
 import asyncpg
 
-from app import cobranca
+from app import analise_manual, cobranca
 from app.canal.helena_conta import ErroHelenaApi, HelenaConta
 from app.canal.tramitasign import LinkPendente, TramitaSign
 from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ErroZapSign, ZapSign
@@ -526,8 +526,22 @@ class Executor:
         gatilho = str(dados.get("gatilho") or "")
         if atual := await self._etapa_mudou(lead["id"], gatilho):
             return {"acao": "ignorada", "motivo": f"o lead já está em {atual}; mover agora levaria o card para trás"}
+        extra: dict[str, Any] = {}
+        if gatilho in analise_manual.GATILHOS:
+            # Etapa "Análise Manual" (dono, 27/12): decide agora se ainda vale e para qual coluna; nunca cria card.
+            ver = await analise_manual.conferir(self._pool, contexto["id_escritorio"], lead["id"], dados)
+            if ver.get("ignorar"):
+                return {"acao": "ignorada", "motivo": ver["ignorar"]}
+            dados = {**dados, "id_etapa_helena": ver["id_etapa_helena"]}
+            extra = {"de": ver["de"], "etapa": ver["etapa"]}
         card = await self._pool.fetchrow("select * from agentesia_crm_cards where id_lead = $1", lead["id"])
         id_card = card["id_card_helena"] if card and card["id_painel_helena"] == dados["id_painel"] else None
+        if extra and not id_card:
+            return {"acao": "ignorada", "motivo": "o lead não tem card no painel da IA"}
+        if gatilho == analise_manual.SAI and dados.get("_id_acao"):
+            # A coluna de volta fica na ação antes de mover: é por ela que o aviso da Helena é reconhecido como nosso.
+            await self._pool.execute("update agentesia_acoes set dados = dados || $2::jsonb where id = $1",
+                                     dados["_id_acao"], json.dumps({"id_etapa_helena": dados["id_etapa_helena"]}))
         # Lead novo só cria o card. Se ele já existe (o turno da IA andou com ele enquanto esta ação esperava uma
         # nova tentativa), mover agora levaria o card de volta para a coluna SDR.
         if gatilho == "lead_novo" and id_card:
@@ -563,7 +577,7 @@ class Executor:
                  id_painel_helena = excluded.id_painel_helena, id_etapa_helena = excluded.id_etapa_helena,
                  situacao = 'ok', erro = null, sincronizado_em = now()""",
             contexto["id_escritorio"], lead["id"], id_card, dados["id_painel"], dados["id_etapa_helena"])
-        return {"card": id_card, "acao": acao}
+        return {"card": id_card, "acao": acao, **extra}
 
     async def _etapa_mudou(self, id_lead: Any, gatilho: str) -> str | None:
         """Ação nascida de 'etapa:X' e o lead já está em outra etapa (a ação esperou uma nova tentativa): devolve a etapa

@@ -26,9 +26,9 @@ const NOMES: Record<number, string> = { 1: "Boas-vindas", 2: "Como funciona", 3:
 const FASES: [string, number[]][] = [["Conhecer", [1, 2]], ["Preparar a conta", [3, 4, 5]]];
 const PARTES: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 3, 5: 1 };
 
-/** Textos prontos para copiar no CRM (o painel e as 6 colunas, na ordem). */
+/** Textos prontos para copiar no CRM (o painel e as 7 colunas, na ordem). */
 const TITULO_CRM = "🤖 CRM COMERCIAL IA";
-const COLUNAS_CRM = ["📞SDR", "🛒 Comercial", "📄 Contrato em Elaboração", "✍️ Aguardando Assinatura", "✅ Contrato Assinado", "❌ Desqualificado"];
+const COLUNAS_CRM = ["📞SDR", "🛒 Comercial", "Análise Manual", "📄 Contrato em Elaboração", "✍️ Aguardando Assinatura", "✅ Contrato Assinado", "❌ Desqualificado"];
 
 /** As 7 etiquetas da IA (as mesmas do servidor, sincronizar_conta.ETIQUETAS_PADRAO), com a cor e o momento. */
 const ETIQUETAS: [string, string, string][] = [
@@ -398,7 +398,7 @@ export default function Guia() {
     conteudo = (
       <>
         <Cabeca n={4} titulo={<>Crie o seu <em>CRM</em></>} min="1 min"
-          sub="Parte 1 de 3 · Siga o vídeo: você cria um quadro com 6 colunas, uma para cada etapa do lead. A IA vai mover os cartões sozinha entre elas." />
+          sub="Parte 1 de 3 · Siga o vídeo: você cria um quadro com 7 colunas, uma para cada etapa do lead (a “Análise Manual” é nova e não aparece no vídeo). A IA vai mover os cartões sozinha entre elas." />
         <SubTrilha parte={1} />
         <section className="g-ia-crm"><div className="g-ic-txt"><span className="g-ic-olho">Por que o CRM é importante</span><b>O CRM é onde você acompanha a jornada de cada lead</b>
           <p>Quando alguém manda mensagem, a IA cria um cartão na coluna <b>📞 SDR</b>. Conforme a conversa avança, ela move o cartão sozinha: <b>Comercial</b>, <b>Contrato</b>, <b>Assinatura</b>, até <b>Contrato assinado</b>. Assim você vê, num só lugar, quem está em cada etapa e sabe a hora certa de entrar na conversa.</p></div>
@@ -408,7 +408,7 @@ export default function Guia() {
           <section className={`g-cta${crmAberto ? " feito" : ""}`}>
             <span className={`g-cta-ico${crmAberto ? "" : " crm"}`}>{crmAberto ? <Check size={24} /> : <Workflow size={24} />}</span>
             <div className="g-cta-txt"><span className="g-cta-olho">{crmAberto ? "CRM aberto numa nova aba" : "Faça agora · próximo passo"}</span>
-              <b>{crmAberto ? "Crie as 6 colunas lá, na ordem abaixo" : "Crie o CRM com as 6 colunas da IA"}</b>
+              <b>{crmAberto ? "Crie as 7 colunas lá, na ordem abaixo" : "Crie o CRM com as 7 colunas da IA"}</b>
               <span className="g-cta-sub">{crmAberto ? "Depois volte para esta aba e clique em Conferir o CRM." : "Abre a tela de painéis do CRM numa aba nova. Este guia continua aberto aqui."}</span></div>
             {crmAberto
               ? <a className="g-btn g-borda" href={rotaEmNovaAba("/crm/paineis")} target="_blank" rel="noreferrer"><ArrowRight size={14} />Abrir de novo</a>
@@ -446,7 +446,7 @@ export default function Guia() {
                 <div className="g-sinc-certo"><Check size={16} /><b>Deu certo! O seu CRM está ligado às etapas da IA.</b></div>
                 <div className="g-crm-achado"><b>{TITULO_CRM}</b><span>Cada etapa da IA tem a sua coluna no CRM</span></div>
               </>) : (
-                <div className="g-sinc-vazio"><RefreshCw size={22} /><div><b>Ainda não conferimos</b><span>Criou o painel e as 6 colunas? Clique em <b>Conferir o CRM</b> e confirme qual coluna é cada etapa.</span></div></div>
+                <div className="g-sinc-vazio"><RefreshCw size={22} /><div><b>Ainda não conferimos</b><span>Criou o painel e as 7 colunas? Clique em <b>Conferir o CRM</b> e confirme qual coluna é cada etapa.</span></div></div>
               )}
             </div>
           </section>
@@ -458,7 +458,7 @@ export default function Guia() {
     dica = t ? <><Lock size={13} /> Dê play no vídeo da etapa para liberar o próximo passo.</> : crmOk ? "CRM conferido. A seguir: as etiquetas da IA." : "Crie o CRM e clique em Conferir para continuar.";
     continuar = {
       rotulo: "Ir para as etiquetas", acao: () => ir(4, 2),
-      travado: t ?? (crmOk ? null : { titulo: "Clique em Conferir o CRM antes de continuar", texto: "Assim a gente confere se as 6 colunas ficaram certas.", alvo: "[data-crm]" }),
+      travado: t ?? (crmOk ? null : { titulo: "Clique em Conferir o CRM antes de continuar", texto: "Assim a gente confere se as 7 colunas ficaram certas.", alvo: "[data-crm]" }),
     };
   } else if (etapa === 4 && parte === 2) {
     const pronto = etiq.fase === 2;
