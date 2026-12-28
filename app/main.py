@@ -330,6 +330,7 @@ from app.gestao.rotas_reprocessar import api as api_reprocessar; app.include_rou
 from app.gestao.rotas_comandos import api as api_comandos; app.include_router(api_comandos)  # noqa: E402,E702  painel de comandos da equipe LawChat (app externo)
 from app.gestao.login_codigo import api as api_login_codigo; app.include_router(api_login_codigo)  # noqa: E402,E702  entrar com o código da plataforma
 from app.gestao.rotas_central_notificacoes import api as api_central_notificacoes; app.include_router(api_central_notificacoes)  # noqa: E402,E702  sino do topo: central de notificações
+from app.gestao.rotas_push_celular import api as api_push_celular; app.include_router(api_push_celular)  # noqa: E402,E702  notificações no celular
 from app.gestao.rotas_guia import api as api_guia; app.include_router(api_guia)  # noqa: E402,E702  guia de ativação do cliente (/guia)
 from app.gestao.rotas_gravar_celular import api as api_gravar_celular; app.include_router(api_gravar_celular)  # noqa: E402,E702  gravar o roteiro pelo celular (/g/{token})
 if os.environ.get("AGENTESIA_PAINEL_CRM_LIGADO", "").strip() == "1":
@@ -721,6 +722,11 @@ if (_PAINEL / "assets").is_dir():
     app.mount("/assets", _AssetsImutaveis(directory=_PAINEL / "assets"), name="assets")
 
 
+# Aplicativo na tela inicial do celular: a ficha dele e o arquivo das notificações são conferidos a cada abertura, para o
+# celular nunca ficar preso numa versão antiga. O tipo vai escrito: o mimetypes do Windows não conhece .webmanifest.
+_SEMPRE_CONFERIDOS = {"manifest.webmanifest": "application/manifest+json", "sw.js": "text/javascript", "index.html": "text/html"}
+
+
 # HEAD também: `curl -I` (e alguns monitores) recebiam 405 sem o Cache-Control do index.html.
 @app.api_route("/{caminho:path}", methods=["GET", "HEAD"], include_in_schema=False)
 async def painel(caminho: str) -> Any:
@@ -729,6 +735,8 @@ async def painel(caminho: str) -> Any:
         raise HTTPException(404)
     arquivo = (_PAINEL / caminho).resolve()
     if caminho and arquivo.is_file() and _PAINEL in arquivo.parents:
+        if caminho in _SEMPRE_CONFERIDOS:
+            return FileResponse(arquivo, media_type=_SEMPRE_CONFERIDOS[caminho], headers={"Cache-Control": "no-cache"})
         # Ícones e imagens da raiz do dist (sem hash no nome): 1 hora, para não perguntar de novo a cada tela.
         return FileResponse(arquivo, headers={"Cache-Control": "public, max-age=3600"})
     indice = _PAINEL / "index.html"

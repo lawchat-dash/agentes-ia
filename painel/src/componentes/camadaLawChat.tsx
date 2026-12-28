@@ -5,9 +5,10 @@ import { RefreshCw, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { Alerta } from "./ui";
 import { MENSAGEM_POPUP_ABERTO } from "./ControleIA";
-import { TelaEntrando, linkDaHelena } from "../telas/Atendimento";
+import { TelaEntrando, estiloNoCelular, linkDaHelena } from "../telas/Atendimento";
 import { ConversaAbrindo } from "./ConversaAbrindo";
 import { buscarConversa } from "./conversasProntas";
+import { noAplicativo, useCelular } from "@/lib/celular";
 
 /**
  * Telas da LawChat (CRM, ajustes da conta) abertas dentro do painel, que FICAM MONTADAS depois da 1ª abertura.
@@ -52,6 +53,9 @@ export function recarregarLawChat(codigo: string) {
   pedidoDeRecarga = { codigo, vez: (pedidoDeRecarga?.vez ?? 0) + 1 };
   avisar();
 }
+
+/** A tela da LawChat que está à vista (null: a tela é do próprio painel). */
+export const useTelaLawChat = () => useSyncExternalStore(assinar, lerVaga);
 
 /** A página marca onde o quadro da LawChat aparece (a vaga acompanha tamanho, rolagem e janela). */
 export function useVagaLawChat(ref: RefObject<HTMLElement>, codigo: string, titulo: string, estilo: CSSProperties) {
@@ -107,6 +111,10 @@ let ultimaDireta: string | null = null;
 // 12/12: a conta não tem login integrado na plataforma (a 1ª tela respondeu isso): as outras não são abertas por trás.
 let semLoginIntegrado = false;
 
+/** No celular, depois de mais tempo que isto com a tela apagada (ou em outro aplicativo) a LawChat reabre com um login
+ *  novo ao voltar: a conexão das mensagens cai e a sessão da plataforma pode ter vencido. */
+const PARADA_DEMAIS_MS = 30 * 60_000;
+
 /** O link pedido é de uma conta que não está mais aberta: ignora. */
 class OutraConta extends Error {}
 
@@ -114,6 +122,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   const atual = useSyncExternalStore(assinar, lerVaga);
   const recarga = useSyncExternalStore(assinar, lerRecarga);
   const fila = useSyncExternalStore(assinar, lerPreabrir);
+  const celular = useCelular();
   const [quadros, setQuadros] = useState<Record<string, Quadro>>({});
   // Popup do Controle da IA aberto na Central: a plataforma escurece a lista e a tampa branca ficaria clara por cima.
   const [popupIA, setPopupIA] = useState(false);
@@ -133,10 +142,16 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   const [ajustando, setAjustando] = useState(false);
   useEffect(() => {
     let t = 0;
-    const aoMudar = () => { setAjustando(true); window.clearTimeout(t); t = window.setTimeout(() => setAjustando(false), 450); };
+    let largura = window.innerWidth;
+    const aoMudar = () => {
+      // No celular a altura muda a cada vez que o teclado abre: só girar o aparelho cobre a tela.
+      if (celular && window.innerWidth === largura) return;
+      largura = window.innerWidth;
+      setAjustando(true); window.clearTimeout(t); t = window.setTimeout(() => setAjustando(false), 450);
+    };
     window.addEventListener("resize", aoMudar);
     return () => { window.removeEventListener("resize", aoMudar); window.clearTimeout(t); };
-  }, []);
+  }, [celular]);
   const vezDaRecarga = useRef(0);
   // Conta aberta agora: o link de entrada pedido para a conta anterior que chega depois da troca não entra no quadro desta
   // (a equipe LawChat veria, e responderia, a Central do outro escritório com o nome deste no topo).
@@ -160,8 +175,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     const nome = nomePedido ?? "o lead";
     conversaPedida = null;
     navegar("/atendimento", { replace: true });
-    const semConversa = () => { setAbrindo(null); toast.info(`Abra a conversa de ${nome} na lista.`); };
-    if (!LEAD_VALIDO.test(leadPedido)) { semConversa(); return; }
+    if (!LEAD_VALIDO.test(leadPedido)) { semConversa(nome); return; }
     const conta = escritorio;
     setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, pronto: false } } : q));      // a conversa aparece já
     const voltar = () => setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, pronto: true } } : q));
@@ -178,14 +192,23 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
         const a = q.atendimento;
         return { ...q, atendimento: { ...a, url, erro: null, pronto: false, vez: a.url === url ? a.vez + 1 : a.vez } };      // mesmo endereço: só recarrega se o quadro for outro
       }))
-      .catch(() => { if (conta === contaAtual.current && pedidoFeito.current === meu) { voltar(); semConversa(); } });
+      .catch(() => { if (conta === contaAtual.current && pedidoFeito.current === meu) { voltar(); semConversa(nome); } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [naCentral, leadPedido, local.key, central?.pronto, central?.erro]);
+  /** Marca o pedido como atendido, tira o ?lead= do endereço e devolve o lead com o nome (só para o aviso). */
+  const pegarPedido = (idLead: string) => {
+    pedidoFeito.current = local.key;
+    const nome = conversaPedida?.idLead === idLead ? conversaPedida.nome : "o lead";
+    conversaPedida = null;
+    navegar("/atendimento", { replace: true });
+    return { idLead, nome };
+  };
 
   // Trocou de escritório: começa do zero (as telas eram da outra conta).
   useEffect(() => { setQuadros({}); preabrir = []; origemLawChat = null; loginPronto = false; centralEntrou = false; semLoginIntegrado = false; ultimaDireta = null; setAbrindo(null); }, [escritorio]);
 
-  const abrir = (codigo: string, titulo: string, estilo: CSSProperties, comLogin = false, deNovo = false) => {
+  const semConversa = (nome: string) => { setAbrindo(null); toast.info(`Abra a conversa de ${nome} na lista.`); };
+  const abrir = (codigo: string, titulo: string, estilo: CSSProperties, comLogin = false, deNovo = false, lead?: { id: string; nome: string }) => {
     if (codigo === "atendimento") { centralEntrou = false; if (!leadPedido) setAbrindo(null); }
     setQuadros((q) => ({ ...q, [codigo]: { codigo, titulo, estilo, url: null, erro: null, pronto: false, vez: (q[codigo]?.vez ?? 0) + 1 } }));
     if (!comLogin && loginPronto && origemLawChat && CAMINHOS[codigo]) {
@@ -195,6 +218,9 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     }
     // Erro 5xx (servidor reiniciando no deploy, instabilidade): tenta de novo sozinho 2 vezes antes de mostrar o erro.
     const pedirLink = async (): Promise<string> => {
+      if (lead) {
+        try { return await linkDaHelena(lead.id); } catch { if (escritorio === contaAtual.current) semConversa(lead.nome); }      // sem atendimento aberto: fica a lista
+      }
       for (let tentativa = 0; ; tentativa++) {
         try {
           return await linkDaHelena(undefined, codigo === "atendimento" ? undefined : codigo, deNovo);
@@ -219,13 +245,17 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
 
   // 1ª vez numa tela: pede o link de entrada (uma vez só; depois o quadro fica montado).
   useEffect(() => {
-    if (atual && escritorio && !quadros[atual.codigo]) abrir(atual.codigo, atual.titulo, atual.estilo);
+    if (!atual || !escritorio || quadros[atual.codigo]) return;
+    // No celular, quem chega por uma notificação abre direto na conversa: a lista antes dela custaria mais uma espera.
+    const pedido = celular && atual.codigo === "atendimento" && leadPedido && LEAD_VALIDO.test(leadPedido) ? pegarPedido(leadPedido) : null;
+    abrir(atual.codigo, atual.titulo, atual.estilo, false, false, pedido ? { id: pedido.idLead, nome: pedido.nome } : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atual?.codigo, escritorio]);
 
   // Abre por trás as telas pedidas, uma a cada 0,6 s (não disputa com a tela que está na frente).
+  // No celular não: cada tela dela é um sistema inteiro na memória, e o aparelho fecha o painel quando passa do limite.
   useEffect(() => {
-    if (!escritorio || semLoginIntegrado) return;
+    if (!escritorio || semLoginIntegrado || celular) return;
     const faltam = fila.filter((p) => !quadros[p.codigo]);
     if (!faltam.length) return;
     const algumaEntrando = Object.values(quadros).some((q) => !q.pronto);
@@ -234,7 +264,35 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     const t = window.setTimeout(() => abrir(faltam[0].codigo, faltam[0].titulo, faltam[0].estilo), 1200);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fila, quadros, escritorio]);
+  }, [fila, quadros, escritorio, celular]);
+
+  // Pelo mesmo motivo, no celular ficam montadas só a Central e a tela aberta agora.
+  useEffect(() => {
+    if (!celular || !atual) return;
+    setQuadros((q) => {
+      const ficam = Object.entries(q).filter(([codigo]) => codigo === "atendimento" || codigo === atual.codigo);
+      return ficam.length === Object.keys(q).length ? q : Object.fromEntries(ficam);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [celular, atual?.codigo]);
+
+  const abrirAgora = useRef(abrir);
+  abrirAgora.current = abrir;
+  useEffect(() => {
+    if (!celular) return;
+    let saiuEm = 0;
+    const mudou = () => {
+      if (document.hidden) { saiuEm = Date.now(); return; }
+      const parada = saiuEm > 0 && Date.now() - saiuEm > PARADA_DEMAIS_MS;
+      saiuEm = 0;
+      if (!parada) return;
+      loginPronto = false;
+      setQuadros({});
+      if (vaga) abrirAgora.current(vaga.codigo, vaga.titulo, vaga.estilo, true);
+    };
+    document.addEventListener("visibilitychange", mudou);
+    return () => document.removeEventListener("visibilitychange", mudou);
+  }, [celular]);
 
   useEffect(() => {
     if (!recarga || recarga.vez === vezDaRecarga.current) return;
@@ -250,25 +308,29 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   // útil da janela). Antes ficavam em 1200×800 e, ao aparecer, a LawChat se redesenhava e mostrava por um instante o
   // que fica cortado (cabeçalho, avisos).
   if (caixa && caixa.width > 0) ultimaCaixa = { width: caixa.width, height: caixa.height };
-  const guarda = ultimaCaixa ?? { width: Math.max(800, window.innerWidth - 32), height: Math.max(500, window.innerHeight - 100) };
+  const guarda = ultimaCaixa ?? (celular ? { width: window.innerWidth, height: window.innerHeight - 110 }
+    : { width: Math.max(800, window.innerWidth - 32), height: Math.max(500, window.innerHeight - 100) });
   return (
     <>
       {Object.values(quadros).map((q) => {
         const visivel = !escondida && atual?.codigo === q.codigo && caixa && caixa.width > 0;
         const posicao: CSSProperties = visivel
           ? { position: "fixed", left: caixa.left, top: caixa.top, width: caixa.width, height: caixa.height, zIndex: 25 }
-          : { position: "fixed", left: -20000, top: 0, width: guarda.width, height: guarda.height, visibility: "hidden", pointerEvents: "none" };
+          : { position: "fixed", left: -20000, top: 0, width: guarda.width, height: guarda.height, pointerEvents: "none",
+              // Sem visibility no celular: no Safari o quadro que volta de "hidden" fica sem rolar.
+              ...(celular ? null : { visibility: "hidden" as const }) };
+        const estilo = celular ? estiloNoCelular(q.codigo, visivel ? caixa : guarda) : q.estilo;
         return (
           <div key={q.codigo} className="lc-quadro-lawchat" style={posicao} aria-hidden={!visivel}>
             {q.url && !q.erro && (
-              <iframe key={`${q.vez}`} title={q.titulo} src={q.url} className="border-0" style={q.estilo}
+              <iframe key={`${q.vez}`} title={q.titulo} src={q.url} className="border-0" style={estilo}
                 onLoad={(e) => {
                   loginPronto = true;
                   const aberta = q.url;
                   const quadro = e.currentTarget;
                   // Conferência dupla do corte: reaplica o recorte ao carregar e de novo 2 s depois (a LawChat às vezes
                   // monta a tela em duas etapas); o tamanho também se reajusta sozinho com zoom e janela (vaga).
-                  const reaplicar = () => { if (quadro.isConnected) Object.assign(quadro.style, q.estilo); };
+                  const reaplicar = () => { if (quadro.isConnected && !celular) Object.assign(quadro.style, q.estilo); };
                   reaplicar();
                   window.setTimeout(reaplicar, 2000);
                   window.setTimeout(() => { if (q.codigo === "atendimento") centralEntrou = true; setQuadros((s) => (s[q.codigo]?.url === aberta ? { ...s, [q.codigo]: { ...s[q.codigo], pronto: true } } : s)); }, 1200);
@@ -277,7 +339,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
             )}
             {/* Central: a faixa verde "Ative as notificações na web" fica no topo da lista de conversas (400px); dentro do
                 painel o navegador não deixa ativar notificação, então ela nunca sairia. Fica coberta. */}
-            {q.codigo === "atendimento" && q.pronto && !q.erro && !popupIA && (
+            {q.codigo === "atendimento" && q.pronto && !q.erro && !popupIA && !celular && (
               <div aria-hidden className="lc-central-cobre" style={{ width: 400, height: 38 }} />
             )}
             {!q.pronto && (q.codigo === "atendimento" && abrindo ? <ConversaAbrindo key={abrindo.id} escritorio={escritorio} {...abrindo} /> : <TelaEntrando titulo={`Abrindo ${q.titulo}`} />)}
@@ -286,11 +348,11 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
               <div className="absolute inset-0 grid place-items-center p-6 bg-[var(--lc-fundo-lawchat)]">
                 <div style={{ maxWidth: 520 }}>
                   <Alerta tipo="bad" titulo={`Não deu para abrir ${q.titulo}`}>{q.erro}</Alerta>
-                  <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                  <div className="lc-quadro-erro-acoes" style={{ display: "flex", gap: 8, marginTop: 12 }}>
                     <button type="button" className="btn" onClick={() => abrir(q.codigo, q.titulo, q.estilo, false, true)}><RefreshCw size={15} /> Tentar de novo</button>
                     {erroSemLoginIntegrado(q.erro)
                       ? <button type="button" className="btn pri" onClick={entrarNaCentral}><ExternalLink size={15} /> Entrar na Central de Atendimento</button>
-                      : <button type="button" className="btn pri" onClick={() => void abrirEmJanela(q.codigo)}><ExternalLink size={15} /> Abrir em janela separada</button>}
+                      : <button type="button" className="btn pri" onClick={() => void abrirEmJanela(q.codigo)}><ExternalLink size={15} /> {celular ? "Abrir fora do painel" : "Abrir em janela separada"}</button>}
                   </div>
                 </div>
               </div>
@@ -304,9 +366,15 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
 
 /** Abre a tela da LawChat numa janela separada (a janela abre no clique para o navegador não bloquear). */
 export async function abrirEmJanela(codigo: string) {
+  const pagina = codigo === "atendimento" ? undefined : codigo;
+  if (noAplicativo()) {
+    // No aplicativo da tela inicial não há abas: um endereço de fora abre por cima, com o botão de fechar do aparelho.
+    window.location.href = await linkDaHelena(undefined, pagina);
+    return;
+  }
   const janela = window.open("about:blank", `lawchat-${codigo}`, "width=1280,height=860");
   try {
-    const u = await linkDaHelena(undefined, codigo);
+    const u = await linkDaHelena(undefined, pagina);
     if (janela) { janela.opener = null; janela.location.href = u; }
   } catch (e) {
     janela?.close();

@@ -5,6 +5,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, History, RefreshCw, Search } from "lucide-react";
 import { NOME_PAPEL, quando, type Papel } from "../api";
 import { Alerta, Cabecalho, Carregando, Interruptor, Vazio, linhaClicavel, useAvisar, useCarregar } from "../componentes/ui";
+import { BuscaCelular, Filtros as FiltrosDaTela } from "../componentes/celular/Filtros";
+import { useCelular } from "@/lib/celular";
 
 interface Item {
   id: string; criado_em: string;
@@ -105,6 +107,7 @@ export function TelaAdminLogs() {
   const limpar = () => { setTexto(""); setStatus(""); setFuncao(""); setConta(""); setPeriodo("7d"); setDe(""); setAte(""); };
   const temFiltro = Boolean(busca || status || funcao || conta || periodo !== "7d");
   const aviso = dados?.aviso ?? resumo?.aviso;
+  const celular = useCelular();
 
   const kpi = (rotulo: string, valor: ReactNode, classe = "", filtro?: string) => {
     const miolo = <><span>{rotulo}</span><b>{valor}</b></>;
@@ -115,6 +118,44 @@ export function TelaAdminLogs() {
         title="Filtrar a lista" style={{ textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", outline: ligado ? "2px solid var(--acento)" : undefined }}>{miolo}</button>
     );
   };
+
+  const filtrosDaTela = (
+    <div className="panel" style={{ padding: 14, marginBottom: 14 }}>
+      <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", alignItems: "end" }}>
+        {!celular && <div className="field" style={{ gridColumn: "span 2" }}><label htmlFor="lg-busca">Buscar</label>
+          <div style={{ position: "relative" }}>
+            <Search style={{ position: "absolute", left: 10, top: 11, width: 15, height: 15, color: "var(--ink-3)" }} />
+            <input id="lg-busca" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Conta, referência, pessoa, função ou id" style={{ paddingLeft: 32 }} />
+          </div></div>}
+        <div className="field"><label htmlFor="lg-periodo">Período</label>
+          <select id="lg-periodo" value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
+            {PERIODOS.map((x) => <option key={x.valor} value={x.valor}>{x.rotulo}</option>)}
+            <option value="datas">Escolher datas</option>
+          </select></div>
+        {periodo === "datas" && <>
+          <div className="field"><label htmlFor="lg-de">De</label><input id="lg-de" type="date" value={de} onChange={(e) => setDe(e.target.value)} /></div>
+          <div className="field"><label htmlFor="lg-ate">Até</label><input id="lg-ate" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></div>
+        </>}
+        <div className="field"><label htmlFor="lg-status">Status</label>
+          <select id="lg-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Qualquer status</option><option value="ok">Sucesso</option><option value="erro">Erro</option>
+          </select></div>
+        <div className="field"><label htmlFor="lg-funcao">Função</label>
+          <select id="lg-funcao" value={funcao} onChange={(e) => setFuncao(e.target.value)}>
+            <option value="">Todas as funções</option>
+            {(filtros?.funcoes ?? []).map((f) => <option key={f.funcao} value={f.funcao}>{f.rotulo}</option>)}
+          </select></div>
+        <div className="field"><label htmlFor="lg-conta">Conta</label>
+          <select id="lg-conta" value={conta} onChange={(e) => setConta(e.target.value)}>
+            <option value="">Todas as contas</option>
+            <option value="plataforma">Só da plataforma (sem conta)</option>
+            {(filtros?.contas ?? []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select></div>
+      </div>
+      {temFiltro && !celular && <div style={{ marginTop: 10 }}><button className="btn ghost sm" onClick={limpar}>Limpar filtros</button></div>}
+    </div>
+  );
+  const quantosFiltros = [status, funcao, conta, periodo !== "7d"].filter(Boolean).length;
 
   return (
     <>
@@ -142,46 +183,16 @@ export function TelaAdminLogs() {
         </div>
       )}
 
-      <div className="panel" style={{ padding: 14, marginBottom: 14 }}>
-        <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", alignItems: "end" }}>
-          <div className="field" style={{ gridColumn: "span 2" }}><label htmlFor="lg-busca">Buscar</label>
-            <div style={{ position: "relative" }}>
-              <Search style={{ position: "absolute", left: 10, top: 11, width: 15, height: 15, color: "var(--ink-3)" }} />
-              <input id="lg-busca" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Conta, referência, pessoa, função ou id" style={{ paddingLeft: 32 }} />
-            </div></div>
-          <div className="field"><label htmlFor="lg-periodo">Período</label>
-            <select id="lg-periodo" value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
-              {PERIODOS.map((x) => <option key={x.valor} value={x.valor}>{x.rotulo}</option>)}
-              <option value="datas">Escolher datas</option>
-            </select></div>
-          {periodo === "datas" && <>
-            <div className="field"><label htmlFor="lg-de">De</label><input id="lg-de" type="date" value={de} onChange={(e) => setDe(e.target.value)} /></div>
-            <div className="field"><label htmlFor="lg-ate">Até</label><input id="lg-ate" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></div>
-          </>}
-          <div className="field"><label htmlFor="lg-status">Status</label>
-            <select id="lg-status" value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">Qualquer status</option><option value="ok">Sucesso</option><option value="erro">Erro</option>
-            </select></div>
-          <div className="field"><label htmlFor="lg-funcao">Função</label>
-            <select id="lg-funcao" value={funcao} onChange={(e) => setFuncao(e.target.value)}>
-              <option value="">Todas as funções</option>
-              {(filtros?.funcoes ?? []).map((f) => <option key={f.funcao} value={f.funcao}>{f.rotulo}</option>)}
-            </select></div>
-          <div className="field"><label htmlFor="lg-conta">Conta</label>
-            <select id="lg-conta" value={conta} onChange={(e) => setConta(e.target.value)}>
-              <option value="">Todas as contas</option>
-              <option value="plataforma">Só da plataforma (sem conta)</option>
-              {(filtros?.contas ?? []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-            </select></div>
-        </div>
-        {temFiltro && <div style={{ marginTop: 10 }}><button className="btn ghost sm" onClick={limpar}>Limpar filtros</button></div>}
-      </div>
+      {celular
+        ? <BuscaCelular valor={texto} aoMudar={setTexto} dica="Conta, pessoa, função ou id"
+            acao={<FiltrosDaTela soIcone ativos={quantosFiltros} aoLimpar={limpar}>{filtrosDaTela}</FiltrosDaTela>} />
+        : filtrosDaTela}
 
       {!dados ? <Carregando erro={erro} /> : dados.itens.length === 0 ? (
         <div className="panel"><Vazio icone={<History />}>{temFiltro ? "Nada no log com esses filtros." : "Nada registrado no período."}</Vazio></div>
       ) : (
         <>
-          <div className="lst"><table>
+          <div className="lst densa cel-logs"><table>
             <thead><tr><th>Quando</th><th>Conta</th><th>Função</th><th>Referência</th><th>Status</th><th>Duração</th><th /></tr></thead>
             <tbody>{dados.itens.map((i) => {
               const expandida = aberto === i.id;
@@ -203,7 +214,7 @@ export function TelaAdminLogs() {
               );
             })}</tbody>
           </table></div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "flex-end", marginTop: 12 }}>
+          <div className="cel-paginas" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "flex-end", marginTop: 12 }}>
             <span className="sec" style={{ fontSize: 13 }}>Página {dados.pagina}</span>
             <button className="btn sm" disabled={pagina <= 1} onClick={() => setPagina((p) => Math.max(1, p - 1))}><ChevronLeft />Mais novas</button>
             <button className="btn sm" disabled={!dados.tem_mais} onClick={() => setPagina((p) => p + 1)}>Mais antigas<ChevronRight /></button>

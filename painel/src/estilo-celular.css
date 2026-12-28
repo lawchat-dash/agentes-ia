@@ -1,0 +1,372 @@
+/* =========================================================================
+   Celular (27/12, pedido do dono): o painel com jeito de aplicativo.
+   Tudo aqui começa com html.celular (a classe vem de lib/celular.ts), então o computador não muda. As peças novas
+   (classes "cel-*") só são desenhadas no celular.
+   Medidas: toque de 44 px, campo com letra de 16 px (menos que isso o iPhone dá zoom), nada rola para o lado, e as
+   bordas respeitam o recorte e a barrinha do iPhone (env(safe-area-inset-*)).
+   Ajustes de uma tela só: estilo-celular-telas.css.
+   ========================================================================= */
+html.celular {
+  --cel-cima: env(safe-area-inset-top, 0px);
+  --cel-baixo: env(safe-area-inset-bottom, 0px);
+  --cel-esq: env(safe-area-inset-left, 0px);
+  --cel-dir: env(safe-area-inset-right, 0px);
+  --cel-topo-alt: 52px;
+  --cel-barra-alt: 54px;
+  --cel-mola: cubic-bezier(.32, .72, 0, 1);
+  --cel-altura-folha: calc(100dvh - var(--cel-cima) - 24px - var(--teclado, 0px));
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+html.celular.deitado { --cel-topo-alt: 44px; --cel-barra-alt: 44px; }
+/* Dentro do painel quem rola é a área da tela, não a página: sem isto a página inteira balança ao puxar. */
+html.celular:has(.lc-casca), html.celular:has(.lc-casca) body { overflow: hidden; overscroll-behavior: none; }
+html.celular :is(button, a, select, input, label, [role="button"], [role="tab"]) { touch-action: manipulation; }
+
+/* ------------------------------------------------------------ casca */
+html.celular .lc-casca { display: flex; flex-direction: column; height: calc(100dvh - var(--teclado, 0px)); background: var(--bg); }
+html.celular .lc-casca::before { display: none; }
+html.celular .lc-conteudo { flex: 1 1 auto; min-height: 0; }
+html.celular .scroll { overflow-x: hidden; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+html.celular .page { padding: 12px max(16px, var(--cel-dir)) 28px max(16px, var(--cel-esq)); }
+
+/* ------------------------------------------------------------ topo */
+.cel-topo { position: relative; z-index: 30; flex: none; padding-top: var(--cel-cima); background: var(--bg); border-bottom: 1px solid transparent; transition: border-color .2s; }
+.cel-topo.rolou { border-bottom-color: var(--line-2); }
+.cel-topo-linha { display: grid; grid-template-columns: minmax(48px, 1fr) minmax(0, auto) minmax(48px, 1fr); align-items: center; gap: 4px;
+  height: var(--cel-topo-alt); padding: 0 max(6px, var(--cel-dir)) 0 max(6px, var(--cel-esq)); }
+.cel-topo-lado { display: flex; align-items: center; min-width: 0; }
+.cel-topo-lado.fim { justify-content: flex-end; }
+.cel-topo-marca { width: 26px; height: 27px; margin-left: 10px; object-fit: contain; }
+.cel-topo-bt, .cel-topo .lc-ico { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px;
+  background: transparent; color: var(--ink); text-decoration: none; transition: background-color .15s, transform .15s; }
+.cel-topo-bt svg { width: 22px; height: 22px; }
+.cel-topo-bt[aria-label="Voltar"] svg { width: 27px; height: 27px; margin-left: -3px; }
+.cel-topo-bt:active, .cel-topo .lc-ico:active { background: rgb(12 24 17 / .07); transform: scale(.94); }
+.cel-topo-tit { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.2; text-align: center; }
+.cel-topo-tit b, .cel-topo-tit small { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .2s, transform .28s var(--cel-mola); }
+.cel-topo-tit b { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.cel-topo-tit small { font-size: 11.5px; font-weight: 600; color: var(--brand-700); }
+.cel-topo:not(.com-titulo) .cel-topo-tit b { opacity: 0; transform: translateY(8px); }
+.cel-topo:not(.com-titulo) .cel-topo-tit small { transform: translateY(9px) scale(1.12); }
+/* Conta de um cliente aberta pela equipe LawChat: amarelo, sempre à vista; tocar em qualquer ponto sai. */
+.cel-conta { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 36px; margin: 0; border: 0;
+  padding: 0 max(16px, var(--cel-dir)) 0 max(16px, var(--cel-esq)); background: #FACC15; color: #422006; font-size: 13px; text-align: left; }
+.cel-conta span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cel-conta b { font-weight: 700; }
+.cel-conta em { flex: none; font-style: normal; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.cel-conta:active { background: #EAB308; }
+
+/* faixa das telas irmãs (CRM, Relatórios, Monitoramento) e a da supervisão, no Atendimento (estilo-celular-telas.css) */
+.cel-faixa, html.celular:not(.deitado) .aov-trilho { flex: none; display: flex; align-items: center; gap: 7px; height: 50px; padding: 0 max(12px, var(--cel-dir)) 0 max(12px, var(--cel-esq)); background: var(--bg);
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.cel-faixa::-webkit-scrollbar, html.celular .aov-trilho::-webkit-scrollbar { display: none; }
+.cel-faixa a, html.celular:not(.deitado) .aov-trilho-i { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; width: auto; height: 36px; padding: 0 14px; border-radius: 99px;
+  background: rgb(12 24 17 / .06); color: var(--ink-2); font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.cel-faixa a.on, html.celular:not(.deitado) .aov-trilho-i.on { background: var(--ink); color: #fff; }
+.cel-faixa a:active, html.celular:not(.deitado) .aov-trilho-i:active { opacity: .7; }
+.cel-faixa a::before, html.celular:not(.deitado) .aov-trilho-i::before { content: ""; position: absolute; inset: -6px -2px; width: auto; background: none; }      /* toque de 48 px */
+html.deitado .cel-faixa { height: 44px; }
+html.teclado-aberto .cel-faixa { display: none; }
+
+/* ------------------------------------------------------------ barra de baixo */
+.cel-barra { position: relative; z-index: 30; flex: none; display: flex; background: var(--surface); border-top: 1px solid var(--line);
+  padding: 0 var(--cel-dir) max(0px, calc(var(--cel-baixo) - 10px)) var(--cel-esq); -webkit-user-select: none; user-select: none; }
+.cel-aba { position: relative; flex: 1 1 0; min-width: 0; height: var(--cel-barra-alt); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  padding: 0; border: 0; background: transparent; color: var(--ink-3); font-size: 10.5px; font-weight: 500; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap; }
+.cel-aba svg.i { width: 23px; height: 23px; stroke-width: 1.8; transition: transform .2s var(--cel-mola); }
+.cel-aba.on { color: var(--brand-700); font-weight: 600; }
+.cel-aba.on svg.i { stroke-width: 2.1; }
+.cel-aba:active svg.i { transform: scale(.86); }
+html.deitado .cel-aba { flex-direction: row; gap: 7px; font-size: 12px; }
+html.deitado .cel-aba svg.i { width: 20px; height: 20px; }
+html.teclado-aberto .cel-barra { display: none; }
+
+/* ------------------------------------------------------------ folhas: tudo que abre sobe de baixo */
+@keyframes cel-sobe { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes cel-desce { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes cel-aparece { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cel-some { from { opacity: 1; } to { opacity: 0; } }
+
+.cel-veu, .cel-veu-solto { position: fixed; inset: 0; z-index: 60; background: rgb(8 14 27 / .42); }
+.cel-veu-solto { z-index: 79; }
+.cel-veu[data-state="open"] { animation: cel-aparece .24s ease both; }
+.cel-veu[data-state="closed"] { animation: cel-some .22s ease both; }
+.cel-folha { position: fixed; z-index: 61; left: 0; right: 0; bottom: var(--teclado, 0px); display: flex; flex-direction: column; max-height: var(--cel-altura-folha);
+  background: var(--bg); border-radius: 20px 20px 0 0; box-shadow: 0 -12px 40px rgb(8 14 27 / .18); outline: none; overflow: hidden; }
+.cel-folha.cheia { height: var(--cel-altura-folha); }
+.cel-folha[data-state="open"] { animation: cel-sobe .38s var(--cel-mola) both; }
+.cel-folha[data-state="closed"] { animation: cel-desce .24s ease-in both; }
+/* o puxador, o mesmo em todas as folhas */
+.cel-folha::before, html.celular .modal::before, html.celular .lc-dialogo::before, html.celular .cel-folha-solta::before, html.celular .aov-pop-lado::before {
+  content: ""; flex: none; align-self: center; width: 36px; height: 5px; margin: 7px auto 0; border-radius: 99px; background: rgb(60 70 64 / .26); }
+.cel-folha-cab { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px 20px; }
+.cel-folha-tit { flex: 1; min-width: 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+.cel-folha-x { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink-2); }
+.cel-folha-x svg { width: 30px; height: 30px; padding: 7px; border-radius: 50%; background: rgb(12 24 17 / .07); stroke-width: 2.6; }
+.cel-folha-x:active svg { background: rgb(12 24 17 / .14); }
+.cel-folha-corpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px calc(20px + var(--cel-baixo)); }
+.cel-folha-pe { flex: none; display: flex; gap: 10px; padding: 12px 16px calc(12px + var(--cel-baixo)); border-top: 1px solid var(--line); background: var(--surface); }
+.cel-folha:has(.cel-folha-pe) .cel-folha-corpo { padding-bottom: 16px; }
+.cel-folha-pe .btn { flex: 1 1 0; justify-content: center; }
+html.deitado .cel-folha { left: 50%; right: auto; width: min(620px, calc(100% - 24px)); margin-left: calc(min(620px, 100% - 24px) / -2); }
+
+/* listas do "Mais", busca e filtros */
+.cel-busca { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; height: 44px; margin-bottom: 14px; border-radius: 12px; background: rgb(12 24 17 / .06); color: var(--ink-3); }
+.cel-busca > svg { flex: none; width: 18px; height: 18px; margin-left: 13px; }
+html.celular .cel-busca input { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 0; outline: 0; background: transparent; font-size: 16px; color: var(--ink); -webkit-appearance: none; appearance: none; }
+.cel-busca input::-webkit-search-cancel-button { display: none; }
+.cel-busca button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: inherit; }
+.cel-busca button svg { width: 18px; height: 18px; }
+.cel-busca-linha { display: flex; gap: 10px; margin-bottom: 12px; }
+.cel-busca-linha .cel-busca { margin-bottom: 0; }
+.cel-filtros { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: rgb(12 24 17 / .06); color: var(--ink); font-size: 15px; font-weight: 500; }
+.cel-filtros:active { background: rgb(12 24 17 / .11); }
+.cel-filtros svg { flex: none; width: 19px; height: 19px; color: var(--ink-2); }
+.cel-filtros-t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cel-filtros b { flex: none; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--brand-700); color: #fff; font-size: 12px; font-weight: 600; }
+.cel-filtros.so-icone { position: relative; flex: none; width: 44px; padding: 0; justify-content: center; }
+.cel-filtros.so-icone b { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; }
+.cel-filtros-campos { display: grid; gap: 16px; padding-top: 4px; }
+.cel-seg { display: flex; margin-bottom: 14px; padding: 2px; border-radius: 11px; background: rgb(12 24 17 / .07); }
+.cel-seg button { flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color .18s; }
+.cel-seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgb(12 24 17 / .14); }
+.cel-filtros-campos .cel-seg { margin-bottom: 0; }
+
+/* lista de itens numa caixa só: contas, conversas, registros */
+.cel-lista { margin: 0; padding: 0; list-style: none; border-radius: 16px; background: var(--surface); overflow: hidden; }
+.cel-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 64px; padding-right: 14px; }
+.cel-item + .cel-item::before { content: ""; position: absolute; top: 0; right: 0; left: 60px; height: 1px; background: var(--line); }
+.cel-item-abrir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 0 12px 14px; border: 0; background: transparent; color: inherit; text-align: left; }
+.cel-item-abrir:active { opacity: .6; }
+.cel-item-corpo { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.cel-item-tit { font-size: 16px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cel-item-sub { font-size: 13.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cel-item-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+html.celular .cel-item .btn.sm { flex: none; min-height: 36px; border: 0; border-radius: 99px; background: var(--mint); color: var(--brand-800); }
+html.celular .cel-item .btn.sm::before { inset: -5px; }
+.cel-vazio { margin: 36px 0; text-align: center; color: var(--ink-3); }
+.cel-mais-vazio { margin: 28px 0; text-align: center; color: var(--ink-3); }
+.cel-grupo { margin-bottom: 18px; }
+.cel-grupo h3 { margin: 0 0 7px 14px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-3); }
+.cel-grupo ul, .cel-pessoa { margin: 0; padding: 0; list-style: none; border-radius: 14px; background: var(--surface); overflow: hidden; }
+.cel-linha { position: relative; display: flex; align-items: center; gap: 13px; width: 100%; min-height: 50px; padding: 0 12px 0 15px; border: 0; background: transparent; color: var(--ink); font-size: 16px; text-align: left; }
+.cel-linha:active { background: rgb(12 24 17 / .06); }
+.cel-grupo li + li .cel-linha::before { content: ""; position: absolute; top: 0; right: 0; left: 48px; height: 1px; background: var(--line); }
+.cel-linha-ic { flex: none; display: grid; place-items: center; width: 20px; color: var(--ink-2); }
+.cel-linha-ic svg { width: 20px; height: 20px; stroke-width: 1.8; }
+.cel-linha-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cel-linha-v { flex: none; max-width: 55%; color: var(--ink-3); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cel-linha:disabled { color: var(--ink-3); opacity: .55; }
+.cel-linha-seta { flex: none; width: 18px; height: 18px; color: var(--line-2); }
+.cel-linha.on, .cel-linha.on .cel-linha-ic { color: var(--brand-700); }
+.cel-linha.on { font-weight: 600; }
+.cel-pessoa-quem { display: flex; align-items: center; gap: 13px; padding: 13px 15px; border-bottom: 1px solid var(--line); }
+.cel-pessoa-quem .lc-topo-av { width: 42px; height: 42px; font-size: 14px; }
+.cel-pessoa-quem span:last-child { min-width: 0; }
+.cel-pessoa-quem :is(b, small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cel-pessoa-quem b { font-size: 16px; font-weight: 600; }
+.cel-pessoa-quem small { font-size: 13px; color: var(--ink-3); }
+.cel-nota { margin: 9px 14px 0; font-size: 13.5px; line-height: 1.4; color: var(--ink-3); }
+.cel-sair, .cel-sair .cel-linha-ic, .cel-perigo, .cel-perigo .cel-linha-ic { color: var(--danger); }
+
+/* Janela do painel (Modal e confirmação). */
+html.celular .ov { align-items: flex-end; -webkit-backdrop-filter: none; backdrop-filter: none; animation: cel-aparece .24s ease both; }
+html.celular .ov > .modal { width: 100% !important; max-width: 100%; max-height: var(--cel-altura-folha); margin: 0 auto var(--teclado, 0px); border: 0; border-radius: 20px 20px 0 0; animation: cel-sobe .38s var(--cel-mola) both; }
+html.celular .ov.saindo { animation: cel-some .22s ease both; }
+html.celular .ov.saindo > .modal { animation: cel-desce .22s ease-in both; }
+html.celular .ov[data-state="closed"] { animation: cel-some .22s ease both; }
+html.celular .ov > .modal[data-state="closed"] { animation: cel-desce .22s ease-in both; }
+html.celular .modal-h { padding: 10px 20px 0; }
+html.celular .modal-h h2 { font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
+html.celular .modal-h p { font-size: 14px; }
+html.celular .modal-b { padding: 14px 20px 18px; overscroll-behavior: contain; }
+/* quem rola é a janela: uma caixa rolando dentro da outra prende o dedo */
+html.celular .modal-b :is(.cd, [style*="max-height"]) { max-height: none !important; overflow: visible !important; padding-right: 0; }
+html.celular .modal-f { flex-wrap: wrap; gap: 10px; padding: 12px 16px calc(12px + var(--cel-baixo)); background: var(--surface); }
+html.celular .modal-f > .sp { display: none; }
+html.celular .modal-f > .btn { flex: 1 1 0; min-width: fit-content; min-height: 48px; justify-content: center; font-size: 15px; border-radius: 12px; }
+html.celular .modal-f > .btn.ghost { border-color: var(--line); }
+html.celular.teclado-aberto .modal-f, html.teclado-aberto .cel-folha-pe { padding-bottom: 12px; }
+html.deitado .ov > .modal { width: min(640px, calc(100% - 24px)) !important; }
+
+/* Janela do Radix (components/ui/dialog.tsx e alert-dialog.tsx). */
+html.celular .lc-dialogo-veu { background: rgb(8 14 27 / .42); }
+html.celular .lc-dialogo { inset: auto 0 var(--teclado, 0px) 0; width: 100%; max-width: 100%; max-height: var(--cel-altura-folha); margin: 0 auto; transform: none; translate: none;
+  border: 0; border-radius: 20px 20px 0 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(20px + var(--cel-baixo)); }
+html.celular .lc-dialogo.p-0 { padding-bottom: var(--cel-baixo); }
+html.celular .lc-dialogo[data-state="open"] { animation: cel-sobe .38s var(--cel-mola) both; }
+html.celular .lc-dialogo[data-state="closed"] { animation: cel-desce .24s ease-in both; }
+html.celular .lc-dialogo::before { position: absolute; z-index: 3; top: 0; left: 50%; margin: 7px 0 0 -18px; }
+html.celular .lc-dialogo-x { top: 6px; right: 6px; z-index: 4; display: grid; place-items: center; width: 44px; height: 44px; opacity: 1; color: var(--ink-2); }
+html.celular .lc-dialogo-x svg { width: 30px; height: 30px; padding: 7px; border-radius: 50%; background: rgb(12 24 17 / .07); stroke-width: 2.6; }
+html.celular .lc-dialogo-pergunta :is(button) { min-height: 48px; font-size: 15px; border-radius: 12px; }
+html.deitado .lc-dialogo { width: min(680px, calc(100% - 24px)); }
+
+/* Painel do sino. */
+html.celular .cel-folha-solta { inset: auto 0 0 0 !important; width: 100%; max-width: 100%; height: min(640px, var(--cel-altura-folha)); max-height: var(--cel-altura-folha); border: 0; border-radius: 20px 20px 0 0; }
+html.deitado .cel-folha-solta { left: 50% !important; right: auto !important; width: min(620px, calc(100% - 24px)); margin-left: calc(min(620px, 100% - 24px) / -2); }
+html.celular .cn-cab { padding: 6px 8px 4px 20px; }
+html.celular .cn-titulo { font-size: 20px; letter-spacing: -.02em; }
+html.celular .cn-marcar { min-height: 44px; padding: 0 8px; font-size: 14px; }
+html.celular .cn-fechar { display: grid; width: 44px; height: 44px; }
+html.celular .cn-fechar svg { width: 30px; height: 30px; padding: 7px; border-radius: 50%; background: rgb(12 24 17 / .07); stroke-width: 2.6; }
+html.celular .cn-abas { padding: 0 20px; gap: 24px; }
+html.celular .cn-aba { height: 44px; font-size: 15px; }
+html.celular .cn-lista { padding: 8px 10px; }
+html.celular .cn-pedido { flex-wrap: wrap; align-items: flex-start; padding: 12px 10px; row-gap: 10px; }
+html.celular .cn-pedido + .cn-pedido, html.celular .cn-lista li + li { border-top: 1px solid var(--line); }
+html.celular .cn-txt { flex-basis: calc(100% - 60px); }
+html.celular .cn-nome { font-size: 15px; }
+html.celular .cn-desc { font-size: 14px; }
+html.celular .cn-quando { font-size: 12.5px; }
+html.celular .cn-acao { height: 44px; margin-left: 43px; padding: 0 16px; font-size: 14px; border-radius: 11px; box-shadow: none; }
+html.celular .cn-item, html.celular .cn-erros { min-height: 52px; padding: 11px 10px; }
+html.celular .cn-linha { font-size: 14.5px; }
+html.celular .cn-txt small { font-size: 13px; }
+html.celular .cn-rodape { padding: 6px 12px calc(6px + var(--cel-baixo)); }
+html.celular .cn-rodape button { height: 44px; padding: 0 10px; font-size: 14.5px; }
+
+/* Puxar para atualizar: a bolinha desce de baixo do topo. */
+.cel-puxar { position: relative; z-index: 28; height: 0; pointer-events: none; }
+.cel-puxar-bola { position: absolute; top: -46px; left: 50%; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); color: var(--brand-700);
+  box-shadow: 0 2px 10px rgb(12 24 17 / .18); opacity: 0; transform: translate(-50%, 0); }
+.cel-puxar-bola svg { width: 20px; height: 20px; transform: rotate(var(--giro, 0deg)); }
+.cel-puxar-bola.buscando svg { animation: cel-gira .8s linear infinite; }
+@keyframes cel-gira { to { transform: rotate(calc(var(--giro, 0deg) + 360deg)); } }
+.cel-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ------------------------------------------------------------ toque */
+html.celular :is(.btn, .cel-linha, .opcao, .lst tr.click) { transition-duration: .12s; }
+/* No celular o "passar o mouse" fica preso depois do toque: nada levanta nem ganha sombra por causa dele. */
+html.celular :is(.kpi, .opcao, .panel, .btn):hover { transform: none; box-shadow: none; }
+html.celular .btn:not(:disabled):hover svg { transform: none; }
+/* O brilho dos botões (estilo-brilho.css) segue o mouse; aqui ficava parado, como uma listra verde na borda. */
+html.celular :is(.lc-brilho, .btn, .cv-botao, .cr-botao-verde, .lc-pay-btn, .btn-lawchat):is(*, #x)::after,
+html.celular :is(.lc-brilho, .cv-botao, .cr-botao-verde, .lc-pay-btn, .btn-lawchat):is(*, #x)::before { display: none; }
+html.celular .btn:not(:disabled):active { transform: scale(.97); opacity: .85; }
+html.celular .opcao:not(:disabled):active { transform: scale(.985); }
+html.celular .btn { min-height: 44px; padding: 0 16px; font-size: 14px; justify-content: center; border-radius: 12px; }
+html.celular .btn.sm { padding: 0 13px; font-size: 13.5px; border-radius: 11px; }
+html.celular .btn svg { width: 17px; height: 17px; }
+html.celular .sw-t { width: 51px; height: 31px; }
+html.celular .sw-t::before { content: ""; position: absolute; inset: -7px -4px; }
+html.celular .sw-t::after { top: 2px; left: 2px; width: 27px; height: 27px; box-shadow: 0 2px 6px rgb(0 0 0 / .18); transition: transform .24s var(--cel-mola); }
+html.celular .sw-t.on::after { transform: translateX(20px); }
+
+/* ------------------------------------------------------------ formulários */
+html.celular :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) { font-size: 16px; }
+html.celular :is(.inp, .field input:not([type="checkbox"], [type="radio"]), .field select) { min-height: 46px; border-radius: 12px; }
+html.celular :is(.field > label, .lbl) { font-size: 14px; }
+html.celular .field .ajuda { font-size: 13px; }
+html.celular .form.cols { grid-template-columns: minmax(0, 1fr); }
+html.celular .check { padding: 6px 0; }
+html.celular .check input[type="checkbox"], html.celular .check input[type="radio"] { flex: none; width: 22px; height: 22px; margin-top: 0; }
+/* listas que abrem de um botão ou de um campo (Radix) */
+html.celular [data-radix-popper-content-wrapper] { max-width: calc(100vw - 16px); }
+html.celular :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]) { min-height: 44px; font-size: 15px; }
+html.celular .lc-menu-conta [role="menuitem"] { font-size: 15px; }
+
+/* ------------------------------------------------------------ cabeçalho das telas, painéis e números */
+html.celular .lc-casca .ph { gap: 12px; margin-bottom: 16px; padding-bottom: 0; }
+html.celular .lc-casca .ph::after, html.celular .ph .eyebrow { display: none; }
+html.celular .ph h1, html.celular .lc-casca .ph h1 { font-size: 27px; }
+html.celular .ph p { margin-top: 4px; font-size: 14.5px; }
+/* a equipe LawChat já conhece as telas dela: sem o parágrafo de explicação, o primeiro número aparece antes */
+html.celular .lc-superadmin .ph p { display: none; }
+html.celular .ph .act { width: 100%; margin-left: 0; }
+html.celular .ph .act > .btn { flex: 1 1 auto; }
+html.celular .panel-h { padding: 14px 16px 10px; }
+html.celular .panel-h h3 { font-size: 16.5px; }
+html.celular .panel-h .more { flex-wrap: wrap; }
+html.celular .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html.celular .kpi { padding: 13px 14px; }
+html.celular .kpi span { font-size: 13px; }
+html.celular .alerta { font-size: 14px; }
+/* rótulo miúdo em maiúsculas não se lê no celular */
+html.celular .chip { padding: 2px 8px; border-radius: 6px; font-family: var(--body); font-size: 12.5px; letter-spacing: 0; text-transform: none; }
+html.celular .cd-lbl { font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+html.celular .opcoes { grid-template-columns: minmax(0, 1fr); }
+
+/* abas numa linha só: o que não cabe corre para o lado (dentro da faixa, não da página) */
+html.celular :is(.seg, .tabs) { display: flex; flex-wrap: nowrap; width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html.celular :is(.seg, .tabs)::-webkit-scrollbar { display: none; }
+html.celular .seg { padding: 3px; border-radius: 13px; }
+html.celular :is(.seg button, .abas-grupo a) { flex: 1 0 auto; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
+html.celular .tabs button { flex: none; min-height: 46px; padding: 0 13px; font-size: 15px; }
+
+/* ------------------------------------------------------------ tabela vira cartão
+   O nome de cada coluna vem do cabeçalho (lib/tabelasCelular.ts põe em data-rotulo). Tabela que precisa das colunas lado
+   a lado (comparação) leva a classe "tabela-larga": essa corre para o lado, com a primeira coluna parada. */
+html.celular .lst:not(.tabela-larga) { border: 0; background: transparent; overflow: visible; }
+html.celular .lst:not(.tabela-larga) :is(table, tbody) { display: block; width: 100%; }
+html.celular .lst:not(.tabela-larga) thead { display: none; }
+html.celular .lst:not(.tabela-larga) tbody { display: grid; gap: 10px; }
+html.celular .lst:not(.tabela-larga) tr { display: block; padding: 6px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+html.celular .lst:not(.tabela-larga) tr.click:active { background: var(--surface-2); transform: scale(.99); }
+html.celular .lst:not(.tabela-larga) tr.click:hover td { background: transparent; }
+html.celular .lst:not(.tabela-larga) td { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 40px; padding: 7px 0; border-bottom: 0; text-align: right !important; font-size: 14.5px; overflow-wrap: anywhere; white-space: normal !important; }
+html.celular .lst:not(.tabela-larga) td + td { border-top: 1px solid var(--line); }
+html.celular .lst:not(.tabela-larga) td[data-rotulo]::before { content: attr(data-rotulo); flex: none; max-width: 42%; font-family: var(--body); font-size: 13.5px; font-weight: 400; color: var(--ink-3); text-align: left; }
+html.celular .lst:not(.tabela-larga) td:first-child { justify-content: flex-start; text-align: left !important; font-size: 15.5px; }
+html.celular .lst:not(.tabela-larga) td:first-child::before { display: none; }
+html.celular .lst:not(.tabela-larga) td:empty { display: none; }
+html.celular .lst:not(.tabela-larga) td[colspan] { justify-content: center; text-align: center !important; }
+html.celular .lst .s { font-size: 13px; }
+/* .densa: tabela de números com muitas colunas. O cartão põe três por linha, com o nome em cima, e não uma lista comprida. */
+html.celular .densa:is(.lst, #x, *) { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+html.celular .densa:not(.tabela-larga) :is(div:has(> table), table) { display: block; width: 100%; min-width: 0; overflow: visible; }
+html.celular .densa:not(.tabela-larga) thead { display: none; }
+html.celular .densa:not(.tabela-larga) tbody { display: grid; gap: 10px; }
+html.celular .densa:not(.tabela-larga) tr:not(#x) { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; width: auto; height: auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+html.celular .densa:not(.tabela-larga) td:not(#x) { display: block; min-height: 0; height: auto; padding: 0; border: 0; text-align: left !important; font-size: 14.5px; font-family: var(--body); overflow-wrap: anywhere; white-space: normal !important; }
+html.celular .densa:not(.tabela-larga) td[data-rotulo]:not(#x)::before { content: attr(data-rotulo); display: block; max-width: none; margin-bottom: 2px; font-size: 12.5px; line-height: 1.3; font-weight: 400; color: var(--ink-3); }
+html.celular .densa:not(.tabela-larga) td:first-child:not(#x) { grid-column: 1 / -1; padding-right: 26px; font-size: 15.5px; }
+html.celular .densa:not(.tabela-larga) td:first-child:not(#x)::before { display: none; }
+html.celular .densa:not(.tabela-larga) td[colspan]:not(#x) { grid-column: 1 / -1; text-align: center !important; }
+html.celular .densa:not(.tabela-larga) td:last-child:not([data-rotulo]):not(#x) { grid-column: 1 / -1; }
+html.celular .densa:not(.tabela-larga) tr.click td:last-child:not([data-rotulo]):not(#x) { position: absolute; top: 20px; right: 12px; }
+html.celular .densa.dupla:not(.tabela-larga) tr:not(#x) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.celular .densa [role="combobox"] { width: 100%; min-height: 42px; font-size: 14px; }
+html.celular .densa td:empty { display: none !important; }
+html.celular .tabela-larga { overflow-x: auto; overscroll-behavior-x: contain; }
+html.celular .tabela-larga :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+
+/* ------------------------------------------------------------ avisos rápidos */
+html.celular [data-sonner-toast].lc-toast { font-size: 15px; }
+html.celular [data-sonner-toast].lc-toast .lc-toast-fechar { width: 40px; height: 40px; right: 2px; top: 6px; }
+
+/* ------------------------------------------------------------ telas da LawChat (Helena) embutidas: a tela toda */
+html.celular .page.page-lawchat { height: 100%; padding: 0; }
+html.celular .lc-tela-lawchat-cheia { height: 100%; min-height: 0; border: 0; border-radius: 0; }
+html.celular .lc-quadro-lawchat { border-radius: 0; box-shadow: none; }
+html.celular .lc-quadro-erro-acoes { flex-wrap: wrap; }
+html.celular .lc-quadro-erro-acoes .btn { flex: 1 1 auto; }
+html.deitado .lc-tela-lawchat-cheia { margin: 0 var(--cel-dir) 0 var(--cel-esq); }
+
+@media (prefers-reduced-motion: reduce) {
+  html.celular :is(.cel-folha, .cel-veu, .ov, .ov > .modal, .lc-dialogo) { animation-duration: .01ms !important; }
+}
+@media print { .cel-topo, .cel-barra { display: none !important; } }
+
+/* ------------------------------------------------------------ colocar na tela inicial */
+.cel-instalar > img { flex: none; width: 34px; height: 34px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.cel-linha-t small { display: block; margin-top: 1px; font-size: 13px; font-weight: 400; color: var(--ink-3); }
+.cel-passos { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.cel-passos li { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 14px; min-height: 64px; }
+.cel-passos li > span { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); color: var(--ink); }
+.cel-passos :is(svg, img) { width: 22px; height: 22px; }
+.cel-passos p { margin: 0; font-size: 15.5px; line-height: 1.4; color: var(--ink); }
+.cel-passos b { font-weight: 600; }
+.cel-linha-v { flex: none; margin-left: auto; font-size: 14.5px; color: var(--ink-3); }
+.cel-opcoes { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.cel-opcao { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 54px; padding: 9px 14px; border: 0; background: none; font: inherit; font-size: 15.5px; color: var(--ink); text-align: left; }
+.cel-opcao + .cel-opcao { border-top: 1px solid var(--line); }
+.cel-opcao > span:first-child { min-width: 0; }
+.cel-opcao small { display: block; margin-top: 1px; font-size: 13px; line-height: 1.35; color: var(--ink-3); }
+.cel-opcao svg { flex: none; }
+button.cel-opcao:active { background: var(--surface-2); }
+.cel-opcao-ok { width: 20px; height: 20px; color: var(--brand-700); }
+.cel-opcoes-t { margin: 20px 2px 8px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.btn.cel-largo { width: 100%; margin-top: 12px; }
+html.celular :is([role="dialog"], [role="alertdialog"]):is(:focus, :focus-visible) { outline: none; }

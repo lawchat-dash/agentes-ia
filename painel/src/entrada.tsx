@@ -5,6 +5,10 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import { Toaster } from "@/components/ui/sonner";
 import "./estilo.css";
+import "./estilo-celular.css";
+import { prepararCelular } from "@/lib/celular";
+import { prepararInstalacao } from "@/lib/instalar";
+import { acompanharVersaoNova } from "@/lib/versaoNova";
 import "@/lib/brilhoBotoes";   // brilho dos botões da gravação pelo celular (o painel o traz pela Estrutura)
 import { CaixaDeErroDaTela, lazy } from "./componentes/telaSobDemanda";
 
@@ -31,6 +35,10 @@ const GravarCelular = lazy(() => import("./pages/GravarCelular"));
 const PonteControleIA = lazy(() => import("./componentes/PonteControleIA"));
 const CentralAjuda = lazy(() => import("./ajuda/CentralAjuda"));
 const Painel = lazy(() => import("./main"));
+
+prepararInstalacao();
+acompanharVersaoNova();
+prepararCelular();      // antes de desenhar: a primeira tela já nasce no formato certo
 
 createRoot(document.getElementById("raiz")!).render(
   <StrictMode>

@@ -9,6 +9,8 @@ import { Alerta, Interruptor, Modal, useAcao, useCarregar, useConfirmar } from "
 import { SecaoRelatoriosPdf } from "./AdminRelatoriosPdf";
 import { ResumoDaFila } from "./AdminResumoFila";
 import { RelatoriosPdf as RelatoriosDeAtendimento } from "./relatorios/RelatoriosPdf";
+import { Folha } from "../componentes/celular/Folha";
+import { useCelular } from "@/lib/celular";
 import "./adminRelatorioDiario.css";
 
 type Grupo = { id: string; nome: string };
@@ -156,10 +158,16 @@ function SeletorHora({ valor, aoEscolher }: { valor: number; aoEscolher: (h: num
 export function TelaAdminConfiguracoes() {
   const { secao } = useParams();
   const atual = SECOES.find((s) => s.codigo === secao);
+  // celular: as seções viram uma faixa que corre de lado; a aberta fica à vista
+  const menu = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const m = menu.current, item = m?.querySelector<HTMLElement>(".ativo");
+    if (m && item && document.documentElement.classList.contains("celular")) m.scrollLeft = item.offsetLeft - m.offsetLeft - (m.clientWidth - item.offsetWidth) / 2;
+  }, [secao]);
   if (!atual) return <Navigate to="/admin/configuracoes/relatorio" replace />;
   return (
     <div className="cfg">
-      <aside className="lc-conta-menu cfg-menu" aria-label="Configurações">
+      <aside ref={menu} className="lc-conta-menu cfg-menu" aria-label="Configurações">
         <div className="lc-conta-menu-tit">Configurações</div>
         {SECOES.map((s) => (
           <Link key={s.codigo} to={`/admin/configuracoes/${s.codigo}`} aria-current={s.codigo === atual.codigo ? "page" : undefined}
@@ -223,6 +231,8 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
   const [sel, setSel] = useState<string | null>(null);
   const [previa, setPrevia] = useState<Previa | null>(null);
   const [carregando, setCarregando] = useState(false);
+  const celular = useCelular();
+  const [verPrevia, setVerPrevia] = useState(false);          // celular: a mensagem abre por cima, e não depois da lista inteira
   // Salvar um cliente relê a lista toda: o grupo e a hora já escolhidos nos outros, e ainda não salvos, ficam.
   const lidas = useRef<Record<string, Escritorio>>({});
   useEffect(() => {
@@ -276,8 +286,33 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
     if (r) { envios.recarregar(); recarregar(); }
   };
 
+  const etiquetaDoTipo = previa && <span className="rd-pill tipo">{ICONE_TIPO[previa.tipo]} {previa.tipo_nome}</span>;
+  const mensagem = atual && (
+    <>
+      <div className="rd-celular">
+        <div className="rd-celular-topo"><span className="rd-av">{(atual.nome_grupo ?? atual.nome)[0]?.toUpperCase()}</span>
+          <div><b>{atual.nome_grupo ?? "Grupo do cliente"}</b><small>{atual.nome}</small></div></div>
+        <div className="rd-celular-chat">
+          {carregando ? <div className="rd-carregando">Montando a mensagem…</div>
+            : previa ? <Balao texto={previa.texto} /> : <div className="rd-carregando">Não deu para montar a prévia.</div>}
+        </div>
+      </div>
+      {previa && <p className="cfg-bloco-txt" style={{ marginTop: 10 }}>Relatório de {diaBr(previa.dia)}: <b>{previa.periodo}</b>.
+        {previa.fim_de_semana_hoje ? <> Hoje é fim de semana: não sai relatório; o de segunda traz tudo.</>
+          : previa.sem_movimento && dados.pular_sem_movimento && <> Dia calmo: o automático <b>não mandaria</b>.</>}</p>}
+    </>
+  );
+  const botaoEnviar = atual && (
+    <button className="btn pri rd-enviar" disabled={ocupado || !conectado || !atual.id_grupo || !previa}
+      title={!conectado ? "Conecte a Z-API" : !atual.id_grupo ? "Escolha e salve o grupo deste cliente" : undefined}
+      onClick={() => void enviarTeste(atual)}><Send size={14} />Enviar agora para o grupo</button>
+  );
+
   return (
     <>
+      {celular && atual && (
+        <Folha aberta={verPrevia} aoFechar={() => setVerPrevia(false)} titulo="Mensagem de hoje" acao={etiquetaDoTipo} rodape={botaoEnviar}>{mensagem}</Folha>
+      )}
       {!conectado && <Alerta tipo="warn" titulo="A Z-API ainda não está conectada">
         Abra <button type="button" className="underline" onClick={abrirConexao}>Conexão e grupos</button>, conecte e sincronize os grupos para vincular cada cliente.</Alerta>}
       <Bloco titulo="Clientes" texto={<>Clientes com plano ativo: <b>{ligados} de {dados.escritorios.length}</b> recebendo o relatório. Escolha o grupo
@@ -305,6 +340,7 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
                       <SeletorHora valor={e.hora} aoEscolher={(h) => mudar(e.id, { hora: h })} /></div>
                     {mudou && <button className="btn sm pri cfg-salvar" disabled={ocupado} onClick={() => void salvar(e)}>Salvar</button>}
                   </div>
+                  {celular && sel === e.id && <button type="button" className="btn cfg-ver-previa" onClick={() => setVerPrevia(true)}><MessageSquareText size={15} />Ver a mensagem de hoje</button>}
                   {orig.ultimo && <div className="cfg-cliente-pe">Último: <span className={`rd-pill ${classeSituacao(orig.ultimo.situacao)}`}
                     title={orig.ultimo.erro ?? undefined}>{ROTULO_ENVIO[orig.ultimo.situacao] ?? orig.ultimo.situacao}</span> {quando(orig.ultimo.criado_em)}</div>}
                 </div>
@@ -312,27 +348,10 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
             })}
           </div>
 
-          <div className="cfg-previa">
-            <div className="cfg-previa-topo"><b>Mensagem de hoje</b>{previa && <span className="rd-pill tipo">{ICONE_TIPO[previa.tipo]} {previa.tipo_nome}</span>}</div>
-            {atual && (
-              <>
-                <div className="rd-celular">
-                  <div className="rd-celular-topo"><span className="rd-av">{(atual.nome_grupo ?? atual.nome)[0]?.toUpperCase()}</span>
-                    <div><b>{atual.nome_grupo ?? "Grupo do cliente"}</b><small>{atual.nome}</small></div></div>
-                  <div className="rd-celular-chat">
-                    {carregando ? <div className="rd-carregando">Montando a mensagem…</div>
-                      : previa ? <Balao texto={previa.texto} /> : <div className="rd-carregando">Não deu para montar a prévia.</div>}
-                  </div>
-                </div>
-                {previa && <p className="cfg-bloco-txt" style={{ marginTop: 10 }}>Relatório de {diaBr(previa.dia)}: <b>{previa.periodo}</b>.
-                  {previa.fim_de_semana_hoje ? <> Hoje é fim de semana: não sai relatório; o de segunda traz tudo.</>
-                    : previa.sem_movimento && dados.pular_sem_movimento && <> Dia calmo: o automático <b>não mandaria</b>.</>}</p>}
-                <button className="btn pri rd-enviar" disabled={ocupado || !conectado || !atual.id_grupo || !previa}
-                  title={!conectado ? "Conecte a Z-API" : !atual.id_grupo ? "Escolha e salve o grupo deste cliente" : undefined}
-                  onClick={() => void enviarTeste(atual)}><Send size={14} />Enviar agora para o grupo</button>
-              </>
-            )}
-          </div>
+          {!celular && <div className="cfg-previa">
+            <div className="cfg-previa-topo"><b>Mensagem de hoje</b>{etiquetaDoTipo}</div>
+            {atual && <>{mensagem}{botaoEnviar}</>}
+          </div>}
         </div>
       </Bloco>
     </>

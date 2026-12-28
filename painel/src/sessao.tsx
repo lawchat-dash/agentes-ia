@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { PAPEIS_LAWCHAT, api, ativarCacheDoUsuario, escolherEscritorio, escolherVisao, escritorioEscolhido, visaoEscolhida, type Catalogo, type Eu, type Visao } from "./api";
+import { conferirNotificacoes, desligarAoSair } from "@/lib/push";
 
 interface Sessao {
   eu: Eu | null;
@@ -29,10 +30,12 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
 
   const recarregar = useCallback(async () => {
     // Quem entrou pela LawChat como equipe LawChat chega com ?escritorio=... na URL.
-    const daUrl = new URLSearchParams(window.location.search).get("escritorio");
+    const parametros = new URLSearchParams(window.location.search);
+    const daUrl = parametros.get("escritorio");
     if (daUrl) {
       escolherEscritorio(daUrl);
-      window.history.replaceState(null, "", window.location.pathname);
+      const lead = parametros.get("lead");            // notificação do celular: a conta e a conversa que ela abre
+      window.history.replaceState(null, "", window.location.pathname + (lead ? `?lead=${encodeURIComponent(lead)}` : ""));
     }
     try {
       const [usuario, cat] = await Promise.all([api<Eu>("/eu"), api<Catalogo>("/catalogo")]);
@@ -45,6 +48,7 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
       }
       setEu(usuario);
       setCatalogo(cat);
+      void conferirNotificacoes(usuario.id).catch(() => undefined);
       // Equipe LawChat: sem escritório escolhido, abre na própria conta LawChat.
       setEscritorio(PAPEIS_LAWCHAT.includes(usuario.papel) ? (escritorioEscolhido() ?? usuario.escritorio_lawchat ?? null) : usuario.id_escritorio);
     } catch {
@@ -78,6 +82,7 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
   }, []);
 
   const sair = useCallback(async () => {
+    await desligarAoSair();                           // o celular de quem saiu não recebe mais notificação
     await api("/sair", { metodo: "POST" }).catch(() => undefined);
     // Avisa todo o painel (cópias guardadas na memória, no navegador e no React Query são apagadas).
     window.dispatchEvent(new Event("agentesia:sair"));

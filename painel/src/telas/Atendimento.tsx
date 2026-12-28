@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { entrarNaCentral, semLoginIntegrado } from "@/lib/central";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ExternalLink, Headset, RefreshCw } from "lucide-react";
@@ -116,6 +116,24 @@ export const estiloDoQuadro = quadro(72);
  *  esquerda. Aqui ele sai (as abas do painel fazem esse papel). */
 export const CORTE_ESQUERDA_CONFIG = 384;
 export const estiloDoQuadroConfig = { ...quadro(72), width: `calc(100% + ${CORTE_DIREITA + CORTE_ESQUERDA_CONFIG}px)`, marginLeft: -CORTE_ESQUERDA_CONFIG };
+
+/** A LawChat põe uma faixa "Utilize o Google Chrome" em cima das conversas em todo navegador que não é o Chrome (a mesma
+ *  conta que ela faz). No iPhone, sempre: lá até o Chrome é Safari por dentro. */
+function temFaixaDoNavegador(): boolean {
+  const ua = navigator.userAgent.toLowerCase();
+  return /edg|firefox/.test(ua) || !(ua.includes("chrome") && "chrome" in window);
+}
+
+/** Cortes no celular (27/12): abaixo de 960 px a LawChat já é outra tela. A lista ocupa tudo, a conversa abre no lugar
+ *  dela com a própria seta de voltar, e a barra do chat interno e o menu de 384 px não existem (cortá-los esconderia a
+ *  tela). Sobra o cabeçalho: 64 px, ou 58 quando o quadro tem até 900 px de altura (ela encolhe tudo para 90%). */
+export function estiloNoCelular(codigo: string, caixa: { width: number; height: number }): CSSProperties {
+  const encolhida = caixa.height + 58 <= 900;
+  const faixa = codigo === "atendimento" && temFaixaDoNavegador() ? (encolhida ? 26 : 29) : 0;
+  const topo = (encolhida ? 58 : 64) + faixa;
+  const direita = caixa.width + CORTE_DIREITA >= 960 ? CORTE_DIREITA : 0;
+  return { width: `calc(100% + ${direita}px)`, height: `calc(100% + ${topo}px)`, marginTop: -topo, marginLeft: 0 };
+}
 
 /** Tela de carregamento enquanto o login e a primeira carga acontecem (evita a tela branca). */
 export function TelaEntrando({ titulo = "Abrindo a Central de Atendimento", texto = "Entrando na sua conta, só um instante…" }: { titulo?: string; texto?: string }) {

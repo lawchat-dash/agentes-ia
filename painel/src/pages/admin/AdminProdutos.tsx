@@ -295,7 +295,7 @@ export default function AdminProdutos() {
       </div>
 
       {/* Tabela */}
-      <Card className="p-0 overflow-hidden">
+      <Card className="p-0 overflow-hidden densa dupla">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">

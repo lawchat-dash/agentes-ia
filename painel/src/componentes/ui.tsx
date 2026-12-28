@@ -1,8 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, Info, Inbox, KeyRound, XCircle } from "lucide-react";
 import { createPortal } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { toast } from "sonner";
+import { estaNoCelular } from "@/lib/celular";
+import { aoAtualizar } from "@/lib/atualizar";
+import { ligarArraste, sairComoFolha } from "@/lib/folha";
 import { api, geracaoAtual, guardarResposta, marcarEsperaSemDado, ultimaResposta } from "../api";
 
 // --------------------------------------------------------------------------- carregar dados
@@ -78,6 +81,7 @@ export function useCarregar<T>(caminho: string | null, dependencias: unknown[] =
   }, [caminho, filtro, guardar, ...dependencias]);
 
   useEffect(() => { recarregar(); }, [recarregar]);
+  useEffect(() => aoAtualizar(recarregar), [recarregar]);
   return { dados, erro, carregando, recarregar, setDados, fresco };
 }
 
@@ -198,9 +202,12 @@ const pilhaModais: symbol[] = [];
 /**
  * Janela do painel. Ao abrir leva o foco para dentro (o elemento com `data-autofocus`, senão o primeiro campo,
  * senão o primeiro botão), prende o Tab lá dentro, fecha com Esc ou clique no fundo e devolve o foco a quem abriu.
+ * No celular é uma folha que sobe de baixo e fecha arrastando; o foco não vai para o campo, para o teclado não abrir sozinho.
  */
-export function Modal({ titulo, texto, children, rodape, aoFechar, largura }: {
+export function Modal({ titulo, texto, children, rodape, aoFechar, largura, obrigatoria }: {
   titulo: string; texto?: ReactNode; children?: ReactNode; rodape: ReactNode; aoFechar: () => void; largura?: number;
+  /** Só fecha pelo botão (no celular, não arrasta). */
+  obrigatoria?: boolean;
 }) {
   const caixa = useRef<HTMLDivElement>(null);
   const fechar = useRef(aoFechar);
@@ -217,7 +224,7 @@ export function Modal({ titulo, texto, children, rodape, aoFechar, largura }: {
     const anterior = abridor.current;
     const focaveis = () => Array.from(caixa.current?.querySelectorAll<HTMLElement>(FOCAVEIS) ?? [])
       .filter((el) => el.offsetParent !== null || el === document.activeElement);
-    const inicial = caixa.current?.querySelector<HTMLElement>("[data-autofocus]")
+    const inicial = estaNoCelular() ? caixa.current : caixa.current?.querySelector<HTMLElement>("[data-autofocus]")
       ?? caixa.current?.querySelector<HTMLElement>(".modal-b input:not([disabled]):not([type=hidden]):not([type=checkbox]), .modal-b select:not([disabled]), .modal-b textarea:not([disabled])")
       ?? focaveis()[0] ?? caixa.current;
     inicial?.focus({ preventScroll: true });
@@ -246,6 +253,14 @@ export function Modal({ titulo, texto, children, rodape, aoFechar, largura }: {
       });
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const no = caixa.current;
+    const fundo = no?.parentElement;
+    if (!no || !fundo) return;
+    const desligar = obrigatoria ? undefined : ligarArraste(no, () => fechar.current());
+    return () => { desligar?.(); sairComoFolha(fundo, no); };
+  }, [obrigatoria]);
 
   // Desenhada no <body>: dentro da página (que tem animação) o fundo escuro não cobria a tela toda.
   return createPortal(

@@ -15,6 +15,7 @@ import { ListaRecargas, reais, type Movimento, type Recarga } from "./Carteira";
 import { PagamentoAutomatico, RecargaOnline } from "@/components/creditos/RecargaOnline";
 import TopoCreditos from "@/components/creditos/TopoCreditos";
 import type { Agente, PainelConsumo } from "@/components/creditos/tipos";
+import { estaNoCelular } from "@/lib/celular";
 
 /*
  * Créditos & Consumo (cliente, /consumo). Foco: quantos leads o saldo atende. Tudo em R$ cobrado (o que sai da
@@ -231,8 +232,8 @@ function GraficoConsumo({ p, serie }: { p: PainelConsumo; serie: { rotulo: strin
       <p className="mt-3 flex items-start gap-2 text-[12.5px] text-[#475467]">
         <Info className="mt-0.5 size-3.5 shrink-0 text-[#667085]" />
         {comConsumo.length === 1
-          ? `Todo o consumo do período aconteceu em ${comConsumo[0].rotulo}. Passe o mouse no gráfico para ver cada ${unidade}.`
-          : `Pico em ${pico.rotulo}: ${rs(pico.valor_brl)}. Passe o mouse no gráfico para ver cada ${unidade}.`}
+          ? `Todo o consumo do período aconteceu em ${comConsumo[0].rotulo}. ${estaNoCelular() ? "Toque" : "Passe o mouse"} no gráfico para ver cada ${unidade}.`
+          : `Pico em ${pico.rotulo}: ${rs(pico.valor_brl)}. ${estaNoCelular() ? "Toque" : "Passe o mouse"} no gráfico para ver cada ${unidade}.`}
       </p>
     </>
   );
@@ -571,7 +572,7 @@ function Ranking({ p }: { p: PainelConsumo }) {
   return (
     <Bloco icone={<Target />} titulo="Ranking de eficiência" sub="Quem atende mais leads com o mesmo dinheiro (menor R$ por lead primeiro)." corpo="pb-2">
       {lista.length === 0 ? <div className="px-5 pb-3 md:px-6"><Vazio>Sem dados de eficiência neste período.</Vazio></div> : (
-        <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-[13px]">
+        <div className="overflow-x-auto densa"><table className="w-full min-w-[560px] text-[13px]">
           <thead><tr className="cr-thead">
             <th className="pl-6">#</th><th>Agente</th><th className="text-right">R$ por lead</th>
             <th className="text-right">Leads com R$ 100</th><th className="text-right">Contratos</th><th className="pr-6 text-right">Custo por contrato</th></tr></thead>

@@ -14,7 +14,7 @@ export function TelaHistorico() {
     <>
       <Cabecalho eyebrow="Configurar" titulo="Histórico" texto="Quem mudou o quê, com antes e depois. Vale para o escritório e para a equipe LawChat. Clique numa linha (ou Enter) para ver o antes e depois." />
       {!dados ? <Carregando erro={erro} /> : dados.length === 0 ? <div className="panel"><Vazio>Nenhuma alteração ainda.</Vazio></div> : (
-        <div className="lst"><table>
+        <div className="lst cel-historico"><table>
           <thead><tr><th aria-hidden style={{ width: 28, paddingRight: 0 }} /><th>Quando</th><th>Quem</th><th>Ação</th><th>O quê</th></tr></thead>
           <tbody>{dados.map((h) => {
             const temDetalhe = h.antes != null || h.depois != null;

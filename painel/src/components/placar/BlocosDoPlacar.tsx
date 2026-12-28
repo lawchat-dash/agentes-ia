@@ -1,6 +1,8 @@
 // Blocos do Placar refeitos em 20/12 (dono: "preciso ter clareza da minha operação"): o funil em que cada lead está em uma
 // etapa só (a soma dá o total), o dia a dia medido com a mesma régua e a lista de escritórios que pedem uma conversa.
+import { useEffect, useRef } from "react";
 import { ChevronRight, PhoneCall } from "lucide-react";
+import { estaNoCelular } from "@/lib/celular";
 
 const num = (v: number) => v.toLocaleString("pt-BR");
 const pct = (v: number | null | undefined, casas = 0) => (v == null ? "–" : `${v.toLocaleString("pt-BR", { maximumFractionDigits: casas })}%`);
@@ -22,7 +24,7 @@ export function FunilDeEtapas({ etapas, total, movimento, frase, quando }: { eta
         {etapas.map((e) => (
           <li key={e.fase} style={{ "--c": LUZ[e.fase] } as React.CSSProperties}>
             <b>{num(e.agora)}</b><small>{pct(e.pct_total, (e.pct_total ?? 0) < 10 ? 1 : 0)}</small>
-            <span className="pl-fn-trilho"><i style={{ height: `${e.agora ? Math.max(2, (e.agora / max) * 100) : 0}%` }} /></span>
+            <span className="pl-fn-trilho"><i style={{ "--parte": `${e.agora ? Math.max(3, (e.agora / max) * 100) : 0}%`, height: `${e.agora ? Math.max(2, (e.agora / max) * 100) : 0}%` } as React.CSSProperties} /></span>
             <span className="pl-fn-nome">{e.nome}</span>
           </li>))}
       </ol>
@@ -40,9 +42,12 @@ export interface DiaDaSerie {
  *  primeiras 24 h (a mesma régua para todos os dias). Clique num dia para ver o Placar dele. */
 export function DiaADia({ dias, ativo, aoEscolher }: { dias: DiaDaSerie[]; ativo: string; aoEscolher: (dia: string) => void }) {
   const max = Math.max(1, ...dias.map((d) => d.leads));
+  // no celular cabem uns 4 dias por vez: abre mostrando os últimos
+  const caixa = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (estaNoCelular() && caixa.current) caixa.current.scrollLeft = caixa.current.scrollWidth; }, [dias.length]);
   return (
-    <div className="pl-tabela-wrap">
-      <div className="pl-dias" style={{ gridTemplateColumns: `150px repeat(${dias.length}, minmax(52px, 1fr))` }}>
+    <div className="pl-tabela-wrap" ref={caixa}>
+      <div className="pl-dias" style={{ gridTemplateColumns: `var(--pl-dias-rot, 150px) repeat(${dias.length}, minmax(52px, 1fr))` }}>
         <span className="pl-dias-rot">Leads novos</span>
         {dias.map((d) => (
           <button key={d.dia} type="button" className={`pl-dias-col${ativo === d.dia ? " on" : ""}${d.fim_de_semana ? " fds" : ""}`} onClick={() => aoEscolher(d.dia)}

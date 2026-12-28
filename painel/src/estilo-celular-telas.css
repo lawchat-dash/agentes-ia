@@ -1,0 +1,530 @@
+/* Celular: ajustes de cada tela (a base comum está em estilo-celular.css). Tudo começa com html.celular. */
+
+/* ------------------------------------------------------------ superadmin › Contas (detalhe da conta) */
+html.celular .cd { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+html.celular .cd-nome { display: none; }                  /* já é o título da janela */
+html.celular .cd-foto { width: 52px; height: 52px; }
+html.celular .cd-topo { flex-wrap: nowrap; }
+html.celular .cd-ident { min-width: 0; }
+html.celular .cd-chips { margin-top: 2px; }
+html.celular .cd-card { gap: 0; padding: 12px 14px; }
+html.celular .cd-tit { margin-bottom: 6px; font-size: 15.5px; }
+html.celular .cd-campo { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; }
+html.celular .cd-campo + .cd-campo { padding-top: 9px; border-top-style: solid; }
+html.celular .cd-campo .cd-lbl { flex: none; font-size: 14px; }
+html.celular .cd-val { font-size: 14.5px; font-weight: 500; text-align: right; }
+/* o que se olha todo dia primeiro; identificação da conta por último */
+html.celular .cd > .ac { order: 1; }
+html.celular .cd-tres { order: 3; gap: 0; border: 1px solid var(--line); border-radius: 12px; padding: 3px 14px; }
+html.celular .cd-tres .cd-card { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border: 0; border-radius: 0; }
+html.celular .cd-tres .cd-card + .cd-card { border-top: 1px solid var(--line); }
+html.celular .cd-tres .cd-lbl { flex: none; font-size: 14px; }
+html.celular .cd-tres .cd-trunca { max-width: 55%; }
+html.celular .cd-dois:has(.cd-campo) { order: 2; }
+html.celular .cd > .cel-grupo { order: 4; margin: 4px 0 0; }
+html.celular .cd > .cel-grupo ul { border: 1px solid var(--line); border-radius: 12px; }
+html.celular .cd-kpis, html.celular .cd-interno-grid { gap: 8px; }
+html.celular .cd-kpi { font-size: 17px; }
+html.celular .cd-interno-tit { font-size: 13px; letter-spacing: 0; text-transform: none; }
+html.celular .cd-acoes .btn { flex: 1 1 auto; }
+html.celular .cd-form .field, html.celular .cd-form .cd-motivo { flex: 1 1 100%; width: 100%; }
+html.celular .cd-form .btn { flex: 1; }
+html.celular .plano-pilula { height: 44px; padding: 0 14px 0 9px; font-size: 15px; }
+html.celular .cd > .ac { padding: 12px 14px; }
+html.celular .ac-regra { padding: 10px 12px; font-size: 13.5px; }
+html.celular .ac-nome-txt { font-size: 15px; }
+html.celular .ac-email { min-height: 32px; font-size: 14px; }
+html.celular .ac-email .ac-copiar { opacity: 1; }
+html.celular .ac-acoes .btn { flex: 1 1 auto; }
+html.celular .ac-pessoa { gap: 10px; }
+html.celular :is(.ac-papel, .ac-sit) { font-size: 12px; font-weight: 600; }
+
+/* ------------------------------------------------------------ Atendimento
+   Em pé, o trilho da supervisão vira uma faixa de botões em cima da conversa, com o nome de cada um; deitado, sobra
+   largura e falta altura, então ele continua na lateral. Os painéis dele sobem de baixo como as outras folhas. */
+html.celular .aov-central-vaga { min-height: 0; }
+html.celular:not(.deitado) .lc-tela-lawchat-cheia.aov-central { flex-direction: column; }
+html.celular:not(.deitado) .aov-trilho { width: 100%; margin: 0; flex-direction: row; border-radius: 0; box-shadow: none; }      /* a cara está em estilo-celular.css, com a .cel-faixa */
+html.celular:not(.deitado) :is(.aov-trilho-sep, .aov-trilho-cadeado) { display: none; }
+html.celular:not(.deitado) .aov-trilho-i svg { width: 17px; height: 17px; }
+html.celular:not(.deitado) .aov-trilho-i:is(*, [data-dica]:hover)::after { position: static; order: 1; transform: none; padding: 0; background: none; color: inherit; font: inherit; }
+html.celular:not(.deitado) .aov-trilho-i:nth-of-type(1)::after { content: "Conversas"; }
+html.celular:not(.deitado) .aov-trilho-i:nth-of-type(2)::after { content: "Ao vivo"; }
+html.celular:not(.deitado) .aov-trilho-i:nth-of-type(3)::after { content: "Potencial"; }
+html.celular:not(.deitado) .aov-trilho-i:nth-of-type(4)::after { content: "Análise"; }
+html.celular:not(.deitado) .aov-trilho-i:nth-of-type(5)::after { content: "IA desativada"; }
+html.celular:not(.deitado) .aov-trilho-i:nth-of-type(6)::after { content: "Follow-up"; }
+html.celular:not(.deitado) .aov-trilho-i:nth-of-type(7)::after { content: "Tempo real"; }
+html.celular:not(.deitado) .aov-trilho-i b { position: static; order: 2; min-width: 20px; height: 20px; border: 0; font-size: 12px; font-weight: 600; }
+html.deitado .aov-trilho { width: 50px; margin: 4px; padding: 6px 0; overflow-y: auto; scrollbar-width: none; }
+html.deitado .aov-trilho-i[data-dica]:hover::after { display: none; }
+/* deitado ou escrevendo, a altura é da conversa (a faixa amarela da conta do cliente continua) */
+html.deitado .lc-casca:has(.aov-central) .cel-topo-linha, html.teclado-aberto .lc-casca:has(.page-lawchat) .cel-topo-linha, html.celular.teclado-aberto .aov-trilho:is(*, #x) { display: none; }
+
+html.celular .aov-pop-lado { inset: auto 0 0 0 !important; width: 100% !important; height: var(--cel-altura-folha) !important; max-height: none; border: 0; border-radius: 20px 20px 0 0; background: var(--bg);
+  box-shadow: 0 0 0 100vmax rgb(8 14 27 / .42); animation: cel-sobe .38s var(--cel-mola) both; }
+html.deitado .aov-pop-lado { left: 50% !important; right: auto !important; width: min(620px, calc(100% - 24px)) !important; margin-left: calc(min(620px, 100% - 24px) / -2); }
+html.celular:has(> body > .aov-pop-lado) :is(.lc-casca, .lc-quadro-lawchat) { pointer-events: none; }        /* tocar fora só fecha */
+html.celular .aov-pop-lado-topo { padding: 4px 8px 4px 20px; gap: 10px; }
+html.celular .aov-pop-lado-topo b { font-size: 20px; letter-spacing: -.02em; }
+html.celular .aov-pop-lado-topo .btn { width: 44px; min-height: 44px; padding: 0; background: transparent; border: 0; }
+html.celular .aov-pop-lado-topo .btn svg { width: 30px; height: 30px; padding: 7px; border-radius: 50%; background: rgb(12 24 17 / .07); stroke-width: 2.6; }
+html.celular .aov-pop-lado-abas, html.celular .aov-pop-lado-abas.quatro { flex: none; display: flex; gap: 7px; padding: 4px 16px 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html.celular .aov-pop-lado-abas::-webkit-scrollbar { display: none; }
+html.celular .aov-pop-lado-abas button, html.celular .aov-pop-lado-abas.quatro button { flex: none; height: 38px; gap: 7px; padding: 0 13px; border: 0; font-size: 14px; background: rgb(12 24 17 / .06); box-shadow: none; transform: none; }
+html.celular .aov-pop-lado-abas button.on { background: transparent; }
+html.celular .aov-pop-aba-fundo { box-shadow: none !important; }
+html.celular .aov-pop-lado-abas button small { font-size: 12.5px; }
+/* o score vira só o anel, no alto; o funil e a busca ficam baixos para a lista caber */
+html.celular .aov-score { position: absolute; top: 17px; right: 58px; display: block; margin: 0; padding: 0; border: 0; background: none; }
+html.celular .aov-score-anel { width: 38px; height: 38px; }
+html.celular .aov-score-anel::before { inset: 4px; background: var(--bg); }
+html.celular .aov-score-anel b { font-size: 12.5px; }
+html.celular :is(.aov-score-txt, .aov-score-barra, .aov-funil2-barra, .aov-avisos-ultima) { display: none; }
+html.celular .aov-funil2 { flex: none; padding: 0; }
+html.celular .aov-funil2-pilulas { flex-wrap: nowrap; gap: 7px; padding: 0 16px 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html.celular .aov-funil2-pilulas::-webkit-scrollbar { display: none; }
+html.celular .aov-pilula-etapa { flex: none; height: 36px; padding: 0 12px; font-size: 14px; }
+html.celular .aov-pilula-etapa small { font-size: 12.5px; }
+html.celular .aov-busca { height: 44px; padding: 0 4px 0 13px; border: 0; border-radius: 12px; background: rgb(12 24 17 / .06); }
+html.celular .aov-busca input { height: 44px; }
+html.celular .aov-busca button { display: grid; place-items: center; width: 44px; height: 44px; }
+html.celular .aov-mon-busca { flex: none; margin: 0 16px 10px; }
+html.celular .aov-mon-lista { gap: 10px; padding: 4px 16px 16px; border-top: 0; background: transparent; overscroll-behavior: contain; }
+html.celular .aov-cartao { gap: 11px; padding: 14px; border-radius: 16px; content-visibility: visible; }
+html.celular .aov-cartao:hover { border-color: var(--line); box-shadow: none; }
+html.celular .aov-cartao-quem > b { font-size: 16px; }
+html.celular .aov-cartao .aov-tag { height: 22px; padding: 0 8px; font-size: 12.5px; }
+html.celular .aov-cartao-topo > strong { font-size: 15px; }
+html.celular .aov-cartao-recado { font-size: 14px; }
+html.celular .aov-cartao-falta small { font-size: 13px; }
+html.celular .aov-cartao-falta span { padding: 3px 9px; font-size: 13px; }
+html.celular .aov-cartao footer { padding-top: 11px; }
+html.celular .aov-cartao footer small { font-size: 13px; }
+html.celular .aov-cartao footer button { height: 40px; padding: 0 15px; border-radius: 11px; font-size: 14px; background: var(--mint); color: var(--brand-800); }
+html.celular .aov-cartao footer button:active { transform: scale(.96); }
+html.celular .aov-fu-ajuda { margin: 0 20px 8px; font-size: 13.5px; }
+html.celular .aov-fu-ciclo small { font-size: 13px; }
+html.celular .aov-avisos { padding-bottom: var(--cel-baixo); background: var(--surface); }
+html.celular .aov-avisos-topo { min-height: 48px; padding: 0 20px; }
+html.celular .aov-avisos-topo b { font-size: 14.5px; }
+html.celular .aov-avisos-lista { max-height: 45dvh; overscroll-behavior: contain; }
+html.celular .aov-aviso-i { min-height: 48px; padding: 7px 12px; }
+html.celular .aov-aviso-t { font-size: 14px; }
+html.celular .aov-mon-bloqueio { padding: 24px 20px; }
+html.celular .aov-mon-bloqueio p { font-size: 15px; }
+
+/* ------------------------------------------------------------ telas com faixa no topo e ajustes da conta */
+html.celular .abas-grupo { display: none; }
+html.celular .lc-tela-lawchat-cheia .lc-conta-menu { display: none; }                    /* a troca de tela é pelo "Mais" e pela faixa da Conta */
+
+/* ------------------------------------------------------------ superadmin > Configurações (Relatório diário) */
+html.celular .cfg { display: block; min-height: 0; margin: 0; border: 0; border-radius: 0; overflow: visible; background: transparent; }
+/* o menu da esquerda vira faixa; com uma opção só, some */
+html.celular .cfg-menu { display: flex; gap: 7px; width: auto; margin: 0 -16px 14px; padding: 0 16px; border: 0; background: transparent; overflow-x: auto; overscroll-behavior-x: contain; }
+html.celular .cfg-menu:not(:has(.lc-conta-item + .lc-conta-item)), html.celular .cfg-menu :is(.lc-conta-menu-tit, .lc-conta-res, .lc-conta-ico) { display: none; }
+html.celular .cfg-menu .lc-conta-item { flex: none; align-items: center; height: 36px; margin: 4px 0; padding: 0 14px; border: 0; border-radius: 99px; background: rgb(12 24 17 / .06); }
+html.celular .cfg-menu .lc-conta-item.ativo { background: var(--ink); color: #fff; }
+html.celular .cfg-menu .lc-conta-tit { font-weight: 500; white-space: nowrap; }
+html.celular .cfg-corpo { padding: 0; overflow: visible; }
+html.celular .cfg-cabeca { display: block; }
+html.celular .cfg-tit { font-size: 27px; letter-spacing: -.02em; }
+html.celular .cfg-botoes { display: grid; gap: 0; margin-top: 14px; border-radius: 14px; background: var(--surface); overflow: hidden; }
+html.celular .cfg-botoes .btn { justify-content: flex-start; gap: 13px; width: 100%; min-height: 50px; padding: 0 14px 0 15px; border: 0; border-radius: 0; box-shadow: none; font-size: 16px; font-weight: 400; }
+html.celular .cfg-botoes .btn + .btn { border-top: 1px solid var(--line); }
+html.celular .cfg-botoes .btn svg { width: 20px; height: 20px; color: var(--ink-2); }
+html.celular .cfg-botoes .rd-pill { margin-left: auto; font-size: 13px; }
+html.celular .cfg-bloco { margin-bottom: 14px; padding: 0 0 10px; border-bottom: 0; }
+html.celular .cfg-bloco-tit { font-size: 18px; font-weight: 700; color: var(--ink); }
+html.celular .cfg-bloco-txt { font-size: 14.5px; }
+html.celular .cfg-lista { gap: 0; border-radius: 16px; background: var(--surface); overflow: hidden; }
+html.celular .cfg-cliente { padding: 14px 16px; border: 0; border-radius: 0; }
+html.celular .cfg-cliente + .cfg-cliente { border-top: 1px solid var(--line); }
+html.celular .cfg-cliente.on { box-shadow: none; background: var(--surface); }
+html.celular .cfg-cliente:not(.on) :is(.cfg-cliente-campos, .cfg-cliente-pe) { display: none; }      /* só o cliente tocado abre */
+html.celular .cfg-cliente-topo { align-items: center; }
+html.celular .cfg-cliente-topo b { font-size: 16px; line-height: 1.25; }
+html.celular .cfg-cliente-sub { font-size: 13.5px; }
+html.celular .cfg-cliente-campos { flex-direction: column; align-items: stretch; gap: 12px; }
+html.celular .cfg-hora { width: auto; }
+html.celular .cfg-campo { font-size: 14px; }
+html.celular .cfg-gatilho { height: 46px; font-size: 16px; border-radius: 12px; }
+html.celular .cfg-gatilho.vazio { height: auto; min-height: 46px; padding: 8px 12px; font-size: 14px; }
+html.celular .cfg-ver-previa { width: 100%; margin-top: 12px; background: var(--mint); border-color: transparent; color: var(--brand-800); }
+html.celular .cfg-cliente-pe { font-size: 13px; }
+html.celular .cfg-grade { grid-template-columns: minmax(0, 1fr); }
+html.celular .cfg-grade label { font-size: 14px; }
+html.celular .cfg-grade .inp { height: 46px; }
+html.celular .cfg-corpo .btn.pri, html.celular .modal .cfg-bloco > .btn { width: 100%; }
+html.celular :is(.rd-pill, .rd-pill.tipo) { font-size: 12.5px; }
+/* grupo e hora: a lista sobe de baixo */
+html.celular .cfg-painel { position: fixed; z-index: 62; inset: auto 0 0 0; display: flex; flex-direction: column; width: auto; max-height: var(--cel-altura-folha); padding: 8px 0 var(--cel-baixo); border: 0; border-radius: 20px 20px 0 0;
+  box-shadow: 0 0 0 100vmax rgb(8 14 27 / .42); animation: cel-sobe .32s var(--cel-mola) both; }
+html.teclado-aberto .cfg-painel { bottom: var(--teclado, 0px); }
+html.celular .cfg-busca { padding: 4px 18px; }
+html.celular .cfg-busca input { height: 46px; }
+html.celular .cfg-lista-op { max-height: none; flex: 1; min-height: 0; overscroll-behavior: contain; padding: 6px 10px; }
+html.celular .cfg-op-tit { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+html.celular .cfg-op { min-height: 50px; font-size: 16px; }
+html.celular .cfg-op-limpar { min-height: 50px; font-size: 16px; }
+html.celular .cfg-painel-hora { padding: 14px 18px calc(18px + var(--cel-baixo)); }
+html.celular .cfg-turno small { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+html.celular .cfg-horas { gap: 7px; }
+html.celular .cfg-h { height: 44px; font-size: 15px; border-radius: 10px; }
+html.celular .cfg-h-nota { font-size: 13.5px; }
+html.celular .cfg-abas { display: flex; gap: 8px; margin: 0 -20px 14px; padding: 4px 20px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html.celular .cfg-abas::-webkit-scrollbar { display: none; }
+html.celular .cfg-aba { flex: none; flex-direction: row; align-items: center; min-height: 42px; padding: 0 14px; border-radius: 99px; }
+html.celular .cfg-aba small { display: none; }
+html.celular .cfg-aba span { font-size: 16px; }
+html.celular .cfg-aba.on { box-shadow: none; }
+html.celular .cfg-variacoes { grid-template-columns: minmax(0, 1fr); }
+html.celular .cfg-variacao small { font-size: 13px; letter-spacing: 0; text-transform: none; }
+html.celular .cfg-check { max-width: none; align-items: center; }
+html.celular .cfg-check input { width: 22px; height: 22px; margin: 0; flex: none; }
+html.celular .cfg-envio { padding: 13px 14px; }
+html.celular .cfg-envio-linha { font-size: 15px; }
+/* a mensagem do grupo, como no WhatsApp */
+html.celular .rd-celular { border: 0; border-radius: 16px; box-shadow: none; }
+html.celular .rd-celular-topo b { font-size: 15px; }
+html.celular .rd-celular-topo small { font-size: 12.5px; }
+html.celular .rd-celular-chat { min-height: 0; max-height: none; }
+html.celular .rd-balao { font-size: 15px; }
+html.celular .rd-carregando { padding: 60px 0; }
+html.celular .rd-enviar { margin-top: 0; }
+
+/* ------------------------------------------------------------ Placar da IA */
+html.celular .page .page { padding: 0; }
+html.celular .pl { gap: 14px; }
+html.celular .pl-acoes { width: 100%; }
+html.celular .pl-acoes .pl-pill { flex: 1 0 100%; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13.5px; }
+html.celular .pl-acoes .btn { flex: 1; }
+html.celular .pl-filtros { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+html.celular .pl-filtros > .cel-filtros { width: 100%; }
+html.celular .pl-filtros > .cel-filtros .cel-filtros-t { flex: 1; text-align: left; }
+html.celular .cel-filtros-campos :is(.pl-esc, .pl-filtro) { width: 100%; max-width: none; height: 48px; font-size: 16px; border-radius: 12px; }
+html.celular .pl-seg { display: flex; max-width: 100%; }
+html.celular .pl-seg button { min-height: 40px; font-size: 14px; }
+html.celular .pl-filtros > .pl-seg, html.celular .pl-jan .pl-seg { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html.celular .pl-seg::-webkit-scrollbar { display: none; }
+html.celular :is(.pl-filtros > .pl-seg, .pl-jan .pl-seg) button { flex: none; }
+html.celular .pl-visao { display: grid; gap: 8px; margin: 0; font-size: 14px; }
+html.celular .pl-visao .pl-seg { display: grid; grid-template-columns: 1fr 1fr; }
+html.celular .pl-visao p { font-size: 13.5px; }
+html.celular .pl-esc-menu { width: calc(100vw - 32px); }
+html.celular .pl-esc-busca { height: 46px; }
+html.celular .pl-esc-menu ul { max-height: 45dvh; overscroll-behavior: contain; }
+html.celular .pl-esc-menu li button { min-height: 46px; font-size: 15px; }
+html.celular .pl-c-linha { gap: 10px; }
+html.celular .pl-c-nome { font-size: 14px; line-height: 1.25; }
+html.celular .pl-c { position: relative; }
+html.celular .pl-c-nome > svg:last-child, html.celular .pl-c-nome > i + * + :is(svg, span:has(> svg)) { position: absolute; top: 8px; right: 8px; }
+html.celular .pl-c-num { gap: 6px; }
+html.celular .pl-c-nota { margin: -4px 0 0; }
+html.celular .pl-card { padding: 16px; border-radius: 16px; }
+html.celular .pl-card h3 { font-size: 17px; line-height: 1.25; }
+html.celular .pl-card h3 svg { flex: none; }
+html.celular .pl-sub { font-size: 13.5px; }
+html.celular .pl-vitorias li, html.celular .pl-lista li { font-size: 14.5px; }
+html.celular .pl-etapas li { grid-template-columns: 92px minmax(0, 1fr) 36px 42px; font-size: 13.5px; }
+html.celular .pl-prods { grid-template-columns: minmax(0, 1fr); }
+html.celular .pl-prod-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html.celular :is(.pl-prod-nums small, .pl-tabela th) { font-size: 13px; letter-spacing: 0; text-transform: none; }
+html.celular .pl-prod-abrir { min-height: 46px; font-size: 14px; }
+html.celular .pl-prod-lista { max-height: none; }
+html.celular .pl-prod-ag, html.celular .pl-prod-ag small, html.celular .pl-prod-esc span { font-size: 12.5px; }
+/* comparação: corre para o lado com o nome parado */
+html.celular .pl-tabela-wrap { margin: 0 -16px; padding: 0 16px 0 0; overscroll-behavior-x: contain; }
+html.celular .pl-tabela :is(th, td):first-child { position: sticky; left: 0; z-index: 1; width: 132px; min-width: 132px; padding-left: 16px; background: var(--surface); }
+html.celular .pl-tabela tr.atual td:first-child { background: #f4faf6; }
+html.celular .pl-link { min-height: 36px; text-align: left; }
+html.celular .pl-dias { --pl-dias-rot: 112px; min-width: 860px; padding-left: 0; }
+html.celular .pl-dias-rot { position: sticky; left: 0; z-index: 1; align-self: stretch; display: flex; align-items: center; padding-left: 16px; background: var(--surface); }
+html.celular .pl-tabela-wrap > .pl-sub { position: sticky; left: 0; width: calc(100vw - 32px); padding: 0 16px !important; margin-top: 8px; }
+/* funil: em colunas os nomes das etapas quebravam no meio; aqui vira uma linha por etapa */
+html.celular .pl-fn { grid-template-columns: minmax(0, 1fr) !important; gap: 12px; margin-top: 16px; }
+html.celular .pl-fn li { display: grid; grid-template-columns: 104px minmax(0, 1fr) 40px 44px; align-items: center; gap: 10px; }
+html.celular .pl-fn-nome { order: 0; margin: 0; font-size: 14px; text-align: left; white-space: nowrap; overflow: visible; }
+html.celular .pl-fn-trilho { order: 1; display: block; max-width: none; height: 14px; margin: 0; border-radius: 7px; overflow: hidden; }
+html.celular .pl-fn-trilho i { width: var(--parte, 0%); height: 100% !important; border-radius: 7px; box-shadow: none; }
+html.celular .pl-fn b { order: 2; font-size: 17px; text-align: right; }
+html.celular .pl-fn small { order: 3; margin: 0; font-size: 13px; text-align: right; }
+html.celular .p1 .pl-podio-valor { font-size: 26px; }
+/* Placar dos escritórios */
+html.celular .pe-barra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+html.celular .pe-barra .pl-seg { order: 1; }
+html.celular .pe-barra .pl-seg button { flex: 1; justify-content: center; }
+html.celular .pe-legenda { order: 2; margin: 0; gap: 6px 14px; font-size: 13px; }
+html.celular .pl-abas2 { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html.celular .pl-abas2 button { flex: none; min-height: 42px; }
+html.celular .pl-ver-todos { min-height: 46px; }
+html.celular .pl-exemplo { flex-wrap: wrap; }
+
+/* ------------------------------------------------- superadmin > Execuções e Logs */
+/* o painel branco em volta dos campos não faz sentido dentro da folha */
+html.celular .cel-filtros-campos > .panel { padding: 0 !important; margin: 0 !important; border: 0; background: transparent; box-shadow: none; }
+html.celular .cel-filtros-campos > .panel > div:first-child { grid-template-columns: minmax(0, 1fr) !important; gap: 14px !important; }
+html.celular .cel-paginas { justify-content: space-between !important; }
+html.celular .cel-paginas > span { order: 1; }
+html.celular .cel-paginas > .btn:last-child { order: 2; }
+html.celular .ex-cartoes { display: grid; gap: 10px; }
+html.celular .ex-cartao { display: grid; justify-items: start; gap: 6px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); font: inherit; font-size: 14px; color: var(--ink); text-align: left; transition: transform .12s; }
+html.celular .ex-cartao:active { background: var(--surface-2); transform: scale(.99); }
+html.celular .ex-cartao-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; }
+html.celular .ex-cartao-topo b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; }
+html.celular .ex-cartao-topo time, html.celular .ex-cartao-pe { flex: none; font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+html.celular .ex-cartao-onde { color: var(--ink-2); }
+html.celular .ex-cartao-etapa { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Logs: a função é o título do cartão */
+html.celular .cel-logs td:nth-child(3):not([colspan]):is(*, #x) { order: -1; grid-column: 1 / -1; padding-right: 26px; font-size: 15.5px; }
+html.celular .cel-logs td:nth-child(3)[data-rotulo]:is(*, #x)::before { display: none; }
+html.celular .cel-logs td:first-child:not([colspan]):is(*, #x) { grid-column: auto; padding: 0; font-size: 14.5px; }
+html.celular .cel-logs td:first-child[data-rotulo]:is(*, #x)::before { display: block; }
+html.celular .cel-logs td[colspan]:is(*, #x) { background: transparent !important; text-align: left !important; }
+html.celular .cel-logs td[colspan] > div { padding: 0 !important; }
+
+/* ------------------------------------------------------------ Financeiro */
+html.celular .fin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html.celular .fin-kpi { padding: 12px 14px; min-width: 0; }
+html.celular .fin-kpi-topo { font-size: 13px; line-height: 1.25; }
+html.celular .fin-kpi-ic { flex: none; }
+html.celular .fin-kpi b { font-size: 19px; overflow-wrap: anywhere; }
+html.celular .fin-kpi > span { font-size: 12.5px; }
+html.celular .fin-filtros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html.celular .fin-filtros > :not(select) { grid-column: 1 / -1; }
+html.celular .fin-busca, html.celular .fin-filtros select { width: 100%; height: 46px; border-radius: 12px; }
+html.celular .fin-conta-n { margin: 0 2px; font-size: 13.5px; }
+html.celular .fin-sub { font-size: 12.5px; }
+html.celular .fin-conta { max-width: 100%; }
+html.celular .fin-conta .fin-nome { font-weight: 600; }
+html.celular .fin-planos { padding: 16px; gap: 4px; }
+html.celular .fin-planos-tit { font-size: 16px; letter-spacing: 0; text-transform: none; color: var(--ink); }
+html.celular .fin-plano-linha { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; min-height: 60px; padding: 10px 0; }
+html.celular .fin-plano-linha b { grid-area: 1 / 2; }
+html.celular .fin-plano-qtd { grid-area: 2 / 1 / auto / span 2; font-size: 13.5px; }
+html.celular .fin-plano-trilho { grid-area: 3 / 1 / auto / span 2; }
+
+/* ------------------------------------------------- Status da plataforma */
+html.celular .st { gap: 14px; }
+html.celular .st-auto { min-height: 44px; font-size: 14.5px; }
+html.celular .st-banner { flex-wrap: wrap; gap: 6px 12px; padding: 16px; border-radius: 16px; }
+html.celular .st-banner-txt strong { font-size: 17px; }
+html.celular .st-banner-hora { flex: 1 0 100%; font-size: 13px; }
+html.celular .st-kpis { gap: 10px; }
+html.celular .st-kpi { padding: 14px; }
+html.celular .st-kpi-rot { font-size: 13px; line-height: 1.25; letter-spacing: 0; text-transform: none; }
+html.celular .st-kpi-rot svg { flex: none; }
+html.celular .st-kpi-val { font-size: 26px; }
+html.celular .st-secao-topo { padding: 14px 16px; }
+html.celular .st-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; padding: 14px 16px; }
+html.celular .st-item > .st-ic { align-self: start; margin-top: 1px; }
+html.celular .st-item-txt strong { font-size: 15px; }
+html.celular .st-item-txt span { font-size: 13.5px; }
+html.celular .st-item-dir { grid-column: 2; gap: 6px 10px; min-width: 0; }
+html.celular .st-detalhe { font-size: 13.5px; overflow-wrap: anywhere; }
+html.celular .st-ms { font-size: 13px; }
+html.celular .st-tabelas { padding: 4px 16px 14px; }
+html.celular .st-tabelas-tit { font-size: 14px; letter-spacing: 0; text-transform: none; }
+html.celular .st-tabelas td:first-child { overflow-wrap: anywhere; }
+
+/* ------------------------------------------------- Planos e Produtos (superadmin) */
+html.celular .ap-valor small { display: block; }
+html.celular .densa .ap-acoes { justify-content: flex-start; }
+html.celular .densa .ap-acoes button { width: 44px; height: 44px; }
+html.celular .ap-sub { flex-wrap: wrap; gap: 10px; }
+/* Erros da IA: busca e escritório na largura toda */
+html.celular .er-filtros > * { width: 100%; }
+html.celular .cfg .alerta { margin-bottom: 14px; }
+html.celular .cfg-gatilho.vazio:is(*, #x) { display: flex; flex-direction: row; justify-content: flex-start; padding: 12px; text-align: left; }
+html.celular .cfg-gatilho.vazio:is(*, #x) > svg { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink-3); animation: none; }
+
+/* ============================================================ telas do cliente */
+/* a setinha do topo já volta: o link repetido some */
+html.celular .lc-conteudo a:is(.btn.ghost, .-ml-2):has(> svg.lucide-arrow-left:first-child) { display: none; }
+html.celular .cel-solta { padding: 0 !important; }
+html.celular .cel-solta > * + * { margin-top: 14px !important; }
+
+/* Painel inicial */
+html.celular section.lc-hero .lc-hero__acao { display: none; }                          /* criar agente fica em Agentes */
+html.celular section.lc-hero .lc-hero__stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+html.celular section.lc-hero .lc-hero__stats > div { padding: 11px 10px; }
+html.celular .lc-hero__stats dt { font-size: 12px; line-height: 1.25; }
+html.celular .lc-hero__data { font-family: inherit; font-size: 13.5px; letter-spacing: 0; text-transform: none; }
+html.celular .lc-hero__data::first-letter { text-transform: uppercase; }
+html.celular .lc-bento-leve { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(136px, auto); gap: 10px; }
+html.celular .lc-bento__topo { gap: 8px; }
+html.celular .lc-bento__rotulo { min-width: 0; font-size: 13px; line-height: 1.2; }
+html.celular :is(.lc-bento__ver, .lc-bento__avatares) { display: none; }
+html.celular .lc-interacao__lista li { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 52px 30px; }
+html.celular .lc-interacao__lista .lc-interacao__dif { display: none; }
+html.celular .lc-interacao__barra { display: block; }
+html.celular .lc-interacao__dias button { min-height: 36px; padding: 0 14px; }
+
+/* Relatórios */
+html.celular .rl-barra { padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.celular .rl-barra > div:first-child { display: grid; gap: 10px; }
+html.celular .rl-barra > div:first-child > div > .rl-grupo-rotulo { display: none; }
+html.celular .rl-periodos { flex-wrap: nowrap; width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 3px; }
+html.celular .rl-periodos::-webkit-scrollbar { display: none; }
+html.celular .rl-periodos > button { flex: 1 0 auto; justify-content: center; height: 38px; padding: 0 12px; font-size: 14px; }
+html.celular .rl-grupo-rotulo { font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+html.celular .cel-filtros-campos .rl-menu-botao { width: 100%; max-width: none; height: 48px; font-size: 16px; }
+html.celular .cel-filtros-campos .rl-menu-botao > svg:last-child { margin-left: auto; }
+html.celular .cel-filtros-campos [role="radiogroup"] { width: 100%; }
+html.celular .cel-filtros-campos [role="radiogroup"] > button { flex: 1; justify-content: center; height: 42px; font-size: 14.5px; }
+html.celular .rl-menu { width: calc(100vw - 32px) !important; }
+html.celular .rl-menu button { min-height: 46px; font-size: 16px; }
+html.celular .rl-menu input { font-size: 16px; height: 36px; }
+
+/* Meus agentes e Biblioteca */
+html.celular .cel-hero { max-width: none; }
+html.celular div:has(> .cel-hero) { min-height: 0; padding: 18px; border-radius: 20px; }
+html.celular .cel-hero > div:first-child, html.celular .cel-hero > .h-1, html.celular .cel-hero > p + div:has(> span) { display: none; }
+html.celular .cel-hero h1 { margin-top: 0; font-size: 27px; letter-spacing: -.02em; }
+html.celular .cel-hero p { margin-top: 6px; font-size: 14.5px; line-height: 1.45; }
+html.celular .cel-hero p + div { margin-top: 14px; }
+html.celular .cel-hero p + div > a { width: 100%; min-height: 46px; font-size: 15.5px; }
+html.celular .cel-solta > .grid.sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+html.celular .cel-solta > .grid.sm\:grid-cols-3 > * { flex-direction: column; align-items: flex-start; gap: 6px; padding: 11px 12px; }
+html.celular .cel-solta button > .rounded-full, html.celular .cel-solta button.rounded-full { min-height: 38px; font-size: 14px; }
+
+/* Biblioteca de mídia */
+html.celular .mid-envio { flex-wrap: wrap; border-style: solid; }
+html.celular .mid-envio > div { flex: 1 1 60%; }
+html.celular .mid-envio > .btn { width: 100%; }
+
+/* Avisos */
+html.celular .au-titulo-grupo { flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+html.celular .au-titulo-grupo h3 { font: 700 18px/1.2 inherit; font-family: inherit; font-size: 18px; font-weight: 700; letter-spacing: -.01em; text-transform: none; color: var(--ink); }
+html.celular .au-titulo-grupo > span:not(.sp) { font-size: 13.5px; }
+html.celular .au-titulo-grupo > .btn { order: 9; width: 100%; }
+html.celular .au-link { min-height: 40px; font-size: 14.5px; }
+
+/* Funções do agente */
+html.celular .func-topo { flex-wrap: wrap; }
+html.celular .func-topo-acoes { display: flex; gap: 8px; width: 100%; }
+html.celular .func-topo-acoes .btn { flex: 1; }
+
+/* Integrações */
+html.celular .ig-empresa { flex-wrap: wrap; align-items: flex-start; gap: 12px 14px; padding: 16px; }
+html.celular .ig-empresa-foto { width: 48px; height: 48px; }
+html.celular .ig-empresa-txt { flex: 1 1 0; }
+html.celular .ig-empresa-dados { flex-direction: column; gap: 6px; font-size: 14px; }
+html.celular .ig-empresa-dados svg { flex: none; }
+html.celular .ig-empresa-fonte { width: 100%; font-size: 13px; }
+
+/* Histórico: a frase é o título; o resto numa linha embaixo */
+html.celular .cel-historico tr:not(#x):not(:has(td[colspan])) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 13px 16px; }
+html.celular .cel-historico td:not([colspan]):is(*, #x) { display: inline-flex; align-items: center; width: auto; padding: 0; border: 0; font-size: 13.5px; color: var(--ink-3); }
+html.celular .cel-historico td:is(*, #x)::before { display: none !important; }
+html.celular .cel-historico td:last-child:not([colspan]):is(*, #x) { order: -1; width: 100%; font-size: 15.5px; font-weight: 500; color: var(--ink); text-align: left !important; }
+html.celular .cel-historico td[aria-hidden]:is(*, #x) { order: 9; margin-left: auto; }
+
+/* Créditos */
+html.celular .crt-tabela { overflow: visible; }
+html.celular .crt-tabela table { min-width: 0; }
+
+/* Guia de ativação (boas-vindas): o topo cabe numa linha e o título quebra em partes parecidas */
+html.celular .guia .g-pilula { min-height: 40px; white-space: nowrap; }
+html.celular .guia .g-dir { flex-wrap: nowrap; gap: 6px; margin-left: auto; }
+html.celular .guia a.g-pilula { justify-content: center; width: 40px; padding: 0; font-size: 0; gap: 0; }
+html.celular .guia a.g-pilula svg { width: 18px; height: 18px; }
+html.celular .guia .g-boas h1 { font-size: 25px; line-height: 1.2; text-wrap: balance; }
+html.celular .guia .g-boas h1 .g-grad { display: block; margin-top: 2px; }
+html.celular .guia .g-boas p { font-size: 15.5px; text-wrap: pretty; }
+html.celular .guia .g-menu { display: none; }
+
+/* Ativação guiada: o recado em cima, voltar vira só a seta e o botão de seguir ocupa a linha */
+html.celular :is(div, footer):has(> .ag-btn.verde):has(> .dica) { flex-wrap: wrap; gap: 8px 10px; }
+html.celular :has(> .ag-btn.verde) > .dica { order: -1; flex: 1 1 100%; margin: 0; font-size: 13.5px; text-align: left; }
+html.celular :has(> .ag-btn.verde) > .sp { display: none; }
+html.celular :has(> .ag-btn.verde) > .ag-btn.borda.peq { flex: none; justify-content: center; width: 48px; height: 48px; padding: 0; gap: 0; font-size: 0; }
+html.celular :has(> .ag-btn.verde) > .ag-btn.borda.peq svg { width: 20px; height: 20px; }
+html.celular :has(> .ag-btn.verde) > .ag-btn.verde { flex: 1; justify-content: center; min-width: 0; height: 48px; padding: 0 14px; font-size: 15.5px; }
+
+html.celular .cel-historico td:not([colspan]):is(*, #x) { justify-content: flex-start; }
+html.celular .crt-barras > div:nth-last-child(-n + 5) .crt-dica { left: auto; right: 0; transform: none; }
+html.celular .crt-barras > div:nth-child(-n + 5) .crt-dica { left: 0; transform: none; }
+/* categorias numa linha só, que corre de lado */
+html.celular .cel-solta > .flex-wrap:has(> button.rounded-full) { flex-wrap: nowrap; margin-inline: -16px; padding-inline: 16px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html.celular .cel-solta > .flex-wrap:has(> button.rounded-full) > button { flex: none; }
+html.celular .av-grupo-cab { flex-wrap: wrap; gap: 8px 12px; }
+html.celular .av-grupo-cab > div { flex: 1 1 calc(100% - 60px); min-width: 0; }
+html.celular .av-grupo-cab > div b { font-size: 17px; }
+html.celular .av-grupo-cab > .sp { display: none; }
+html.celular .av-grupo-cab > .btn { order: 2; min-height: 40px; margin-left: auto; color: var(--brand-800); background: var(--mint); }
+html.celular .av-cartao .au-cartao-cab b { overflow: visible; white-space: normal; text-wrap: balance; }
+html.celular .mag-vazio-acoes { flex-wrap: wrap; justify-content: center; }
+html.celular .cfg-menu.cfg-menu { width: auto !important; border: 0; }
+html.celular .cfg-corpo.cfg-corpo { padding: 0; }
+
+/* Supervisão, versão nova da lateral: a mesma faixa de botões das outras telas irmãs */
+html.celular:not(.deitado) .lc-tela-lawchat-cheia.aov-central:has(> .sup-trilho) { flex-direction: column; }
+html.celular:not(.deitado) .sup-trilho { flex-direction: row; align-items: center; gap: 7px; width: 100%; height: 50px; margin: 0; padding: 0 12px; border-radius: 0; background: var(--bg); box-shadow: none;
+  overflow: auto hidden; overscroll-behavior-x: contain; -webkit-mask-image: none; mask-image: none; }
+html.celular:not(.deitado) .sup-i { position: relative; flex-direction: row; gap: 6px; min-width: 0; min-height: 36px; height: 36px; padding: 0 14px; border-radius: 99px; background: rgb(12 24 17 / .06); color: var(--ink-2); }
+html.celular:not(.deitado) .sup-i::before { content: ""; position: absolute; inset: -6px -2px; }
+html.celular:not(.deitado) .sup-i.on { background: var(--ink); color: #fff; }
+html.celular:not(.deitado) .sup-i-t { max-width: none; font-size: 14px; white-space: nowrap; }
+html.celular:not(.deitado) .sup-i-ic { display: flex; align-items: center; gap: 6px; }
+html.celular:not(.deitado) .sup-i-ic svg { width: 17px; height: 17px; }
+html.celular:not(.deitado) .sup-i b { position: static; min-width: 20px; height: 20px; box-shadow: none; font-size: 12px; }
+html.celular:not(.deitado) :is(.sup-sep, .sup-resto) { display: none; }
+@media (min-width: 701px) { html.deitado .sup-trilho { width: 60px; margin: 4px; } }
+html.celular.teclado-aberto :is(.sup-trilho, .sup-faixa):is(*, #x) { display: none; }
+html.celular .sup-painel :is(.btn, .sup-telefone, .sup-resolvi), html.celular .sup-faixa :is(.btn, .sup-telefone) { min-height: 44px; }
+html.celular .cfg.cfg > .cfg-corpo.cfg-corpo:is(*, #x) { padding: 0; }
+html.celular .cfg.cfg > .cfg-menu.cfg-menu:is(*, #x) { border: 0; }
+html.celular .lcsplit-aba { padding-inline: 6px; gap: 6px; font-size: 13px; white-space: nowrap; letter-spacing: -.01em; }
+html.celular .sup-topo { align-items: center; }
+html.celular .sup-topo .btn { width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; background: rgb(12 24 17 / .08); }
+
+/* Webhooks (Integrações): a janela é uma folha como as outras, com campo e botão no tamanho do dedo */
+html.celular .modal:has(.wh) { border-radius: 20px 20px 0 0; height: auto; max-height: var(--cel-altura-folha); }
+html.celular .wh :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { min-height: 44px; font-size: 16px; }
+html.celular .wh .btn { min-height: 44px; }
+
+/* Coluna dos leads (.compacto): no computador é estreita e com letra pequena; no celular é a tela inteira, no tamanho do dedo */
+html.celular .sup-i.a-minimiza { display: none; }
+html.celular .compacto .sup-topo { padding: 4px 12px 4px 20px; }
+html.celular .compacto .sup-topo h2 { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+html.celular .compacto :is(.sup-resumo, .sup-pe, .sup-mais, .sup-atalho, .sup-linha small, .sup-recado > span) { font-size: 14px; }
+html.celular .compacto .sup-resumo { padding: 0 20px 10px; }
+html.celular .compacto .sup-pe { padding: 9px 20px; font-size: 13px; }
+html.celular .compacto .aov-busca { margin: 0 16px 10px; height: 44px; font-size: 16px; }
+html.celular .compacto .aov-busca input { font-size: 16px; }
+html.celular .compacto .aov-funil2 { padding: 0 16px 10px; }
+html.celular .compacto .aov-pilula-etapa { height: 36px; padding: 0 13px; gap: 6px; font-size: 14px; }
+html.celular .compacto .aov-pilula-etapa small { font-size: 12.5px; }
+html.celular .compacto .aov-score { margin: 0 16px 10px; padding: 10px 12px; }
+html.celular .compacto .aov-score-txt b { font-size: 14px; }
+html.celular .compacto .aov-score-txt small { font-size: 12.5px; }
+html.celular .compacto .aov-mon-lista { gap: 10px; padding: 8px 16px 16px; }
+html.celular .compacto .aov-mon-lista.sup-lista { gap: 0; padding: 0 16px 16px; }
+html.celular .sup-grupo { gap: 10px; }
+html.celular .sup-grupo-topo { padding: 14px 4px 4px; font-size: 14px; color: var(--ink); }
+html.celular .sup-grupo-topo small { font-size: 13px; }
+html.celular .compacto .aov-cartao { gap: 10px; padding: 14px; border-radius: 16px; contain-intrinsic-size: auto 180px; }
+html.celular .compacto .aov-cartao-anel { width: 40px; height: 40px; font-size: 15px; }
+html.celular .compacto .aov-cartao-quem > b { font-size: 16px; }
+html.celular .compacto .aov-cartao .aov-tag { height: 21px; padding: 0 7px; border-radius: 6px; font-size: 12px; }
+html.celular .compacto :is(.aov-cartao-topo > strong, .sup-espera) { font-size: 13px; }
+html.celular .compacto .aov-cartao-recado { font-size: 14px; line-height: 1.4; }
+html.celular .compacto .aov-cartao-falta small { font-size: 12.5px; }
+html.celular .compacto .aov-cartao-falta span { padding: 1px 8px; font-size: 12.5px; }
+html.celular .sup-acao { padding: 9px 11px; border-radius: 10px; }
+html.celular .sup-acao b { font-size: 14.5px; }
+html.celular .sup-acao small { font-size: 13px; white-space: normal; }
+html.celular .sup-telefone { padding: 7px 12px; border-radius: 11px; font-size: 15px; }
+html.celular .sup-telefone em { font-size: 13px; }
+html.celular .compacto .aov-cartao footer { gap: 6px; padding-top: 10px; }
+html.celular .compacto .aov-cartao footer small { font-size: 12.5px; }
+html.celular .compacto .aov-cartao footer button { height: 44px; min-height: 44px; padding: 0 12px; gap: 6px; border-radius: 11px; font-size: 14px; }
+html.celular .compacto .aov-cartao footer svg { width: 16px; height: 16px; }
+html.celular .sup-mais .btn { height: 44px; font-size: 14px; }
+html.celular .sup-linha { padding: 10px 12px; }
+html.celular .sup-linha b { font-size: 15px; }
+html.celular .sup-abrindo header { padding: 0 16px; }
+html.celular .sup-abrindo-falas { padding: 14px 16px; }
+html.celular .sup-abrindo footer { margin: 10px 12px 12px; font-size: 14px; }

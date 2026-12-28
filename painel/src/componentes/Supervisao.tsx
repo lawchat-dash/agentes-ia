@@ -21,6 +21,7 @@ import {
   Users, Video, X, type LucideIcon,
 } from "lucide-react";
 import { ErroApi, api, enviar, formatarTelefone } from "../api";
+import { ligarArraste } from "@/lib/folha";
 import { useSessao } from "../sessao";
 import { ETAPAS, haQuanto, useVisivel, type Fase } from "../telas/AoVivo";
 import { pedirConversaNaCentral } from "./camadaLawChat";
@@ -528,6 +529,10 @@ function Moldura({ titulo, fechar, lugar, encaixado, focar, children }: Vista & 
     document.addEventListener("mousedown", fora);
     return () => { document.removeEventListener("keydown", tecla); document.removeEventListener("mousedown", fora); };
   }, [fechar, encaixado]);
+  // celular: a lista é uma folha; fecha arrastando para baixo e pelo voltar do aparelho
+  const sair = useRef(fechar);
+  sair.current = fechar;
+  useEffect(() => (caixa.current ? ligarArraste(caixa.current, () => sair.current()) : undefined), []);
   return (
     <motion.div ref={caixa} tabIndex={-1} className={`aov-pop-lado compacto sup-painel${encaixado ? " encaixado" : ""}`} role="dialog" aria-label={titulo} style={lugar}
       initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>

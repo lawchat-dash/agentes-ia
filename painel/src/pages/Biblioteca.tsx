@@ -65,7 +65,7 @@ const Biblioteca = () => {
   const temFiltro = !!search || !!activeCat || modoMidia !== "all";
 
   return (
-    <div className="p-6 lg:p-8 space-y-5 max-w-[1400px] mx-auto">
+    <div className="cel-solta p-6 lg:p-8 space-y-5 max-w-[1400px] mx-auto">
       {/* Hero */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
@@ -82,7 +82,7 @@ const Biblioteca = () => {
         {/* ilustração */}
         <img src={biblioteca3d} alt="" className="hidden md:block absolute right-0 lg:right-2 top-1/2 -translate-y-1/2 w-64 lg:w-[23rem] xl:w-[27rem] select-none pointer-events-none drop-shadow-xl" loading="eager" />
 
-        <div className="relative md:max-w-[58%] lg:max-w-[62%]">
+        <div className="cel-hero relative md:max-w-[58%] lg:max-w-[62%]">
           <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-success/10 border border-success/20 text-success text-[12px] font-semibold">
             <span className="inline-flex items-center gap-1.5"><Users className="size-3.5" /> {templates?.length ?? 0} produtos oficiais</span>
             <span className="w-px h-3 bg-success/30" />

@@ -372,7 +372,7 @@ function TabelaCampanhas({ d, filtrar }: { d: Campanhas; filtrar: (c: string) =>
     <div className={cn(CARTAO, "p-5")}>
       <div className="mb-1 flex items-center gap-2"><Table2 className="h-4 w-4 text-primary" /><h3 className="text-sm font-semibold text-foreground">Campanhas</h3></div>
       <p className="mb-3 text-[11px] text-muted-foreground">Quantos leads de cada campanha chegaram a cada etapa. Clique no nome para filtrar a tela pela campanha.</p>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto densa">
         <table className="w-full min-w-[760px] text-sm">
           <thead>
             <tr className="border-b border-border">

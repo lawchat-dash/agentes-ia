@@ -6,6 +6,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { enviar, quando as quandoCurto } from "../api";
 import { Alerta, Carregando, Modal, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
+import { useCelular } from "@/lib/celular";
+import { BuscaCelular, Filtros, Segmentos } from "../componentes/celular/Filtros";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import "./adminContas.css";
 import "./contaDetalhe.css";
@@ -234,9 +236,11 @@ export function TelaAdminEscritorios() {
   };
 
   const total = linhas.length;
+  const celular = useCelular();
+  const contar = (f: FiltroSituacao) => linhas.filter((l) => f === "todas" || (l.situacao === "ativo") === (f === "ativas")).length;
   return (
     <>
-      <div className="panel" style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 22 }}>
+      {!celular && <div className="panel" style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 22 }}>
         <status.Icone size={20} style={{ color: status.cor, flex: "none" }} aria-hidden />
         <div>
           <div style={{ fontSize: 14, fontWeight: 600 }}>Status do Webhook</div>
@@ -249,7 +253,7 @@ export function TelaAdminEscritorios() {
         <button className="btn" disabled={sincronizando} onClick={sincronizarTudo}>
           <RefreshCw className={sincronizando ? "animate-spin" : ""} />{sincronizando ? "Sincronizando…" : "Sincronizar com LawChat"}
         </button>
-      </div>
+      </div>}
 
       {sync && (
         <div style={{ marginBottom: 16 }}>
@@ -269,7 +273,7 @@ export function TelaAdminEscritorios() {
           <h1 style={{ fontStyle: "normal", fontWeight: 700 }}>Contas</h1>
           <p>{filtradas.length === total ? `${total} ${total === 1 ? "conta" : "contas"} no total` : `${filtradas.length} de ${total} contas`}</p>
         </div>
-        <div className="act" style={{ alignItems: "center" }}>
+        {!celular && <div className="act" style={{ alignItems: "center" }}>
           <select className="inp" style={{ width: "auto" }} value={situacao} onChange={(e) => setSituacao(e.target.value as FiltroSituacao)} aria-label="Filtrar por situação da conta">
             <option value="ativas">Contas: ativas ({linhas.filter((l) => l.situacao === "ativo").length})</option>
             <option value="desativadas">Contas: desativadas ({linhas.filter((l) => l.situacao !== "ativo").length})</option>
@@ -286,11 +290,23 @@ export function TelaAdminEscritorios() {
               placeholder="Buscar por nome, CNPJ, e-mail…" aria-label="Buscar contas" />
           </div>
           <button className="btn" onClick={recarregar}><RefreshCw />Atualizar</button>
-        </div>
+        </div>}
       </div>
+      {celular && total > 0 && <>
+        <BuscaCelular valor={busca} aoMudar={setBusca} dica="Nome, CNPJ ou e-mail" acao={
+          <Filtros soIcone ativos={filtro === "todos" ? 0 : 1} aoLimpar={() => setFiltro("todos")}>
+            <div className="field"><label>Função de agente</label>
+              <Segmentos rotulo="Função de agente" valor={filtro} aoMudar={setFiltro}
+                opcoes={[{ valor: "todos", rotulo: "Todas" }, { valor: "habilitado", rotulo: "Habilitada" }, { valor: "desativado", rotulo: "Desativada" }]} /></div>
+          </Filtros>} />
+        <Segmentos rotulo="Situação da conta" valor={situacao} aoMudar={setSituacao}
+          opcoes={[{ valor: "ativas", rotulo: `Ativas ${contar("ativas")}` }, { valor: "desativadas", rotulo: `Desativadas ${contar("desativadas")}` }, { valor: "todas", rotulo: "Todas" }]} />
+      </>}
 
       {!dados ? <Carregando erro={erro} /> : total === 0 ? (
         <div className="panel"><Vazio icone={<Building2 />}>Nenhuma conta ainda. Clique em <b>Sincronizar com LawChat</b> para puxar as contas.</Vazio></div>
+      ) : celular ? (
+        <ListaNoCelular linhas={filtradas} carteiras={carteiras.dados} planos={planos.dados ?? []} progresso={progresso.dados} aoAbrir={setDetalhe} aoEntrar={entrar} />
       ) : (
         <div className="lst contas-lst"><table>
           <thead><tr>
@@ -361,6 +377,18 @@ export function TelaAdminEscritorios() {
           </tbody>
         </table></div>
       )}
+      {celular && (
+        <section className="cel-grupo" style={{ marginTop: 24 }}>
+          <h3>Manutenção</h3>
+          <ul>
+            <li><div className="cel-linha"><span className="cel-linha-ic" style={{ color: status.cor }}><status.Icone aria-hidden /></span><span className="cel-linha-t">Webhook</span><span className="cel-linha-v">{status.texto}</span></div></li>
+            <li><button type="button" className="cel-linha" disabled={conferir.ocupado} onClick={() => void conferirContas()}><span className="cel-linha-ic"><ShieldCheck className={conferir.ocupado ? "animate-pulse" : ""} aria-hidden /></span>
+              <span className="cel-linha-t">{conferir.ocupado ? "Conferindo as contas…" : "Conferir contas"}</span></button></li>
+            <li><button type="button" className="cel-linha" disabled={sincronizando} onClick={sincronizarTudo}><span className="cel-linha-ic"><RefreshCw className={sincronizando ? "animate-spin" : ""} aria-hidden /></span>
+              <span className="cel-linha-t">{sincronizando ? "Sincronizando…" : "Sincronizar com LawChat"}</span></button></li>
+          </ul>
+        </section>
+      )}
       {habilitar && <HabilitarAgente linha={habilitar} aoFechar={() => setHabilitar(null)} aoMudar={recarregar}
         aoVerPassos={() => { setPassos(habilitar); setHabilitar(null); }} aoAtivarProduto={() => ativarPrimeiro(habilitar.id)} />}
       {conferencia && <ResultadoConferencia dados={conferencia} aoFechar={() => setConferencia(null)}
@@ -370,12 +398,56 @@ export function TelaAdminEscritorios() {
         planoDesativado={!carteiras.dados || !planos.dados || linhaOcupada === linhaDetalhe.id}
         aoTrocarPlano={(id) => trocarPlano(linhaDetalhe, id)} aoEntrar={() => entrar(linhaDetalhe.id)}
         aoPassos={() => { setDetalhe(null); setPassos(linhaDetalhe); }} aoHabilitar={() => { setDetalhe(null); setHabilitar(linhaDetalhe); }}
-        aoMudar={() => carteiras.recarregar()} aoFechar={() => setDetalhe(null)} />}
+        aoMudar={() => carteiras.recarregar()} aoFechar={() => setDetalhe(null)}
+        sincronizando={linhaOcupada === linhaDetalhe.id} aoSincronizar={() => sincronizarUma(linhaDetalhe)} aoAcesso={() => setAcesso({ linha: linhaDetalhe })}
+        aoDesabilitar={() => { setDetalhe(null); setDesabilitar(linhaDetalhe); }} />}
       {desabilitar && <DesabilitarConta linha={desabilitar} aoFechar={() => setDesabilitar(null)}
         aoMudar={() => { setDesabilitar(null); recarregar(); }} />}
       {acesso && <EnviarAcesso linha={acesso.linha} emailInicial={acesso.email} nomeInicial={acesso.nome} aoFechar={() => setAcesso(null)} />}
       {passos && <PassosDaConta linha={passos} aoFechar={() => { setPassos(null); recarregar(); }} aoAtivarProduto={() => ativarPrimeiro(passos.id)} />}
     </>
+  );
+}
+
+/** Contas no celular: uma linha por conta. O nome abre os detalhes (plano, saldo, acesso, manutenção); Acessar entra nela. */
+function ListaNoCelular({ linhas, carteiras, planos, progresso, aoAbrir, aoEntrar }: {
+  linhas: Linha[]; carteiras?: ResumoCarteira[] | null; planos: PlanoOpcao[]; progresso?: Record<string, Progresso> | null;
+  aoAbrir: (id: string) => void; aoEntrar: (id: string) => void;
+}) {
+  if (!linhas.length) return <p className="cel-vazio">Nenhuma conta encontrada.</p>;
+  return (
+    <ul className="cel-lista">
+      {linhas.map((l) => {
+        const c = l.conta_helena ?? {};
+        const carteira = carteiras?.find((x) => x.id_escritorio === l.id);
+        const plano = planos.find((p) => p.id === carteira?.id_plano)?.nome;
+        const p = progresso?.[l.id];
+        const saldo = carteira?.disponivel_brl ?? carteira?.saldo_brl ?? 0;
+        // Só o que pede atenção vira aviso; o resto está nos detalhes.
+        const avisos: [string, string][] = [];
+        if (l.situacao !== "ativo") { const [classe, texto] = situacaoDa(l); avisos.push([classe, texto]); }
+        else {
+          if (carteira?.pausado_por_saldo) avisos.push(["bad", "IA pausada por saldo"]);
+          if (l.webhook === "error") avisos.push(["bad", "webhook com erro"]);
+          if (!l.agente_habilitado) avisos.push(["", "sem função de agente"]);
+          else if (p && !p.completo) avisos.push(["", `${p.feitos} de ${p.total} passos`]);
+        }
+        return (
+          <li key={l.id} className="cel-item">
+            <button type="button" className="cel-item-abrir" onClick={() => aoAbrir(l.id)} aria-label={`Detalhes de ${l.nome}`}>
+              <FotoConta nome={l.nome} foto={l.conta_lawchat && !c.foto ? fotoLawChat : c.foto} />
+              <span className="cel-item-corpo">
+                <span className="cel-item-tit">{l.nome}</span>
+                <span className="cel-item-sub">{l.conta_lawchat ? "Conta da LawChat" : <>{plano ?? "Sem plano"}
+                  {carteira && <> · <span className={!carteira.infinito && saldo < 0 ? "cd-neg" : ""}>{carteira.infinito ? "saldo ∞" : reais(saldo)}</span></>}</>}</span>
+                {avisos.length > 0 && <span className="cel-item-chips">{avisos.map(([classe, texto]) => <span key={texto} className={`chip ${classe}`}>{texto}</span>)}</span>}
+              </span>
+            </button>
+            <button type="button" className="btn sm" onClick={() => aoEntrar(l.id)} aria-label={`Acessar ${l.nome}`}>Acessar</button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -431,12 +503,15 @@ function CampoDetalhe({ rotulo, valor, mono }: { rotulo: string; valor?: string 
 }
 
 /** Detalhes da conta (clique no nome ou na foto): empresa, plano, função de agente e saldo/recargas com a margem interna. */
-function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado, aoTrocarPlano, aoEntrar, aoPassos, aoHabilitar, aoMudar, aoFechar, aoEnviarAcesso }: {
+function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado, aoTrocarPlano, aoEntrar, aoPassos, aoHabilitar, aoMudar, aoFechar, aoEnviarAcesso, sincronizando, aoSincronizar, aoAcesso, aoDesabilitar }: {
   aoEnviarAcesso: (email: string, nome: string) => void;
+  /** No computador estas três ficam na linha da tabela; no celular, aqui. */
+  sincronizando: boolean; aoSincronizar: () => void; aoAcesso: () => void; aoDesabilitar: () => void;
   linha: Linha; carteira: ResumoCarteira | null; planos: PlanoOpcao[]; planoAtual: string; planoDesativado: boolean;
   aoTrocarPlano: (id: string) => void; aoEntrar: () => void; aoPassos: () => void; aoHabilitar: () => void; aoMudar: () => void; aoFechar: () => void;
 }) {
   const c = l.conta_helena ?? {};
+  const celular = useCelular();
   const det = useCarregar<DetalheCarteira>(`/admin/carteiras/${l.id}`);
   const { ocupado, executar } = useAcao();
   const [lancando, setLancando] = useState<"bonus_manual" | "ajuste" | null>(null);
@@ -458,8 +533,8 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
     setLancando(null); setValor(""); setMotivo(""); det.recarregar(); aoMudar();
   }, lancando === "ajuste" ? "Ajuste lançado." : "Bônus creditado.");
   return (
-    <Modal titulo={`Conta · ${l.nome}`} largura={760} aoFechar={aoFechar}
-      rodape={<><span className="sp" /><button className="btn" onClick={aoFechar}>Fechar</button></>}>
+    <Modal titulo={celular ? l.nome : `Conta · ${l.nome}`} largura={760} aoFechar={aoFechar}
+      rodape={<><span className="sp" /><button className="btn" onClick={aoFechar}>Fechar</button>{celular && <button className="btn pri" onClick={aoEntrar}><ExternalLink />Acessar</button>}</>}>
       <div className="cd">
         <div className="cd-topo">
           <FotoGrande nome={l.nome} foto={foto} />
@@ -472,7 +547,7 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
               <span className={`chip ${classeWh}`} title={l.sync_helena?.erro ?? "Webhook da conta"}><span className="d" />Sync: {textoWh}</span>
             </div>
           </div>
-          <button className="btn pri" onClick={aoEntrar}><ExternalLink />Acessar como cliente</button>
+          {!celular && <button className="btn pri" onClick={aoEntrar}><ExternalLink />Acessar como cliente</button>}
         </div>
 
         <div className="cd-tres">
@@ -584,6 +659,18 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
             </table></div>
           )}
         </div>
+        {celular && (
+          <section className="cel-grupo">
+            <h3>Manutenção</h3>
+            <ul>
+              <li><button type="button" className="cel-linha" onClick={aoAcesso} disabled={l.situacao !== "ativo" || !l.id_conta_helena}><span className="cel-linha-ic"><Send aria-hidden /></span><span className="cel-linha-t">Enviar acesso pelo WhatsApp</span></button></li>
+              <li><button type="button" className="cel-linha" onClick={aoSincronizar} disabled={!l.id_conta_helena || sincronizando}><span className="cel-linha-ic"><RefreshCw className={sincronizando ? "animate-spin" : ""} aria-hidden /></span><span className="cel-linha-t">Sincronizar com o LawChat</span></button></li>
+              {!l.conta_lawchat && (l.situacao === "ativo" || l.desabilitada) && (
+                <li><button type="button" className={`cel-linha${l.desabilitada ? "" : " cel-perigo"}`} onClick={aoDesabilitar}><span className="cel-linha-ic">{l.desabilitada ? <Power aria-hidden /> : <PowerOff aria-hidden />}</span><span className="cel-linha-t">{l.desabilitada ? "Reabilitar conta" : "Desabilitar conta"}</span></button></li>
+              )}
+            </ul>
+          </section>
+        )}
       </div>
     </Modal>
   );

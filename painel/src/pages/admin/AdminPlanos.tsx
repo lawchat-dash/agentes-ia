@@ -72,7 +72,7 @@ export default function AdminPlanos() {
       {semRecursos && <div className="ap-aviso ap-aviso--ruim"><Info size={16} /><span>O banco ainda não tem a migração 017: usuários, canais e recursos não aparecem até ela ser aplicada.</span></div>}
 
       {!planos.dados ? <Carregando erro={planos.erro} /> : planos.dados.length === 0 ? <div className="panel"><Vazio>Nenhum plano. Crie o primeiro.</Vazio></div> : (
-        <div className="ap-tabela-caixa">
+        <div className="ap-tabela-caixa densa">
           <table className="ap-tabela">
             <thead><tr>
               <th>Plano</th><th>Mensal</th><th>Anual (1x)</th><th className="c">Usuários</th><th className="c">WA / IG</th>
@@ -112,7 +112,7 @@ export default function AdminPlanos() {
         <button className="btn sm" onClick={() => setEditarAd({ codigo: "", nome: "", preco_mensal_brl: 0, ativo: true, icone: "", ordem: ((adicionais.dados?.length ?? 0) + 1) * 10 })}><Plus />Adicional</button>
       </div>
       {!adicionais.dados ? <Carregando erro={adicionais.erro} /> : adicionais.dados.length === 0 ? <div className="panel"><Vazio>Nenhum adicional.</Vazio></div> : (
-        <div className="ap-tabela-caixa">
+        <div className="ap-tabela-caixa densa">
           <table className="ap-tabela">
             <thead><tr><th>Adicional</th><th>Código</th><th>Mensal</th><th>Status</th><th className="d">Ações</th></tr></thead>
             <tbody>{adicionais.dados.map((a) => {

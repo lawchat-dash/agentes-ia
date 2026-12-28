@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, minimum-scale=1.0">
+<title>Helena (teste)</title>
+<!-- O esqueleto da tela da Helena, com as medidas dela (27/12): cabeçalho de 64 px, tudo a 90% quando o quadro tem até
+     900 px de altura, a faixa do Chrome nos outros navegadores e, abaixo de 960 px, lista e conversa uma no lugar da
+     outra. Serve para conferir o que o painel corta. O que está em VERMELHO não pode aparecer dentro do painel. -->
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; font: 14px/1.4 Inter, system-ui, sans-serif; color: #101828; background: #fff; }
+  @media (max-height: 900px) { body { zoom: .9; height: 111.12vh; } }
+  .proibido { background: #d92d20; color: #fff; font-weight: 700; }
+  .cabecalho { flex: none; height: 64px; display: flex; align-items: center; padding: 0 16px; }
+  .chrome { flex: none; height: 29px; display: none; align-items: center; justify-content: center; font-size: 13px; }
+  .corpo { flex: 1; min-height: 0; display: flex; }
+  .menu { display: none; width: 384px; padding: 16px; }
+  .lista { width: 100%; display: flex; flex-direction: column; min-width: 0; border-right: 1px solid #e4e7ec; }
+  .lista header, .conversa header { flex: none; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid #e4e7ec; font-weight: 600; }
+  .itens { flex: 1; overflow: auto; }
+  .item { display: flex; gap: 12px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid #f2f4f7; background: #fff; font: inherit; text-align: left; }
+  .bola { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #d1fadf; }
+  .item small { color: #667085; }
+  .conversa { display: none; flex: 1; flex-direction: column; min-width: 0; background: #f9fafb; }
+  .conversa .voltar { width: 40px; height: 40px; border: 0; background: transparent; font-size: 22px; }
+  .falas { flex: 1; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .fala { max-width: 78%; padding: 9px 12px; border-radius: 12px; background: #fff; border: 1px solid #eaecf0; }
+  .fala.minha { align-self: flex-end; background: #dcfae6; }
+  .escrever { flex: none; display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e4e7ec; background: #fff; }
+  .escrever input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #d0d5dd; border-radius: 10px; font-size: 14px; }
+  .chat-interno { display: none; width: 64px; }
+  .outra { padding: 20px; }
+  body.nao-chrome.conversas .chrome { display: flex; }
+  body.aberta .lista { display: none; } body.aberta .conversa { display: flex; }
+  @media (min-width: 960px) {
+    .chat-interno { display: block; }
+    body.conversas .lista { width: 400px; flex: none; } body.conversas .conversa, body.aberta .lista { display: flex; }
+    body.ajustes .menu { display: block; }
+  }
+</style>
+</head>
+<body>
+  <div class="cabecalho proibido">CABEÇALHO DA HELENA (não pode aparecer)</div>
+  <div class="chrome proibido">FAIXA DO CHROME (não pode aparecer)</div>
+  <div class="corpo" id="corpo"></div>
+  <script>
+    const caminho = "__CAMINHO__";
+    const ua = navigator.userAgent.toLowerCase();
+    if (/edg|firefox/.test(ua) || !(ua.includes("chrome") && window.chrome)) document.body.classList.add("nao-chrome");
+    const nomes = ["Maria Aparecida", "José Carlos", "Antônia Lima", "Francisco Souza", "Luzia Ferreira", "Paulo Henrique", "Rita de Cássia", "Sebastião Alves", "Neide Costa", "Valdir Ramos", "Ivone Batista", "Geraldo Nunes"];
+    const corpo = document.getElementById("corpo");
+    if (caminho.startsWith("/chat2/sessions")) {
+      document.body.classList.add("conversas");
+      corpo.innerHTML = `<section class="lista"><header>Conversas</header><div class="itens">${nomes.map((n) => `<button class="item"><span class="bola"></span><span><b>${n}</b><br><small>Bom dia, tudo bem?</small></span></button>`).join("")}</div></section>
+        <section class="conversa"><header><button class="voltar" aria-label="Voltar para a lista">‹</button><span class="bola" style="width:32px;height:32px"></span><span id="quem">Conversa</span></header>
+        <div class="falas">${Array.from({ length: 14 }, (_, i) => `<div class="fala ${i % 2 ? "minha" : ""}">Mensagem de teste número ${i + 1}</div>`).join("")}</div>
+        <div class="escrever"><input placeholder="Digite uma mensagem"><button>Enviar</button></div></section><aside class="chat-interno proibido"></aside>`;
+      corpo.querySelectorAll(".item").forEach((b, i) => { b.onclick = () => { document.getElementById("quem").textContent = nomes[i]; document.body.classList.add("aberta"); }; });
+      corpo.querySelector(".voltar").onclick = () => document.body.classList.remove("aberta");
+      if (/^\/chat2\/sessions\/./.test(caminho)) document.body.classList.add("aberta");
+    } else {
+      if (caminho.startsWith("/settings/core/company")) document.body.classList.add("ajustes");
+      corpo.innerHTML = `<nav class="menu proibido">MENU DAS CONFIGURAÇÕES (não pode aparecer)</nav><main class="outra"><h2>Helena (teste)</h2><p>Logado. Destino: <code id="destino"></code></p></main><aside class="chat-interno proibido" style="margin-left:auto"></aside>`;
+      document.getElementById("destino").textContent = caminho;
+    }
+  </script>
+</body>
+</html>

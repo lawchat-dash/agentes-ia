@@ -10,6 +10,8 @@ import { api, enviar, geracaoAtual, guardarResposta, ultimaResposta } from "../a
 import BellToggle from "@/components/reactbits/BellToggle";
 import { pedirConversaNaCentral } from "./camadaLawChat";
 import { useSessao } from "../sessao";
+import { useCelular } from "@/lib/celular";
+import { ligarArraste } from "@/lib/folha";
 import "./centralNotificacoes.css";
 
 /*
@@ -105,6 +107,8 @@ function pedidoDa(n: Notificacao): { texto: string; botao: string } {
 
 const ENTRADA = (i: number) => ({ delay: 0.04 + Math.min(i, 10) * 0.03, duration: 0.24, ease: [0.23, 1, 0.32, 1] as const });
 
+const SOBE_DE_BAIXO = { initial: { y: "100%" }, animate: { y: 0 }, exit: { y: "100%" }, transition: { duration: 0.34, ease: [0.32, 0.72, 0, 1] as [number, number, number, number] } };
+
 export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = false }: {
   escritorio: string; erros?: number; mostrarErros?: boolean;
 }) {
@@ -121,6 +125,13 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
   const botaoRef = useRef<HTMLButtonElement>(null);
   const painelRef = useRef<HTMLDivElement>(null);
   const [posicao, setPosicao] = useState<{ top: number; right: number } | null>(null);
+  // Celular: o painel é uma folha que sobe de baixo e fecha arrastando.
+  const celular = useCelular();
+  const aberta = aberto && Boolean(posicao);
+  useEffect(() => {
+    if (!celular || !aberta || !painelRef.current) return;
+    return ligarArraste(painelRef.current, () => setAberto(false));
+  }, [celular, aberta]);
 
   const contaAtual = useRef(escritorio);
   contaAtual.current = escritorio;
@@ -216,11 +227,14 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
       </button>
       {createPortal(
         <AnimatePresence>
+          {aberto && celular && <motion.div key="veu" className="cel-veu-solto" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} />}
           {aberto && posicao && (
-            <motion.div ref={painelRef} role="dialog" aria-label="Notificações" className="cn-painel"
-              style={{ top: posicao.top, right: posicao.right }}
-              initial={{ opacity: 0, y: -8, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.97 }}
-              transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+            <motion.div key="painel" ref={painelRef} role="dialog" aria-label="Notificações" className={`cn-painel${celular ? " cel-folha-solta" : ""}`}
+              style={celular ? undefined : { top: posicao.top, right: posicao.right }}
+              {...(celular ? SOBE_DE_BAIXO : {
+                initial: { opacity: 0, y: -8, scale: 0.95 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: -6, scale: 0.97 },
+                transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] },
+              })}>
               <div className="cn-cab">
                 <b className="cn-titulo">Notificações</b>
                 <button type="button" className="cn-marcar" onClick={marcarTodas} disabled={!naoLidas || marcando}>
