@@ -1,5 +1,6 @@
 """scripts/relatorio_trafego.py: o que o Claude recebe para analisar e o que ele consegue gravar (dono, 27/12)."""
 
+import asyncio
 import json
 import re
 import sys
@@ -73,6 +74,22 @@ def test_a_skill_esta_no_repositorio_e_a_aba_chama_por_ela():
     aba = (RAIZ / "painel" / "src" / "telas" / "AdminRelatoriosPdf.tsx").read_text(encoding="utf-8")
     assert ".claude/skills/relatorio-trafego/SKILL.md" in aba
     assert 'codigo: "trafego"' in (RAIZ / "painel" / "src" / "telas" / "AdminConfiguracoes.tsx").read_text(encoding="utf-8")
+
+
+def test_esperar_so_volta_quando_o_servidor_terminou(monkeypatch, capsys):
+    """Dono, 28/12: o comando é copiado na hora do pedido, com os números ainda sendo calculados."""
+    um = {"id": "a", "tipo": "trafego", "escritorio": "Conta", "de": "2026-12-19", "ate": "2026-12-25", "erro": None}
+    vezes = iter([[um | {"situacao": "na_fila"}], [um | {"situacao": "gerando"}], [um | {"situacao": "aguardando_analise"}]])
+
+    class Con:
+        async def close(self): pass
+
+    async def conectar(): return Con()
+    async def listar(_con): return next(vezes)
+    monkeypatch.setattr(rt, "conectar", conectar)
+    monkeypatch.setattr(rt.banco, "listar", listar)
+    asyncio.run(rt.esperar(None, passo=0))
+    assert "Conta" in capsys.readouterr().out and next(vezes, None) is None
 
 
 def test_colunas_da_conversa_existem_na_tabela_de_verdade():

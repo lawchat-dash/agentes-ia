@@ -10,7 +10,7 @@ as conversas e escrever uma análise que faça o cliente mudar algo na semana se
 faz os anúncios dele: sem jargão, sem enfeite.
 
 ## O que não se faz
-- Nada vai para o cliente por aqui. Você grava a análise; a equipe lê na aba, fecha e envia.
+- Nada vai para o cliente por aqui. Você grava a análise e a equipe baixa o PDF na aba. Não há tela de edição: o texto tem de sair pronto.
 - Não gastar API paga (GPT ou outra). Você e os seus agentes fazem tudo.
 - Não levar conversa, nome, telefone ou texto de lead para pesquisa, site ou serviço externo, nem para o relatório.
 - Não escrever em outra tabela nem mudar número: o único comando que grava é `gravar <id> --sim`.
@@ -28,7 +28,8 @@ git -C .claude/worktrees/relatorio-claude checkout -q --detach origin/main
 Se o último comando reclamar de arquivo mudado, pare e avise: não descarte nada. Rode tudo dentro dessa cópia, com o Python do `.venv` da
 pasta principal. O script acha o `.env.producao` sozinho; nunca abra, copie ou mostre esse arquivo.
 
-1. `python scripts/relatorio_trafego.py listar` mostra os que esperam. Vários: faça um cliente por vez, do começo ao fim.
+1. `python scripts/relatorio_trafego.py esperar` (ou `esperar <id>`, se o pedido diz qual) espera o servidor terminar de gerar e mostra os que faltam analisar. Se disser que ainda está gerando, rode de novo.
+   Vários: faça um cliente por vez, do começo ao fim, gravando cada um antes de abrir o próximo. Não pare para perguntar: quem pediu só quer baixar o PDF depois.
 2. `python scripts/relatorio_trafego.py preparar <id>` monta `dados/relatorios/<id>/`:
    - `numeros.md`: tudo o que o relatório sabe. Leia inteiro primeiro.
    - `criativos/NN_<chave>.jpg` e `NN_<chave>_quadros.jpg` (nove quadros do vídeo, da esquerda para a direita, de cima para baixo; os três primeiros são os 3 segundos iniciais).

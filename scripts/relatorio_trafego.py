@@ -5,6 +5,7 @@ recebe o material (números, imagens, quadros dos vídeos, conversas sem nome e 
 manda no jeito de analisar é a skill .claude/skills/relatorio-trafego. Nada é enviado a lead nem a cliente.
 
   python scripts/relatorio_trafego.py listar                 os que esperam o Claude
+  python scripts/relatorio_trafego.py esperar [<id>]         espera o servidor terminar de gerar (até 9 min) e lista
   python scripts/relatorio_trafego.py preparar <id>          monta dados/relatorios/<id>/
   python scripts/relatorio_trafego.py conferir <id>          confere analise.json: tamanho, números e regras da OAB e do Meta
   python scripts/relatorio_trafego.py previa <id>            gera previa.pdf aqui, para olhar página por página
@@ -265,6 +266,31 @@ async def listar() -> None:
         print(f"{r['id']}  {r['escritorio']}  {r['de']} a {r['ate']}  {x.get('leads')} leads, {x.get('contratos')} contratos")
 
 
+async def esperar(id_relatorio: str | None, minutos: float = 9, passo: float = 8) -> None:
+    """O comando é copiado assim que se pede o relatório: o Claude pode chegar antes de os números ficarem prontos."""
+    con = await conectar()
+    try:
+        fim = asyncio.get_running_loop().time() + minutos * 60
+        while True:
+            todos = [r for r in await banco.listar(con) if r["tipo"] == "trafego" and id_relatorio in (None, r["id"])]
+            if id_relatorio and not todos:
+                raise SystemExit("Não achei este relatório. Ele pode ter sido excluído na tela.")
+            gerando = [r for r in todos if r["situacao"] in ("na_fila", "gerando")]
+            if not gerando:
+                break
+            if asyncio.get_running_loop().time() >= fim:
+                print(f"Ainda gerando: {len(gerando)}. Rode esperar de novo.")
+                return
+            await asyncio.sleep(passo)
+    finally:
+        await con.close()
+    for r in todos:
+        if r["situacao"] == "erro":
+            print(f"NÃO GEROU  {r['id']}  {r['escritorio']}: {r['erro']}")
+        elif r["situacao"] == "aguardando_analise" or id_relatorio:
+            print(f"{r['id']}  {r['escritorio']}  {r['de']} a {r['ate']}  {banco.SITUACOES[r['situacao']]}")
+
+
 async def preparar(id_relatorio: str) -> None:
     con = await conectar()
     try:
@@ -367,15 +393,15 @@ def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("comando", choices=("listar", "preparar", "conferir", "previa", "gravar"))
+    p.add_argument("comando", choices=("listar", "esperar", "preparar", "conferir", "previa", "gravar"))
     p.add_argument("id", nargs="?")
     p.add_argument("--sim", action="store_true")
     x = p.parse_args()
-    if x.comando != "listar" and not re.fullmatch(r"[0-9a-f-]{36}", x.id or ""):
+    if (x.comando not in ("listar", "esperar") or x.id) and not re.fullmatch(r"[0-9a-f-]{36}", x.id or ""):
         p.error("diga o id do relatório")
     if x.comando == "conferir":
         sys.exit(0 if conferir(x.id) else 1)
-    asyncio.run({"listar": listar, "preparar": lambda: preparar(x.id), "previa": lambda: previa(x.id), "gravar": lambda: gravar(x.id, x.sim)}[x.comando]())
+    asyncio.run({"listar": listar, "esperar": lambda: esperar(x.id), "preparar": lambda: preparar(x.id), "previa": lambda: previa(x.id), "gravar": lambda: gravar(x.id, x.sim)}[x.comando]())
 
 
 if __name__ == "__main__":
