@@ -8,6 +8,7 @@ import { DemoAnimada } from "@/components/common/DemoAnimada";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import tramitaLogo from "@/assets/tramitasign-logo.png";
 import { temaDoGuia } from "./AtivacaoGuiada";
+import { ContratosPorCaso } from "./ContratosPorCaso";
 import "./ativacaoGuiada.css";
 import "./tramitaSign.css";
 
@@ -17,7 +18,7 @@ const PAGINA_CHAVES = "https://planilha.tramitacaointeligente.com.br/api/chaves"
 const LARANJA: [string, string] = ["#E08A3C", "#C2571F"];     // a cor da Tramitação, em qualquer produto (dono, 22/12)
 
 interface Ligacao { variavel: string; campo: string; valor?: string | null }
-interface ModeloSalvo { id_modelo: string; nome: string; mapeamento?: Ligacao[] }
+interface ModeloSalvo { id_modelo: string; nome: string; casos?: Record<string, unknown>; mapeamento?: Ligacao[] }
 interface Contrato { modelo: ModeloSalvo | null; padrao: ModeloSalvo | null; id_usuario: string | null }
 interface Livre { nome: string; rotulo: string; tipo: string; opcoes: string[]; campo: string | null }
 interface Campos { livres: Livre[]; do_cliente: { nome: string; rotulo: string; campo: string | null }[]; erros: string[]; campos: Record<string, string> }
@@ -32,7 +33,7 @@ export function useAssinador(idAtivado?: string | null) {
       let modelo: string | null = null;
       if (tramita?.tem_segredo) {
         const c = await api<Contrato>(`/integracoes/tramitasign/contrato${idAtivado ? `?id_ativado=${encodeURIComponent(idAtivado)}` : ""}`).catch(() => null);
-        modelo = c?.modelo?.nome ?? c?.padrao?.nome ?? null;
+        modelo = c?.modelo?.casos ? `${Object.keys(c.modelo.casos).length} contratos, um para cada caso` : c?.modelo?.nome ?? c?.padrao?.nome ?? null;
       }
       setEstado({ assinador: r?.assinador ?? "zapsign", zapsign: r?.integracoes?.zapsign ?? null, tramitasign: tramita, modelo });
     } catch { /* sem leitura: a tela segue como estava, com a ZapSign */ }
@@ -213,11 +214,12 @@ function Conectar({ idAtivado, nomeProduto, aoSalvo }: { idAtivado?: string | nu
   const salvar = async () => {
     setOcupado("salvar"); setErro(null);
     try {
-      const r = await enviar<{ modelo: ModeloSalvo; aviso_de_assinatura: string | null }>(`/integracoes/tramitasign/contrato${alvo}`, {
+      const r = await enviar<{ modelo: ModeloSalvo; aviso_de_assinatura: string | null; nao_trocou?: string | null }>(`/integracoes/tramitasign/contrato${alvo}`, {
         ids_modelos: escolhidos, id_usuario: usuario,
         mapeamento: campos!.livres.map((v) => ({ variavel: v.nome, campo: ligacoes[v.nome].campo, valor: ligacoes[v.nome].campo === "@fixo" ? ligacoes[v.nome].valor.trim() : null })),
       }, "PUT");
-      if (r.aviso_de_assinatura) toast.warning(`Contrato salvo. O aviso automático de assinatura não ligou: ${r.aviso_de_assinatura} A IA confere a cada 30 minutos.`);
+      if (r.nao_trocou) toast.warning(`Contrato salvo. ${r.nao_trocou}`);
+      else if (r.aviso_de_assinatura) toast.warning(`Contrato salvo. O aviso automático de assinatura não ligou: ${r.aviso_de_assinatura} A IA confere a cada 30 minutos.`);
       else toast.success("Contrato salvo", { description: "Os próximos contratos saem pelo TramitaSign." });
       aoSalvo(r.modelo.nome);
     } catch (e) { setErro((e as Error).message); } finally { setOcupado(""); }
@@ -241,6 +243,7 @@ function Conectar({ idAtivado, nomeProduto, aoSalvo }: { idAtivado?: string | nu
           </div>}
         </div></div>
 
+        <ContratosPorCaso provedor="tramitasign" idAtivado={lista ? idAtivado : null} versao={final ?? ""} aoSalvo={(nome) => aoSalvo(nome)}>
         <div className={`f8 ${!lista ? "espera" : escolhidos.length ? "feito" : "agora"}`}><span className="ag-n">{escolhidos.length ? "✓" : "2"}</span><div className="f8-c">
           <b>Escolha o que o lead assina</b><small>Marque na ordem em que os documentos devem aparecer.</small>
           {!lista ? <div className="vazio8">Aparece depois de conectar a chave</div>
@@ -287,6 +290,7 @@ function Conectar({ idAtivado, nomeProduto, aoSalvo }: { idAtivado?: string | nu
             <button type="button" className="ag-btn verde" disabled={!pronto || !!ocupado} onClick={() => void salvar()}>{ocupado === "salvar" ? girando : <Check size={15} />}Salvar e usar o TramitaSign</button>
           </>}
         </div></div>
+        </ContratosPorCaso>
       </div>
     </Cartao>
   );

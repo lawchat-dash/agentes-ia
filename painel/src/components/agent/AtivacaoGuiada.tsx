@@ -14,6 +14,7 @@ import { parseGradient, getCategoryGradient } from "@/data/categories";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import zapsignLogo from "@/assets/zapsign-logo.png";
 import "./ativacaoGuiada.css";
+import { ContratosPorCaso } from "./ContratosPorCaso";
 import { useNumerosExtras } from "./NumerosExtrasAgente";
 
 // "Testar" saiu da barra (pedido do dono, 09/12): o teste pelo celular virou opcional, aberto pela tela de Ligar
@@ -548,6 +549,16 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
     }
   };
 
+  /** BPC: a tela dos três campos já gravou os modelos; falta o aviso de assinatura e o resumo que o produto guarda. */
+  const salvouPorCaso = async (nome: string, idPrincipal: string) => {
+    const aviso = await conectarAvisoAssinatura();
+    if (aviso.error) toast.warning(`Contrato salvo, mas o aviso de assinatura não foi conectado: ${aviso.error}`);
+    await aoSalvarIntegracao({ enabled: true, template_id: idPrincipal, templates: modelos ?? [], synced_at: new Date().toISOString(), pos_assinatura: { etapa: "concluido" } });
+    setSalvo(nome);
+    aoSalvo(nome);
+    aoConcluir?.(nome);
+  };
+
   const temConta = conta.temToken || (modelos?.length ?? 0) > 0;
   // Conta que já tem token (ex.: ativando o segundo produto): não precisa do passo a passo nem do vídeo.
   const [trocando, setTrocando] = useState(false);
@@ -611,6 +622,7 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
                   </button>
                 )}
               </div></div>
+            <ContratosPorCaso provedor="zapsign" idAtivado={conta.temToken ? idAtivado : null} aoSalvo={salvouPorCaso}>
             <div className={`f8 ${modeloSel && linhas ? "feito" : passo1Feito ? "agora" : "espera"}`}><span className="ag-n">{modeloSel && linhas ? "✓" : "2"}</span><div className="f8-c">
               <b>Escolha o modelo que você criou</b><small>Escolha o contrato deste agente ({nomeProduto}).</small>
               {modelos && modelos.length > 0 ? (
@@ -643,6 +655,7 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
                 </>)}
               {!linhas && salvo && <div className="salvo8"><Check size={15} /><b>Salvo!</b> O agente {nomeProduto} manda o "{salvo}". Escolha outro modelo só se quiser trocar.</div>}
             </div></div>
+            </ContratosPorCaso>
             </div>
           </div>
         </div>

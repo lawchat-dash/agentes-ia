@@ -643,6 +643,8 @@ class Atendimento:
             acoes.append({"tipo": "nota", "chave_unica": f"{lead.id}:nota:lead_suspeito:{carimbo}",
                           "dados": {"texto": veredito.nota()}})
         await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=acoes)
+        from app.webhooks import registro as webhooks
+        await webhooks.da_suspeita(self.repo, escritorio.id, lead.id, suspeito.MOTIVO, carimbo)
 
     async def _marcar_midia_pendente(self, id_mensagem: str) -> None:
         """Marca no banco que a mídia desta mensagem está sendo lida (outro servidor ou um reinício enxergam)."""
@@ -1728,6 +1730,10 @@ class Atendimento:
                         await self._nota_de_problema(escritorio, lead, motivo, agente.nome, inteiro=True)
                     else:
                         await self._nota_de_problema(escritorio, lead, motivo, motivo)
+                if motivo == "etapa_terminal" and (aviso := await self._corrigiu_depois_de_assinar(lead, pendentes)):
+                    await self._nota_de_problema(escritorio, lead, "contrato_de_outro_caso", aviso, inteiro=True)
+            elif motivo == "lead_encerrado" and (aviso := await self._corrigiu_depois_de_assinar(lead, pendentes)):
+                await self._nota_de_problema(escritorio, lead, "contrato_de_outro_caso", aviso, inteiro=True)
             elif motivo == "lead_pausado" and lead.motivo_estado == self.DESATIVADA_PELA_EQUIPE:
                 await self._nota_ia_desativada(escritorio, agente, lead, modo)
             elif motivo == "horario_da_equipe":
@@ -1968,6 +1974,9 @@ class Atendimento:
             # então a nota não pode dizer que ela saiu nem leva a ficha de passagem.
             sem_pausa = (evento.get("detalhe") or {}).get("pausa") is False
             ficha_do_caso = saida.ficha if self._e_passagem(evento["tipo"]) and not sem_pausa else None
+            if evento["tipo"] == "sinal_contrato_manual" and (por_que := saida.contexto.get("motivo_do_contrato")):
+                # Contrato que o sistema passou para a equipe (curador, não decide por si): a nota diz por quê, antes da ficha.
+                ficha_do_caso = "📄 Por que o contrato é da equipe: " + por_que + ("\n\n" + ficha_do_caso if ficha_do_caso else "")
             notas.append((evento["tipo"], evento.get("descricao") or "", ficha_do_caso, sem_pausa))
 
         async def eventos_e_notas() -> None:
@@ -2143,15 +2152,18 @@ class Atendimento:
         """O lead terminou de mandar os dados do contrato (todos os obrigatórios válidos): nota organizada no atendimento,
         uma vez por conjunto de dados (se ele corrigir algo, sai outra com o dado novo)."""
         from app.contrato import dados as cdados
+        from app.contrato import escolha
         brutos = cdados.dados_dos_fatos(saida.fatos_depois or {})
         if not brutos.get("nome") or not brutos.get("cpf"):
             return
-        dados, erros = cdados.validar_dados(brutos, lead.telefone, await self._obrigatorios_do_contrato(escritorio, agente),
-                                            fatos=saida.fatos_depois or {})
+        obrigatorios, modelos = await self._contrato_do_agente(escritorio, agente)
+        dados, erros = escolha.conferir(saida.fatos_depois or {}, lead.telefone, obrigatorios, modelos)
         if erros:
             return
-        await self._nota_interna(escritorio, lead, f"{lead.id}:nota:dados_contrato:{cdados.hash_dados(dados)[:16]}",
-                                 cdados.nota_dos_dados(dados))
+        nota = cdados.nota_dos_dados(dados)
+        if caso := escolha.NOMES.get(dados.get("caso", "")):
+            nota += f"\n\n📄 Contrato deste caso: {caso}"
+        await self._nota_interna(escritorio, lead, f"{lead.id}:nota:dados_contrato:{cdados.hash_dados(dados)[:16]}", nota)
 
     async def _etiqueta_do_agente(self, escritorio: Escritorio, agente: Agente, lead: Lead) -> None:
         """Etiqueta do agente no contato (ideia do dono, 06/12: "🦺 Júlia · Auxílio-Acidente"), na 1ª resposta da IA ao
@@ -2296,7 +2308,7 @@ class Atendimento:
         return progresso_ia.progresso(
             codigo_etapa=etapa, produto=agente.produto, config_agente=getattr(entrada.produto, "config", None) or {},
             fatos=saida.fatos_depois or {}, telefone=(entrada.fatos_sistema or {}).get("telefone"),
-            obrigatorios_contrato=entrada.obrigatorios_contrato)["faltam"]
+            obrigatorios_contrato=entrada.obrigatorios_contrato, modelos_contrato=getattr(entrada, "modelos_contrato", None))["faltam"]
 
     def _por_ficha(self, agente: Agente, entrada: cerebro.Entrada, saida: cerebro.Saida) -> None:
         """B2. Ficha do caso na passagem para humano: vai em saida.ficha, no detalhe dos eventos de passagem ("ficha",
@@ -2377,6 +2389,8 @@ class Atendimento:
             motivo_estado=saida.motivo_estado, situacao=saida.situacao, sinais=saida.sinais,
             intencoes=saida.intencoes,
         )
+        from app.webhooks import registro as webhooks          # 27/12: sistema do escritório (nunca levanta erro)
+        await webhooks.do_turno(self.repo, escritorio.id, agente, lead, id_turno, saida, gatilhos, modo)
         entrada_do_importado = modo == "producao" and await self._entrada_do_importado(lead, id_turno, saida)
         if not gatilhos and not entrada_do_importado:
             return
@@ -2455,17 +2469,25 @@ class Atendimento:
         if modo == "laboratorio" or not (agente.config.get("funcoes") or {}).get("contrato_zapsign"):
             return
         from app.contrato import dados as cdados
+        from app.contrato import escolha
 
         acoes: list[dict[str, Any]] = []
+        if mudou := saida.contexto.get("caso_do_contrato_mudou"):
+            # O lead corrigiu a idade com o link na mão (app/cerebro/caso_do_contrato.py): o contrato errado deixa de valer já.
+            acoes.append({"tipo": "largar_contrato", "chave_unica": f"{lead.id}:{id_turno}:largar_contrato",
+                          "dados": {"caso": mudou["para"] if mudou["para"] in escolha.NOMES else "", "motivo": mudou["motivo"]}})
         if saida.motivo == "dados_confirmados":
             # Mesmos campos obrigatórios que a ação gerar_contrato usa: com o padrão, um modelo que exige e-mail
             # enfileirava sempre a mesma chave (descartada) e o lead sem e-mail nunca recebia link nem ia à equipe.
-            dados, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), lead.telefone,
-                                                await self._obrigatorios_do_contrato(escritorio, agente),
-                                                fatos=saida.fatos_depois)
-            if not erros:
+            # Agente com 2 ou 3 modelos: `dados` já leva o caso (criança, adulto, a rogo), que escolhe o modelo na geração.
+            obrigatorios, modelos = await self._contrato_do_agente(escritorio, agente)
+            dados, erros = escolha.conferir(saida.fatos_depois, lead.telefone, obrigatorios, modelos)
+            if not erros or any(e.campo == escolha.EQUIPE for e in erros):
+                # Caso da equipe (curador, não decide por si): a ação não gera, avisa a equipe com o motivo.
                 hash_dados = cdados.hash_dados(dados)
-                acoes.append({"tipo": "gerar_contrato", "chave_unica": f"{lead.id}:contrato:{hash_dados}",
+                # 10 anos, 19 e de novo 10: volta aos dados de um contrato já largado, e a chave igual seria descartada.
+                do_turno = f":{id_turno}" if modelos and not erros and await self._contrato_largado(lead.id, hash_dados) else ""
+                acoes.append({"tipo": "gerar_contrato", "chave_unica": f"{lead.id}:contrato:{hash_dados}{do_turno}",
                               "dados": {"dados": dados, "hash": hash_dados}})
             else:
                 # Dado faltando ou inválido para o modelo do agente: pede a correção ao lead (qualquer produto; no clássico
@@ -2488,11 +2510,16 @@ class Atendimento:
 
     async def _obrigatorios_do_contrato(self, escritorio: Escritorio, agente: Agente) -> tuple[str, ...]:
         """Campos obrigatórios do modelo de contrato do agente (o mesmo que a ação gerar_contrato escolhe), ou o padrão."""
-        from app.acoes import Executor
-        from app.contrato import dados as cdados
+        return (await self._contrato_do_agente(escritorio, agente))[0]
 
-        modelo = Executor._modelo_do_contrato(await self.repo.config_zapsign(escritorio.id), str(agente.id or ""))
-        return tuple((modelo or {}).get("obrigatorios") or cdados.OBRIGATORIOS_PADRAO)
+    async def _contrato_do_agente(self, escritorio: Escritorio, agente: Agente) -> tuple[tuple[str, ...], dict[str, Any]]:
+        """(campos obrigatórios, modelos por caso). O segundo vem vazio no agente com um modelo só (app/contrato/escolha.py)."""
+        from app.cerebro.catalogo import contrato_por_caso
+        from app.contrato import escolha
+
+        config, id_agente = await self.repo.config_zapsign(escritorio.id), str(agente.id or "")
+        return escolha.obrigatorios_do_agente(config, id_agente), \
+            escolha.modelos_por_caso(config, id_agente, contrato_por_caso(agente.config))
 
     @staticmethod
     async def _enriquecer_por_cep(fatos: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2610,6 +2637,7 @@ class Atendimento:
         "sinal": "🔔 O lead precisa de atenção da equipe ({detalhe}). A IA saiu da conversa: responda manualmente.",
         # Dono (14/12): a IA não manda nada a quem não sabe ler; a nota diz isso e pede o atendimento por áudio.
         "sinal_nao_sabe_ler": "📵 Lead não sabe ler: a IA não enviou mensagem e saiu da conversa. Responda por áudio.",
+        "contrato_de_outro_caso": "⚠️ Atenção: {detalhe}.",
         "sinal_sem_pausa": "🔔 Atenção da equipe: o lead {detalhe}. A IA segue a conversa; acompanhe por aqui.",
         # Leva 1 (25/11): passagens decididas pelo código (B3, B6, B7), sempre com a ficha do caso.
         "formato_invalido": "⚠️ A IA respondeu fora do formato e saiu da conversa (o lead recebeu a mensagem padrão). "
@@ -3027,7 +3055,7 @@ class Atendimento:
         """Tudo o que o turno lê do banco antes da IA, ao mesmo tempo (antes: ~9 idas em fila). Cada resultado pode ser
         a exceção da leitura: quem usa decide (_valor sobe o erro; a base cai no conhecimento da config, como antes)."""
         funcoes = agente.config.get("funcoes") or {}
-        nomes = ("consumo", "historico", "fatos", "fatos_sistema", "comeco", "base", "obrigatorios", "credito",
+        nomes = ("consumo", "historico", "fatos", "fatos_sistema", "comeco", "base", "contrato", "credito",
                  "midias_roteiro")
         credito = getattr(self.repo, "credito_restante", None)
         # Áudios dinâmicos (migração 021): a mídia de hoje de cada marcador do roteiro (agente do catálogo com produto).
@@ -3041,7 +3069,7 @@ class Atendimento:
             self.repo.fatos_do_sistema(lead.id),
             memoria.ler_comeco(self.repo, lead.id),
             self._ler_base(agente),
-            self._obrigatorios_do_contrato(escritorio, agente) if funcoes.get("contrato_zapsign") else self._nada(None),
+            self._contrato_do_agente(escritorio, agente) if funcoes.get("contrato_zapsign") else self._nada(None),
             credito(escritorio.id) if (consumo and credito) else self._nada(None),     # créditos acabando: nota
             midias(escritorio.id, str(id_produto)) if (midias and id_produto) else self._nada({}),
             return_exceptions=True)
@@ -3073,6 +3101,35 @@ class Atendimento:
                         and "?" in str(getattr(m, "texto", "") or "") and getattr(m, "enviada_em", None)), default=None)
         return bool(envios) and pergunta is not None and len(envios) == len(pendentes) and max(envios) < pergunta
 
+    async def _contrato_do_lead(self, id_lead: str) -> dict[str, Any] | None:
+        """O contrato que está com o lead: de qual caso é e quem assina (só no agente com mais de um modelo)."""
+        ler = getattr(self.repo, "contrato_do_lead", None)
+        return await ler(id_lead) if ler else None
+
+    async def _contrato_largado(self, id_lead: str, hash_dados: str) -> bool:
+        ler = getattr(self.repo, "contrato_largado", None)
+        return bool(await ler(id_lead, hash_dados)) if ler else False
+
+    async def _corrigiu_depois_de_assinar(self, lead: Lead, pendentes: list[Any]) -> str:
+        """Já assinou e agora diz outra idade ("na verdade ele tem 19"): a IA não atende mais, mas a equipe precisa saber que o
+        contrato assinado é do caso errado. "" = nada a avisar."""
+        from app.cerebro import leitura_do_caso
+        from app.contrato import escolha
+
+        try:
+            falas = [m.para_a_ia() for m in pendentes if m.para_a_ia() and not m.para_a_ia().startswith("[")]
+            lida = leitura_do_caso.ler(leitura_do_caso.perguntado([]), falas, {}).get("beneficiario_idade")
+            contrato = await self._contrato_do_lead(lead.id) if lida else None
+        except Exception:                                # aqui a IA já não atende: um aviso a menos nunca derruba o turno
+            log.exception("não deu para conferir o contrato assinado do lead %s", lead.id)
+            return ""
+        if not contrato or contrato["situacao"] != "assinado" or not contrato["com_caso"]:
+            return ""
+        if (lida[0] < 18) == (contrato["caso"] == "crianca"):
+            return ""
+        return (f"o lead já assinou o contrato de {escolha.NOMES[contrato['caso']]} e agora falou em {lida[0]} anos. Confira a idade "
+                "de quem vai receber: se for essa, o contrato precisa ser refeito")
+
     async def _montar_entrada(self, escritorio: Escritorio, agente: Agente, lead: Lead,
                               etapa: str, pendentes: list[Any], lidos: dict[str, Any] | None = None) -> cerebro.Entrada:
         if lidos is None:
@@ -3094,6 +3151,7 @@ class Atendimento:
         modelo_supervisor = supervisor.modelo() if (not self.config.modelo_falso and pool is not None
                                                     and agente.config.get("supervisor") is not False
                                                     and await supervisor.ativo(pool)) else None
+        obrigatorios_contrato, modelos_contrato = self._valor(lidos["contrato"]) or (None, None)
         return cerebro.Entrada(
             modelo_supervisor=modelo_supervisor,
             escritorio=escritorio.nome,
@@ -3117,8 +3175,9 @@ class Atendimento:
             comeco_conversa=self._valor(lidos["comeco"]),
             temperatura=agente.config.get("temperatura") if agente.produto == "catalogo" else None,
             enriquecer=self._enriquecer_por_cep if (agente.config.get("funcoes") or {}).get("buscar_cep") else None,
-            obrigatorios_contrato=self._valor(lidos["obrigatorios"])
-                                  if (agente.config.get("funcoes") or {}).get("contrato_zapsign") else None,
+            obrigatorios_contrato=obrigatorios_contrato,
+            modelos_contrato=modelos_contrato or None,
+            contrato_atual=await self._contrato_do_lead(lead.id) if modelos_contrato else None,
             modelo_auditor=None if (self.config.modelo_falso or agente.config.get("auditor") is False)
                            else (modelos.get("auditor") or os.environ.get("AGENTESIA_MODELO_AUDITOR", "gpt-6-luna")),
             # Verificador antes do envio (11/12): pergunta que o lead já respondeu não sai. `verificador: false` desliga.

@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 NOMES = {"zapsign": "ZapSign", "tramitasign": "TramitaSign"}
-_SO_DA_ZAPSIGN = ("modelos", "ambiente", "webhook_id", "webhook_em", "webhook_final", "modelos_na_conta")
+_SO_DA_ZAPSIGN = ("modelos", "ambiente", "webhook_id", "webhook_em", "webhook_final", "modelos_na_conta", "testemunhas")
 SQL_CONFIGS = "select tipo, config from agentesia_integracoes where id_escritorio = $1::uuid and tipo in ('zapsign', 'tramitasign')"
 
 

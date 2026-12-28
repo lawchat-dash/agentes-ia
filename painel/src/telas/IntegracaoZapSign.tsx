@@ -6,7 +6,7 @@ import { Alerta, MolduraOpcional, Situacao, useAcao, useAvisar } from "../compon
 import "./zapsign.css";
 
 interface Ligacao { variavel: string; campo: string; valor?: string }
-interface ModeloContrato { id_modelo: string; nome: string; padrao: boolean; mapeamento: Ligacao[]; obrigatorios?: string[]; id_agente?: string | null; id_ativado?: string | null }
+interface ModeloContrato { id_modelo: string; nome: string; padrao: boolean; mapeamento: Ligacao[]; obrigatorios?: string[]; casos?: Record<string, unknown>; id_agente?: string | null; id_ativado?: string | null }
 interface Integracao { situacao: string; final_segredo: string | null; config: Record<string, any>; erro: string | null }
 interface AgenteTela { id: string; nome: string; situacao: string; numero_canal?: string | null; funcoes?: Record<string, boolean> }
 interface Leitura { modelos: { id: string; nome: string }[]; variaveis?: string[]; campos: Record<string, string>; mapeamento_padrao: Ligacao[] }
@@ -199,7 +199,7 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
                         <small>{a.numero_canal ? formatarNumero(a.numero_canal) : "Sem número"}{a.situacao !== "ativo" ? ` · ${a.situacao}` : ""}</small></div>
                       <span className="zs-seta">→</span>
                       <div className="zs-agente-contrato">
-                        {m ? <><b title={m.nome}>{m.nome}</b><span className={`zs-etq${origem === "proprio" ? " ok" : ""}`}>{origem === "proprio" ? "do produto" : "padrão do escritório"}</span></>
+                        {m ? <><b title={m.nome}>{m.casos ? `${Object.keys(m.casos).length} contratos, um para cada caso` : m.nome}</b><span className={`zs-etq${origem === "proprio" ? " ok" : ""}`}>{origem === "proprio" ? "do produto" : "padrão do escritório"}</span></>
                           : origem === "desligado" ? <><b className="cinza">Contrato desligado</b><span className="zs-etq">a equipe envia</span></>
                           : <><b className="cinza">Nenhum modelo</b><span className="zs-etq aviso">escolha abaixo</span></>}
                       </div>

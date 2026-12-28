@@ -136,6 +136,15 @@ class TramitaFalso:
                 "signers": [{"id": f"signer_{self.numero}", "uuid": f"00000000-0000-4000-8000-{self.numero:012d}", "full_name": cliente["name"], "phone_number": cliente.get("phone_mobile"),
                              "all_documents_signed": False, "viewed_documents_count": 0, "last_viewed_documents_at": None, "signature_link": None}],
                 "documents": [{"id": "sigdoc_1", "order": 1, "block_id": e["block_id"], "failure_reason": None}]}
+            for n, t in enumerate(e["signers"][1:], start=2):     # testemunhas do contrato a rogo: usuários da conta
+                quem = next((u for u in self.usuarios if u["id"] == t.get("user_id")), None)
+                if not quem:
+                    del self.envelopes[self.numero]
+                    return 422, {"errors": {"signers": ["usuário inválido"]}}
+                self.envelopes[self.numero]["signers"].append({
+                    "id": f"signer_{self.numero}_{n}", "uuid": f"00000000-0000-4000-9000-{self.numero:08d}{n:04d}", "full_name": quem["name"],
+                    "signature_type": t.get("signature_type"), "all_documents_signed": False, "viewed_documents_count": 0,
+                    "last_viewed_documents_at": None, "signature_link": None})
             return 201, {"envelope": self.envelopes[self.numero]}
         ident, _, resto = caminho.removeprefix("v2/assinaturas/").partition("/")
         e = self.envelopes.get(int(ident))

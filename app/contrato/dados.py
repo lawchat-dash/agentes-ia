@@ -66,6 +66,13 @@ CAMPOS: dict[str, str] = {
 }
 OBRIGATORIOS_PADRAO = ("nome", "cpf", "endereco", "numero", "bairro", "cidade", "estado", "cep")
 
+# Contrato a rogo (27/12): quem recebe não sabe ou não consegue ler e assinar, e outra pessoa assina no lugar. Fora de
+# CAMPOS de propósito: CAMPOS entra no extrator e na tela de todos os produtos; estes só valem para o agente que tem mais de
+# um modelo de contrato (app/contrato/escolha.py).
+CAMPOS_A_ROGO: dict[str, str] = {"rogo_nome": "rogo_nome", "rogo_cpf": "rogo_cpf", "rogo_parentesco": "rogo_parentesco"}
+# As duas testemunhas são pessoas do escritório, cadastradas uma vez na tela; a IA nunca pergunta delas ao lead.
+CAMPOS_DAS_TESTEMUNHAS = ("testemunha1_nome", "testemunha1_cpf", "testemunha2_nome", "testemunha2_cpf")
+
 PEDIR = {
     "nome": "seu nome completo", "cpf": "o seu CPF", "endereco": "o nome da sua rua ou avenida",
     "numero": "o número da sua casa", "bairro": "o seu bairro", "cidade": "a sua cidade",
@@ -78,6 +85,20 @@ PEDIR = {
     "nacionalidadedomenor": "a nacionalidade do(a) menor",
     "naturalidadedomenor": "a naturalidade do(a) menor (cidade onde nasceu)",
     "filiacaodomenor": "a filiação do(a) menor (nome do pai e da mãe)",
+}
+PEDIR_A_ROGO = {
+    "rogo_nome": "o nome completo de quem vai assinar por ele(a)",
+    "rogo_cpf": "o CPF de quem vai assinar por ele(a)",
+    "rogo_parentesco": "o parentesco de quem vai assinar por ele(a)",
+}
+# Contrato de um adulto combinado com outra pessoa (a filha pela mãe): os dados são de quem vai receber.
+PEDIR_DO_TITULAR = {
+    "nome": "o nome completo de quem vai receber o benefício", "cpf": "o CPF de quem vai receber o benefício",
+    "rg": "o RG de quem vai receber o benefício", "endereco": "o nome da rua ou avenida de quem vai receber o benefício",
+    "numero": "o número da casa de quem vai receber o benefício", "bairro": "o bairro de quem vai receber o benefício",
+    "cidade": "a cidade de quem vai receber o benefício",
+    "estado": "o estado de quem vai receber o benefício (a sigla, como MG ou SP)",
+    "cep": "o CEP de quem vai receber o benefício",
 }
 
 # Mapeamento padrão: os 22 nomes do modelo usado pela LawChat (texto exato da variável na ZapSign).
@@ -159,6 +180,38 @@ def campo_da_variavel(variavel: Any) -> str | None:
     return _SINONIMOS.get(curta) if curta != chave else None
 
 
+# "Rogado" é quem assina no lugar; "rogante", quem não sabe ou não consegue assinar (o titular). No contrato a rogo o
+# "representante" ou "responsável" do modelo também é quem assina no lugar.
+_QUEM_ASSINA_A_ROGO = re.compile(r"\ba rogo\b|\brogad[oa]\b|\bassina(?:nte)? (?:por|pel[oa]|no lugar)\b|\bem nome d[eoa]\b"
+                                 r"|\b(?:representante|responsavel|procurador[a]?)\b")
+_REPRESENTANTE = re.compile(r"\b(?:representante|responsavel|tutor[a]?|guardia[o]?|genitor[a]?)\b")
+_DO_ROGO = ((r"\bcpf\b", "rogo_cpf"), (r"\b(?:parentesco|vinculo|relacao)\b", "rogo_parentesco"),
+            (r"\b(?:nome|assina(?:nte)?|assinatura|rogad[oa]|quem|a rogo)\b", "rogo_nome"))
+_TITULAR = re.compile(r"\b(?:rogante|titular|contratante|outorgante|cliente|beneficiari[oa]|segurad[oa]|requerente)\b")
+
+
+def campo_da_variavel_do_caso(variavel: Any, uso: str) -> str | None:
+    """Como campo_da_variavel, para o modelo escolhido para um caso (tela dos três campos). Só ela conhece as variáveis do
+    contrato a rogo e das testemunhas, que não existem para quem tem um modelo só."""
+    chave = _chave_variavel(variavel)
+    if uso == "a_rogo":
+        if re.search(r"\btestemunhas?\b", chave):
+            n = "2" if re.search(r"\b(?:2|segunda|dois|duas|ii)\b", chave) else "1"
+            return f"testemunha{n}_cpf" if re.search(r"\bcpf\b", chave) else \
+                f"testemunha{n}_nome" if not re.search(r"\b(?:rg|endereco|telefone|e mail|email)\b", chave) else None
+        if _QUEM_ASSINA_A_ROGO.search(chave) or re.search(r"\b(?:parentesco|vinculo)\b", chave):
+            return next((campo for padrao, campo in _DO_ROGO if re.search(padrao, chave)), None)
+    if uso == "adulto" and _REPRESENTANTE.search(chave):
+        return None                      # adulto assina por ele mesmo: não há representante para preencher
+    if uso in ("adulto", "a_rogo") and re.search(r"\b(?:mae|pai)\b", chave) and re.search(r"\b(?:nome|cpf|rg)\b", chave):
+        return None                      # "nome da mãe" aqui é a filiação dele(a), não quem contrata
+    campo = campo_da_variavel(variavel)
+    if campo is None and _TITULAR.search(chave):
+        campo = next((c for padrao, c in _DE_QUEM_ASSINA if re.search(padrao, chave)), None)
+    # Titular adulto: "nome do(a) beneficiário(a)" é ele, não uma criança.
+    return _PROPRIO_DO_MENOR.get(campo or "", campo) if uso in ("adulto", "a_rogo") else campo
+
+
 TEXTOS = {
     "link": "Segue o link de contrato:\n{link}",
     # Link mandado logo depois do áudio e do vídeo de como assinar (o roteiro do agente tem a seção de mídias).
@@ -206,6 +259,8 @@ NOTAS_CAUSA = {
     "modelo_excluido": "o modelo de contrato que a IA usa foi excluído na ZapSign. Escolha o modelo novo em Integrações › ZapSign para a IA voltar a gerar contratos.",
     "dados_em_branco": "o contrato sairia com dado em branco. Complete o cadastro ou ajuste o modelo na ZapSign.",
     "sem_integracao": "não há chave da ZapSign ou modelo de contrato cadastrado para este escritório.",
+    # {caso} e {tem}: app/contrato/escolha.py motivo_sem_modelo
+    "sem_modelo_do_caso": "este agente tem mais de um modelo de contrato, mas nenhum para este caso.",
     "fora_do_ar": "a ZapSign não respondeu. O sistema vai tentar de novo sozinho.",
 }
 
@@ -214,6 +269,7 @@ NOTAS_CAUSA = {
 class CampoInvalido:
     campo: str
     pedir: str
+    pergunta: str = ""      # a pergunta inteira, quando "me passa {pedir}" não serve ("Quantos anos tem quem vai receber?")
 
 
 def _texto(valor: Any) -> str:
@@ -540,6 +596,8 @@ def nota_dos_dados(dados: dict[str, str]) -> str:
                      linha("Nacionalidade do menor", "nacionalidadedomenor"),
                      linha("Naturalidade do menor", "naturalidadedomenor"),
                      linha("Filiação do menor", "filiacaodomenor")) if x],
+        [x for x in (linha("✍️ Quem assina a rogo", "rogo_nome"), linha("CPF de quem assina a rogo", "rogo_cpf"),
+                     linha("Parentesco", "rogo_parentesco")) if x],
     ]
     return "\n\n".join("\n".join(b) for b in blocos if b)
 
@@ -592,6 +650,8 @@ def montar_variaveis(dados: dict[str, str], mapeamento: list[dict[str, str]], ag
 
 
 def pedir_correcao(erros: list[CampoInvalido]) -> str:
+    if erros and erros[0].pergunta:              # o que decide o modelo vem primeiro e sozinho
+        return erros[0].pergunta
     pedidos = [e.pedir for e in erros]
     if len(pedidos) == 1:
         return f"Para finalizar seu contrato, preciso confirmar uma informação: {pedidos[0]}. Pode me enviar novamente, por favor?"

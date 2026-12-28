@@ -277,7 +277,7 @@ class Conta:
 @pytest.fixture(autouse=True)
 def _sem_restos(monkeypatch):
     """O que foi lido da plataforma fica em memória: cada teste começa do zero, e nenhum vai à rede sem pedir."""
-    monkeypatch.delenv("AGENTESIA_SUPERVISAO_NOVA", raising=False)
+    monkeypatch.setenv("AGENTESIA_SUPERVISAO_NOVA", "0")
     monkeypatch.setattr(rotas_supervisao, "_conversas", {})
     monkeypatch.setattr(rotas_supervisao, "_proxima_rodada", {})
 
@@ -784,7 +784,7 @@ async def test_cliente_so_ve_a_versao_nova_depois_da_liberacao(ambiente, monkeyp
 
     # Todas as contas, segurando uma na tela de antes.
     await c.pool.execute("update agentesia_escritorios set config = config - 'supervisao' where id = $1", c.id)
-    monkeypatch.setenv("AGENTESIA_SUPERVISAO_NOVA", "1")
+    monkeypatch.delenv("AGENTESIA_SUPERVISAO_NOVA")                 # sem a variável: liberada
     assert await ver(visao) == {"disponivel": True, "padrao": "nova"}
     await c.pool.execute("update agentesia_escritorios set config = config || '{\"supervisao\": \"atual\"}' where id = $1", c.id)
     assert await ver(visao) == {"disponivel": False, "padrao": "atual"}

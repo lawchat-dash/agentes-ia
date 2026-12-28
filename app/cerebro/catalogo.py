@@ -18,7 +18,7 @@ from typing import Any
 
 from app.cerebro import auxilio_acidente as aa
 from app.cerebro import bpc_tod
-from app.cerebro import contexto, sinais as sinais_catalogo, triagem_bpc as triagem
+from app.cerebro import contexto, guia_do_caso, sinais as sinais_catalogo, triagem_bpc as triagem
 from app.cerebro.produto import DESCRICAO_INTENCOES_BASE, INTENCOES_BASE, EtapaDoProduto, esquema_extrator
 from app.contrato import dados as cdados
 
@@ -557,6 +557,12 @@ def familia_do_produto(config: dict[str, Any] | None) -> str:
     return "bpc_geral" if slug.startswith("bpc") else "previdenciario"
 
 
+def contrato_por_caso(config: dict[str, Any] | None) -> bool:
+    """O produto pode ter um modelo de contrato para criança, um para adulto e um a rogo: todos os de BPC, inclusive o Suspenso."""
+    familia = familia_do_produto(config)
+    return familia.startswith("bpc") or familia == "reativacao_bpc"
+
+
 def e_bpc(familia: str) -> bool:
     return familia.startswith("bpc")
 
@@ -836,6 +842,9 @@ class ProdutoCatalogo:
     # Papel do turno (turno.py preenche com para_o_papel). None = sem papel: o extrator vê todos os campos (como antes).
     papel_atual: str | None = None
     coleta_contrato: bool = True        # o papel do turno coleta o contrato (zapsign/buscar_cep): campos do contrato no extrator
+    # BPC com mais de um modelo de contrato (caso_do_contrato.preparar_produto). Vazio = um modelo só, tudo como sempre.
+    casos_do_contrato: tuple[str, ...] = ()
+    situacao_do_contrato: str = ""      # de quem são os dados, com o que já se sabe (guia_do_caso.situacao)
 
     @property
     def familia(self) -> str:
@@ -917,6 +926,10 @@ class ProdutoCatalogo:
         vistos += fatos_do_portao(self.config, self.papeis)
         # Fatos da família (com os que desqualificam): sempre, mesmo com o portão desligado.
         vistos += list(FATOS_DA_FAMILIA.get(self.familia, ()))
+        if self.casos_do_contrato:
+            do_caso = (*guia_do_caso.FATOS, *(guia_do_caso.FATOS_DO_ROGO if self.coleta_contrato else ()))
+            vistos += do_caso
+            conhecidos |= set(do_caso)
         if regra and regra.laudo_com_cid:
             vistos.append(triagem.FATO)
         vistos += list(bpc_tod.fatos_do_extrator(self.config))
@@ -947,10 +960,13 @@ class ProdutoCatalogo:
         linhas: list[str] = []
         if self.coleta_contrato:
             linhas.append("Campos possíveis (dados do contrato, só quando o lead disser claramente):")
-            linhas += [f"- {fato}: {cdados.PEDIR.get(campo, campo)}{GUIA_DO_CAMPO.get(fato, '')}"
-                       for campo, fato in cdados.CAMPOS.items()]
-            if assinante := GUIA_DO_ASSINANTE.get(self.familia):
-                linhas.append(assinante)
+            if self.casos_do_contrato:
+                linhas += guia_do_caso.linhas_do_contrato(self.situacao_do_contrato, GUIA_DO_CAMPO)
+            else:
+                linhas += [f"- {fato}: {cdados.PEDIR.get(campo, campo)}{GUIA_DO_CAMPO.get(fato, '')}"
+                           for campo, fato in cdados.CAMPOS.items()]
+                if assinante := GUIA_DO_ASSINANTE.get(self.familia):
+                    linhas.append(assinante)
         elif self._profissao_no_roteiro:
             linhas.append("- profissao: o trabalho do lead, só quando ele responde o que faz ou fazia (\"ajudante de "
                           "pedreiro\", \"motorista\", \"do lar\", \"desempregado\"), com as palavras dele. Carteira "
@@ -986,7 +1002,8 @@ class ProdutoCatalogo:
                           "deduza. Um \"não\" ou \"sim\" curto só vale para o fato que a ÚLTIMA pergunta da atendente "
                           "perguntou, exatamente; advogado de antes ou de outro caso = tem_advogado_no_caso nao):")
             guia = {**GUIA_DA_QUALIFICACAO, **(GUIA_DA_MATERNIDADE if self.familia == "salario_maternidade" else {}),
-                    **(GUIA_DA_REATIVACAO if self.familia == "reativacao_bpc" else {})}
+                    **(GUIA_DA_REATIVACAO if self.familia == "reativacao_bpc" else {}),
+                    **(guia_do_caso.GUIA if self.casos_do_contrato else {})}
             if regra := triagem_bpc(self.config):
                 guia[triagem.FATO] = regra.guia_do_extrator()
             guia.update(bpc_tod.guia_do_extrator(self.config))
@@ -994,7 +1011,9 @@ class ProdutoCatalogo:
             if e_bpc(self.familia) or self.familia == "reativacao_bpc":
                 linhas.append(GLOSSARIO_BPC)
                 linhas += bpc_tod.glossario(self.config)
-        linhas.append(sinais_catalogo.guia_do_extrator(self.beneficio, descricoes_dos_sinais(self.config)))
+        descricoes = {**({"contrato_manual": guia_do_caso.CONTRATO_MANUAL} if self.casos_do_contrato else {}),
+                      **descricoes_dos_sinais(self.config)}
+        linhas.append(sinais_catalogo.guia_do_extrator(self.beneficio, descricoes))
         linhas.append("Intenções:")
         linhas += [f"- {n}: {d}" for n, d in DESCRICAO_INTENCOES_BASE.items()]
         linhas.append("- recusou: diz de forma clara que não quer seguir com este atendimento (\"não quero nada\", \"deixa quieto\", "
@@ -1011,6 +1030,8 @@ class ProdutoCatalogo:
     def validar_valor(self, chave: str, valor: Any) -> Any | None:
         if chave == "nome":
             return nome_valido(valor)
+        if self.casos_do_contrato and chave in (*guia_do_caso.FATOS, *guia_do_caso.FATOS_DO_ROGO):
+            return guia_do_caso.validar_valor(chave, valor)
         if chave in FATOS_EXTRAS and chave in self.fatos_de_qualificacao:
             texto = str(valor or "").strip().lower()
             return texto if texto in FATOS_EXTRAS[chave] else None

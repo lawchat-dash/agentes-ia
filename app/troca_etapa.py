@@ -94,6 +94,8 @@ async def trocar_pela_equipe(pool: asyncpg.Pool, *, id_escritorio: str, id_lead:
             """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
                values ($1::uuid, $2::uuid, $3, $4, $5::jsonb) on conflict (chave_unica) do nothing""",
             id_escritorio, id_lead, acao["tipo"], acao["chave_unica"], json.dumps(acao["dados"], ensure_ascii=False))
+    from app.webhooks import registro as webhooks
+    await webhooks.dos_gatilhos(pool, id_escritorio, {"id": id_lead, "etapa": de}, [f"etapa:{codigo}"], f"{origem}-{marca}", por="equipe")
     return True
 
 
