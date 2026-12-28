@@ -576,8 +576,6 @@ def fatos(d: dict[str, Any]) -> list[str]:
     if (d["cobertura_pct"] or 0) < COBERTURA_BOA and d["todos"]["sem_anuncio"] >= 5:
         n, todos = d["total"]["leads"], d["total"]["leads"] + d["todos"]["sem_anuncio"]
         saida.append(f"Só {n} dos {todos} leads {'veio' if n == 1 else 'vieram'} com o anúncio identificado: este relatório fala {'dele' if n == 1 else 'deles'}.")
-    if quiz := (d.get("inlead") or {}).get("total"):
-        saida.append(f"Fora estes, o Inlead trouxe {plural(quiz['leads'], 'lead', 'leads')}" + (f" e {plural(quiz['contratos'], 'contrato', 'contratos')}" if quiz["contratos"] else "") + ": ver a página dele.")
     if v := d.get("novidade"):
         a, b, dia = v["novos"], v["antigos"], v["desde"]
         saida.append(f"{a['leads']} leads vieram de {plural(a['criativos'], 'criativo que estreou', 'criativos que estrearam')} a partir de {dia[8:10]}/{dia[5:7]}: "
