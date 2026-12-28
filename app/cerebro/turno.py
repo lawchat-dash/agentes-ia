@@ -4485,9 +4485,22 @@ def _sem_perguntas_mantendo_cvv(mensagens: list[dict[str, Any]]) -> list[dict[st
     return ficam
 
 
+# 28/12 (dono): um assalto antigo, com ladrões que ameaçavam matar o lead, virou CVV e pausa. Ameaça de OUTRA pessoa, já
+# passada, não é o lead falando em tirar a própria vida. Só com quem ameaçou dito no verbo ("iam", "tentaram") ou no nome logo
+# antes ("ele quis", "o ladrão ia"); qualquer "eu quero", "vontade" ou "vozes" no meio mantém o alerta, e ameaça de agora também.
+_AMEACA_DE_OUTRO = re.compile(
+    r"(?:(?<!eu )(?<!nos )\b(?:iam|queriam|tentaram|quiseram|ameacaram|juraram|ameacou|jurou)|\b(?:ele|ela|o cara|ladrao|bandido|assaltante|"
+    r"marido|esposo|companheiro|namorado|padrasto|vizinho|patrao|ex) (?:ja |ate |quase )?(?:ia|quis|queria|tentou))"
+    r"(?: (?!(?:eu|vontade|quero|queria|quis|vou|penso|pensei|pensando|tentei|tento|vozes|mim|minha vida)\b)\w+){0,6} me matar\b")
+_VOZES = re.compile(r"\bvozes\b")
+
+
 def _risco_a_vida(novas: list[str]) -> bool:
     """O lead falou em tirar a própria vida (CVV 188 e aviso à equipe, em qualquer produto)."""
-    return bool(_RISCO_A_VIDA.search(normalizar_texto(_do_proprio_lead(novas))))
+    texto = normalizar_texto(_do_proprio_lead(novas))
+    if not _VOZES.search(texto):
+        texto = _AMEACA_DE_OUTRO.sub(" ", texto)
+    return bool(_RISCO_A_VIDA.search(texto))
 
 
 # BPC Autismo P30 / AA P32 (conversas reais): a mãe contou que o filho "fala em se matar" e que o marido "me bate quando

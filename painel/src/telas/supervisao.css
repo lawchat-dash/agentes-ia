@@ -1,44 +1,59 @@
 /* Supervisão do Atendimento (componentes/Supervisao.tsx): a versão nova da lateral. Usa o painel lateral, a busca, os
    botões e as cores que já existem (aoVivo.css e estilo.css); aqui só o que é novo. As cores dos números são as do trilho de antes (dono, 28/12). */
 
-/* trilho com o nome embaixo de cada ícone */
-.sup-trilho { flex: none; width: 90px; margin: 8px 5px 8px 8px; padding: 8px 6px; border-radius: 18px; background: #101a14; z-index: 2;
-  display: flex; flex-direction: column; gap: 2px; overflow-y: auto; scrollbar-width: none; box-shadow: 0 6px 18px rgba(6, 19, 12, .18); }
+/* trilho: só os ícones; o nome sai na dica ao lado (no celular, sem mouse, o nome fica embaixo) */
+.sup-trilho { flex: none; width: 60px; margin: 8px 5px 8px 8px; padding: 10px 9px; border-radius: 18px; background: #101a14; z-index: 2;
+  display: flex; flex-direction: column; gap: 6px; overflow-y: auto; scrollbar-width: none; box-shadow: 0 6px 18px rgba(6, 19, 12, .18); }
 .sup-trilho::-webkit-scrollbar { display: none; }
-.sup-i { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 52px; padding: 6px 2px;
+.sup-i { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 42px; padding: 0;
   border: 0; border-radius: 12px; background: transparent; color: #a9bab0; transition: background .15s, color .15s; }
 .sup-i:hover { background: rgb(255 255 255 / .08); color: #fff; }
 .sup-i.on { background: rgb(255 255 255 / .13); color: #fff; }
+.sup-i.on::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); }
 .sup-i-ic { position: relative; display: grid; place-items: center; }
-.sup-i-t { max-width: 76px; font-size: 11px; font-weight: 500; line-height: 1.15; text-align: center; text-wrap: balance; }
-.sup-i.on .sup-i-t { font-weight: 600; }
-.sup-i b { position: absolute; left: 19px; top: -8px; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
-  font-size: 10.5px; font-weight: 700; line-height: 1; color: #dfe8e2; background: #3a4a40; box-shadow: 0 0 0 2px #101a14; }
-.sup-i b.urgente { color: #fff; background: #d92d20; }
-.sup-i b.atrasado { color: #fff; background: var(--warn); }
-/* as cores de cada situação, as mesmas do trilho de antes */
-.sup-i b.verde { color: #fff; background: var(--brand-700); }
-.sup-i b.ambar { color: #fff; background: #b8740a; }
-.sup-i b.vermelho { color: #fff; background: var(--bad); }
-.sup-i b.azul { color: #fff; background: #2457c5; }
-.sup-sep { flex: none; align-self: center; width: 40px; height: 1px; margin: 4px 0; background: rgb(255 255 255 / .12); }
+.sup-i-t { display: none; }
+.sup-i b { position: absolute; right: -13px; top: -11px; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
+  font-size: 10.5px; font-weight: 700; line-height: 1; color: #fff; background: #3a4a40; box-shadow: 0 0 0 2px #101a14; animation: sup-chega .35s ease-out; }
+.sup-i b.urgente { background: #d92d20; }
+.sup-i b.atrasado { background: var(--warn); }
+/* as cores de cada situação */
+.sup-i b.verde { background: var(--brand-700); }
+.sup-i b.ambar { background: #b8740a; }
+.sup-i b.vermelho { background: var(--bad); }
+.sup-i b.azul { background: #2457c5; }
+.sup-sep { flex: none; align-self: center; width: 26px; height: 1px; margin: 4px 0; background: rgb(255 255 255 / .12); }
 .sup-resto { flex: 1; }
-@media (max-height: 760px) {
-  .sup-trilho { padding: 6px; gap: 0; }
-  .sup-i { min-height: 43px; gap: 3px; padding: 4px 2px; }
-  .sup-i-t { font-size: 10.5px; }
-  .sup-i-ic svg { width: 18px; height: 18px; }
-  .sup-sep { margin: 2px 0; }
+.sup-dica { position: fixed; z-index: 1100; transform: translateY(-50%); max-width: 260px; padding: 8px 12px; border-radius: 10px; background: #101a14; color: #c3d1c8;
+  font-size: 12.5px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 18px rgba(6, 19, 12, .25); animation: sup-dica .14s ease-out; }
+.sup-dica b { display: block; font-size: 13.5px; font-weight: 600; color: #fff; }
+@keyframes sup-dica { from { opacity: 0; translate: -4px 0; } }
+@keyframes sup-chega { from { transform: scale(.4); } 60% { transform: scale(1.18); } }
+@media (max-height: 640px) { .sup-trilho { padding-block: 6px; gap: 2px; } .sup-sep { margin: 2px 0; } }
+
+/* ícones animados: cada um com o gesto do que ele é. Mexem na sua vez (.mexe, em Supervisao.tsx) e ao passar o mouse */
+.sup-i svg, .sup-i svg * { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .a-conversas:is(.mexe, :hover) svg { animation: sup-balanca .7s ease-in-out; }
+  .a-agora:is(.mexe, :hover) svg { animation: sup-chama .8s ease-in-out; }
+  .a-contratos:is(.mexe, :hover) svg :nth-child(2) { animation: sup-escreve .8s ease-in-out; }
+  .a-contratos:is(.mexe, :hover) svg :nth-child(1) { stroke-dasharray: 10; animation: sup-traca .8s ease-out; }
+  .a-todos:is(.mexe, :hover) svg :nth-child(1) { animation: sup-pula .5s ease-in-out; }
+  .a-todos:is(.mexe, :hover) svg :nth-child(2) { animation: sup-pula .5s .2s ease-in-out; }
+  .a-potencial:is(.mexe, :hover) svg :nth-child(1) { stroke-dasharray: 30; animation: sup-sobe .8s ease-out; }
+  .a-analise:is(.mexe, :hover) svg polyline { stroke-dasharray: 10; animation: sup-traca .7s ease-out; }
+  .a-desativada:is(.mexe, :hover) svg { animation: sup-nega .6s ease-in-out; }
+  .a-followup:is(.mexe, :hover) svg, .a-gira:is(.mexe, :hover) svg { animation: sup-gira .8s cubic-bezier(.4, 0, .2, 1); }
+  .a-tempo:is(.mexe, :hover) svg path { animation: sup-onda .8s ease-in-out; }
 }
-/* minimizada: só os ícones, na largura do trilho de antes (no celular a faixa continua com os nomes) */
-@media (min-width: 701px) {
-  .sup-trilho.mini { width: 60px; padding: 10px 9px; gap: 6px; }
-  .sup-trilho.mini .sup-i { position: relative; min-height: 42px; padding: 0; overflow: visible; }
-  .sup-trilho.mini .sup-i-t { display: none; }
-  .sup-trilho.mini .sup-i b { left: auto; right: -13px; top: -11px; }
-  .sup-trilho.mini .sup-i.on::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); }
-  .sup-trilho.mini .sup-sep { width: 26px; }
-}
+@keyframes sup-balanca { 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
+@keyframes sup-chama { 20%, 60% { transform: rotate(-11deg) scale(1.12); } 40%, 80% { transform: rotate(11deg) scale(1.12); } }
+@keyframes sup-escreve { 25% { transform: translate(-1.5px, 1.5px) rotate(-6deg); } 50% { transform: translate(1px, 0) rotate(5deg); } 75% { transform: translate(-1px, 1px); } }
+@keyframes sup-traca { from { stroke-dashoffset: 10; } }
+@keyframes sup-sobe { from { stroke-dashoffset: -30; } }
+@keyframes sup-pula { 50% { transform: translateY(-3px); } }
+@keyframes sup-nega { 25% { transform: translateX(-2.5px); } 75% { transform: translateX(2.5px); } }
+@keyframes sup-gira { to { transform: rotate(360deg); } }
+@keyframes sup-onda { 30% { opacity: .15; } }
 
 /* painel */
 .sup-painel:focus { outline: 0; }          /* recebe o teclado ao abrir; quem navega por Tab vê o contorno em cada botão */
@@ -160,7 +175,9 @@ button.sup-grupo-topo:hover span { text-decoration: underline; text-underline-of
   .sup-trilho { flex-direction: row; width: auto; margin: 8px 8px 0; padding: 5px 26px 5px 5px; border-radius: 14px; overflow-x: auto; overflow-y: hidden;
     mask-image: linear-gradient(90deg, #000 calc(100% - 30px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 30px), transparent); }
   .sup-i { min-width: 78px; min-height: 52px; padding: 5px 4px; }
-  .sup-sep, .sup-resto, .sup-tamanho, .lc-tela-lawchat-cheia.aov-central:has(> .sup-trilho) > .aov-encaixe { display: none; }
+  .sup-i-t { display: block; max-width: 76px; font-size: 11px; font-weight: 500; line-height: 1.15; text-align: center; text-wrap: balance; }
+  .sup-i.on .sup-i-t { font-weight: 600; }
+  .sup-sep, .sup-resto, .sup-i.on::before, .lc-tela-lawchat-cheia.aov-central:has(> .sup-trilho) > .aov-encaixe { display: none; }
   /* dedo no lugar do mouse: nada menor que 40 px */
   .sup-painel :is(.btn, .sup-telefone, .sup-resolvi), .sup-faixa :is(.btn, .sup-telefone, .sup-resolvi), .sup-recado button { min-height: 40px; }
   .sup-topo .btn { min-width: 40px; justify-content: center; }

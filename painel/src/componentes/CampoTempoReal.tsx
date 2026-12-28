@@ -9,6 +9,7 @@ import { TelaEntrando } from "../telas/Atendimento";
 import { Alerta } from "./ui";
 import { IconeProduto, type ProdutoVisual } from "./IconeProduto";
 import "../telas/tempoReal.css";
+import { useVersaoNova } from "./versaoNova";
 
 type Fase = "esperando" | "pensando" | "enviando" | "respondeu" | "equipe" | "erro";
 export type Lead = { id: string; id_agente: string; id_escritorio: string; agente: string; escritorio: string; nome: string; etapa: string | null;
@@ -301,26 +302,6 @@ export function useRepetir(ler: () => Promise<void>, aoErro: (e: string | null) 
     void passo();
     return () => { vivo = false; window.clearTimeout(relogio); };
   }, [ler, aoErro]);
-}
-
-const ARQUIVO_DO_PAINEL = /\/assets\/index-[\w-]+\.js/;
-
-/** Esta tela fica aberta o dia todo: quando sai uma versão nova do painel, recarrega sozinha (nunca com a conversa
- * aberta, para não cortar um áudio). Confere a cada minuto qual é o arquivo principal do index.html. */
-export function useVersaoNova(ocupado: boolean) {
-  const [nova, setNova] = useState(false);
-  useEffect(() => {
-    const atual = [...document.scripts].map((x) => x.src.match(ARQUIVO_DO_PAINEL)?.[0]).find(Boolean);
-    if (!atual) return;                                      // desenvolvimento: não há arquivo com versão no nome
-    const t = window.setInterval(async () => {
-      try {
-        const publicada = (await (await fetch("/", { cache: "no-store" })).text()).match(ARQUIVO_DO_PAINEL)?.[0];
-        if (publicada && publicada !== atual) setNova(true);
-      } catch { /* sem conexão ou servidor reiniciando: tenta no próximo minuto */ }
-    }, 60_000);
-    return () => window.clearInterval(t);
-  }, []);
-  useEffect(() => { if (nova && !ocupado) window.location.reload(); }, [nova, ocupado]);
 }
 
 /** Junta a leitura nova aos pontos da tela: quem continua mantém o lugar, quem chega pega o 1º vago do agente, quem saiu
