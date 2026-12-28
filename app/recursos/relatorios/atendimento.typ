@@ -117,7 +117,7 @@
     v(13pt, weak: true)
     traco(cor: rgb("#86cfa6"))
     v(9pt, weak: true)
-    miudo("Métrica em cima dos contratos fechados. Falta de documentação ou indeferimento na perícia podem alterar o resultado, por isso o aproveitamento real estimado de 40% a 60% ao final do processo.", cor: texto)
+    miudo("A conta usa os contratos fechados. Falta de documento ou perícia negada pode mudar o resultado, por isso estimamos que de 40% a 60% do valor se confirme ao final dos processos.", cor: texto)
   })
 }
 #let termo = s.termometro
@@ -183,7 +183,7 @@
 #let n = d.numeros
 #secao("Funil do CRM", [Onde cada #destaque[lead] está hoje], sub: n.sub)
 #cartao(above: 0pt, {
-  grid(columns: (1fr, auto), align: (left, right + horizon), [== Funil de avanço], miudo("Percentual sobre a seta: quanto avança da etapa anterior", tam: 7.6pt))
+  grid(columns: (1fr, auto), align: (left, right + horizon), [== Funil de avanço], miudo("Em cima da seta: quantos passaram para a etapa seguinte", tam: 7.6pt))
   v(5pt)
   let colunas = ()
   let pecas = ()

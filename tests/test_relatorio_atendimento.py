@@ -115,7 +115,7 @@ def test_ia_desligada_equipe_sem_resposta_e_cliente():
     cliente = conversa("c", etapa="assinado", assinou=5, falas=[(0, "lead", "Oi"), (4, "ia", "Segue o contrato"), (60, "equipe", "Recebido"), (90, "lead", "E agora, o que faço?")])
     achados = {p["lead"]: p for p in medir(desligada, parou, cliente)}
     assert {k: v["tipo"] for k, v in achados.items()} == {"a": "ia_desligada", "b": "equipe_sem_resposta", "c": "cliente_sem_resposta"}
-    assert achados["c"]["peso"] == "medio" and "dias úteis" in achados["b"]["o_que_houve"]
+    assert achados["c"]["peso"] == "medio" and "ainda não teve resposta" in achados["b"]["o_que_houve"]
 
 
 def test_erro_registrado_vira_ponto_sem_termo_interno():
@@ -536,7 +536,7 @@ def test_funil_explica_quem_assinou_depois_do_periodo():
     dados = relatorio.fechar(base, d)
     assert "depois de" not in pdf.visao(dados)["numeros"]["funil_sub"]
     funil = [*NUMEROS["funil"][:-1], {"nome": "Assinaram", "n": 6, "pct": 15.0}]
-    assert pdf.visao(dados | {"numeros": NUMEROS | {"funil": funil}})["numeros"]["funil_sub"].endswith("2 assinaram depois de 18/12.")
+    assert pdf.visao(dados | {"numeros": NUMEROS | {"funil": funil}})["numeros"]["funil_sub"].endswith("2 assinaram depois de 18/12, e a receita projetada não conta esses contratos.")
 
 
 def test_foto_e_assunto_intimo_nao_vao_escritos_para_o_pdf():

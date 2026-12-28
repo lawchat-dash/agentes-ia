@@ -214,7 +214,7 @@ def _esperas(c: Conversa, ini: datetime, fim: datetime, agora: datetime) -> list
             tipo, peso = "ia_desligada", 80
         else:
             tipo, peso = "equipe_sem_resposta", 80
-        saida.append((peso, ponto(tipo, c, e.em, e.msgs[:3], f"Escreveu em {quando(e.em)} e segue sem resposta há {prazo(e.uteis)}.",
+        saida.append((peso, ponto(tipo, c, e.em, e.msgs[:3], f"Escreveu em {quando(e.em)} e ainda não teve resposta.",
                                   peso="medio" if tipo == "cliente_sem_resposta" else "alto", uteis=e.uteis, aberto=True,
                                   curto=f"Espera há {prazo(e.uteis)}.")))
     lentas = [e for e in da_equipe if e.respondeu and e.respondeu.autor == "equipe" and not (c.assinou and c.assinou <= e.em)]
