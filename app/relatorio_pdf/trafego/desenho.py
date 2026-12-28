@@ -67,9 +67,6 @@ CSS = """
 .pq { width:100%; font-size:13.5px } .pq th { font-size:12px; padding:0 0 5px 8px } .pq th:first-child { font-weight:500 } .pq td { border:0; padding:2px 0 2px 8px } .pq td:first-child { font-weight:500; padding:2px 0 } .pq td:last-child, .pq th:last-child { width:66px } .pq td:nth-child(2) { width:42px }
 .pq .f { position:relative; display:block; padding:3px 8px; min-height:24px } .pq .f i { position:absolute; left:0; top:0; bottom:0; background:#DCE8FA; border-radius:0 4px 4px 0; min-width:3px } .pq .f span { position:relative } .pq .sim { font-weight:700; color:var(--verde-esc) } .pq .nao { color:#93A29A }
 /* proximos criativos */
-.nv { background:#fff; border:1px solid var(--linha); border-radius:18px; padding:18px 22px 17px; margin-bottom:13px; display:grid; grid-template-columns:1fr 238px; gap:4px 26px } .nv:last-child { margin-bottom:0 } .nv header { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; font-size:13px; color:var(--tinta3) } .nv h3 { grid-column:1/-1; font-size:22px; letter-spacing:-.03em; line-height:1.2; margin:3px 0 8px }
-.nv ol { list-style:none; counter-reset:p; display:grid; gap:6px } .nv ol li { counter-increment:p; display:grid; grid-template-columns:22px 1fr; font-size:14px; color:var(--tinta2); line-height:1.4 } .nv ol li::before { content:counter(p); font-weight:700; color:var(--verde-esc) }
-.nv aside { font-size:13px; color:var(--tinta3); line-height:1.4 } .nv aside b { display:block; color:var(--tinta); font-size:13.5px } .nv .zap { background:#DDF7CF; color:#12301C; border-radius:12px 12px 3px 12px; padding:9px 12px; font-size:13.5px; line-height:1.38; margin:5px 0 12px }
 /* o combinado */
 .re li { display:grid; grid-template-columns:122px 1fr; gap:14px; align-items:start; padding:12px 0; border-top:1px solid var(--linha); list-style:none } .re li:first-child { border-top:0; padding-top:0 } .re b { font-size:15.5px; display:block } .re p { font-size:14px; color:var(--tinta2) }
 """
@@ -399,14 +396,6 @@ def _fortes(x: _Ctx) -> list[str]:
             f'<div class="pf{" dois" if len(itens) > 1 else ""}">' + "".join(f'<div>{visual.OK}<span><b>{e(p["titulo"])}</b><p>{e(p["texto"])}</p></span></div>' for p in itens) + "</div>"]
 
 
-def _proximos(x: _Ctx) -> list[str]:
-    return [visual.cab("Próximos criativos para gravar", "Ideias tiradas do que já trouxe contrato e do que os leads contaram. O advogado aprova antes de publicar."),
-            *(f'<article class="nv"><header><span>{i}. {e(n["assunto"])}</span><span>{e(n["formato"])}</span></header><h3>“{e(n["gancho"])}”</h3>'
-              f'<ol>{"".join(f"<li>{e(p)}</li>" for p in n["roteiro"])}</ol><aside>'
-              + (f'<b>Mensagem pronta do botão</b><p class="zap">{e(n["mensagem"])}</p>' if n.get("mensagem") else "")
-              + f'<b>Por que esta ideia</b>{e(n["por_que"])}</aside></article>' for i, n in enumerate(x.a["novos_criativos"], 1))]
-
-
 def _inlead(x: _Ctx) -> list[str]:
     """Página só de quem usa o quiz da Inlead: o caminho desses leads, os anúncios que os trouxeram e o que fazer."""
     q = x.d.get("inlead")
@@ -481,6 +470,5 @@ def desenhar(d: dict[str, Any], a: dict[str, Any], imagens: dict[str, dict[str, 
     folhas.pagina(*_inlead(x), aperta=0.8, sozinha=True)
     folhas.pagina(*_fortes(x), aperta=0.86)
     folhas.pagina(*_como_lemos(x), aperta=0.86)
-    folhas.pagina(*_proximos(x))
     folhas.pagina(*_ajustes(x), aperta=0.86, sozinha=True)
     return folhas.html(CSS, animar)

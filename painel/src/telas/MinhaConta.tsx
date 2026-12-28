@@ -7,7 +7,7 @@ import { TelaIntegracoes } from "./Integracoes";
 import { estiloDaCentral, estiloDoQuadro, estiloDoQuadroConfig } from "./Atendimento";
 import { abrirEmJanela, preabrirLawChat, recarregarLawChat, useVagaLawChat } from "../componentes/camadaLawChat";
 import { AcoesDoTopo, NomeDoEscritorio, telaDoPainel } from "../componentes/nomeEscritorio";
-import { TrilhoDaIA } from "../componentes/MonitorDaCentral";
+import { LateralDoAtendimento } from "../componentes/Supervisao";
 
 /** Minha Conta: os ajustes da conta na LawChat (abertos aqui dentro, já logados) + as integrações da IA. */
 export interface PaginaConta { codigo: string; rotulo: string; resumo: string; emoji: string; icone: LucideIcon; cor: string; fundo: string }
@@ -61,9 +61,10 @@ export function TelaCentral() {
   useVagaLawChat(vaga, "atendimento", "Central de Atendimento", estiloDaCentral);
   // 17/12 (dono): trilho escuro e fino na lateral com a IA ao vivo (Ao vivo, Esperando, IA desativada, Visão geral).
   // A Central divide o espaço com ele (a vaga mede de novo) e nada fica por cima da conversa.
+  // 27/12: a lateral tem duas versões (a de sempre e a nova, com "Fale agora"); quem decide é a LateralDoAtendimento.
   return (
     <div className="lc-tela-lawchat-cheia aov-central">
-      <TrilhoDaIA atual="central" />
+      <LateralDoAtendimento atual="central" />
       <div className="aov-central-vaga"><div ref={vaga} className="absolute inset-0" /></div>
     </div>
   );

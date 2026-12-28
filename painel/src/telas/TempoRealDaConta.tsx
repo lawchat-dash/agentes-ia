@@ -6,7 +6,8 @@ import { useNavigate } from "react-router-dom";
 import { Bell, ChevronDown, Lock, MessageCircle, X } from "lucide-react";
 import { api } from "../api";
 import { AbrindoTempoReal, Campo, segundosAgora, textoDaFase, useTempoReal, type Ponto } from "../componentes/CampoTempoReal";
-import { CartaoLead, EMOJI_GRUPO, TrilhoDaIA, useAvisos } from "../componentes/MonitorDaCentral";
+import { CartaoLead, EMOJI_GRUPO, useAvisos } from "../componentes/MonitorDaCentral";
+import { LateralDoAtendimento } from "../componentes/Supervisao";
 import { pedirConversaNaCentral } from "../componentes/camadaLawChat";
 import { ETAPAS, haQuanto, type Fase, type Lead } from "./AoVivo";
 import "./aoVivo.css";
@@ -95,7 +96,7 @@ export function TelaTempoRealDaConta() {
   };
   return (
     <div className="lc-tela-lawchat-cheia aov-central">
-      <TrilhoDaIA atual="tempo" />
+      <LateralDoAtendimento atual="tempo" />
       <div className="tr tr-conta">
         <h1 className="tr-so-leitor">Tempo real</h1>
         {!dados ? <AbrindoTempoReal erro={erro} /> : dados.liberado === false ? (

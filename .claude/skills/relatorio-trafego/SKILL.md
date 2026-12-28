@@ -10,7 +10,7 @@ as conversas e escrever uma análise que faça o cliente mudar algo na semana se
 faz os anúncios dele: sem jargão, sem enfeite.
 
 ## O que não se faz
-- Nada vai para o cliente por aqui. Você grava a análise; a equipe lê na aba, fecha e envia.
+- Nada vai para o cliente por aqui. Você grava a análise e a equipe baixa o PDF na aba. Não há tela de edição: o texto tem de sair pronto.
 - Não gastar API paga (GPT ou outra). Você e os seus agentes fazem tudo.
 - Não levar conversa, nome, telefone ou texto de lead para pesquisa, site ou serviço externo, nem para o relatório.
 - Não escrever em outra tabela nem mudar número: o único comando que grava é `gravar <id> --sim`.
@@ -28,7 +28,8 @@ git -C .claude/worktrees/relatorio-claude checkout -q --detach origin/main
 Se o último comando reclamar de arquivo mudado, pare e avise: não descarte nada. Rode tudo dentro dessa cópia, com o Python do `.venv` da
 pasta principal. O script acha o `.env.producao` sozinho; nunca abra, copie ou mostre esse arquivo.
 
-1. `python scripts/relatorio_trafego.py listar` mostra os que esperam. Vários: faça um cliente por vez, do começo ao fim.
+1. `python scripts/relatorio_trafego.py esperar` (ou `esperar <id>`, se o pedido diz qual) espera o servidor terminar de gerar e mostra os que faltam analisar. Se disser que ainda está gerando, rode de novo.
+   Vários: faça um cliente por vez, do começo ao fim, gravando cada um antes de abrir o próximo. Não pare para perguntar: quem pediu só quer baixar o PDF depois.
 2. `python scripts/relatorio_trafego.py preparar <id>` monta `dados/relatorios/<id>/`:
    - `numeros.md`: tudo o que o relatório sabe. Leia inteiro primeiro.
    - `criativos/NN_<chave>.jpg` e `NN_<chave>_quadros.jpg` (nove quadros do vídeo, da esquerda para a direita, de cima para baixo; os três primeiros são os 3 segundos iniciais).
@@ -55,7 +56,6 @@ Problema no atendimento (resposta estranha, demora, pergunta repetida) vai para 
   A situação é do sistema: explique-a, não a troque. No que converte não se mexe: nunca peça para trocar título, valor ou frase de anúncio que traz contrato, e não cite a OAB no relatório (dono, 28/12). Frase de risco vai só na sua mensagem final à equipe.
 - `leads` e `publico`: achados que mudam uma decisão. Fato conhecido ("a maioria só abriu") sem consequência não entra.
 - `pontos_fortes`: o que manter, com número. Semana fraca tem menos pontos; não invente.
-- `novos_criativos`: de 1 a 3 ideias prontas para gravar, nascidas do que assinou e do que se perdeu neste cliente. Não repita ideia que ele já roda.
 - `ajustes`: de 4 a 6, no máximo 5 por pessoa e um só pedido de gravação. São sugestões de tráfego, diretas: “Analisar o criativo X”, “Verificar Y no Gerenciador”, “Colocar mais verba em Z”, com o número que levou a isso. Toda sugestão tem de ajudar a trazer mais contrato; prazo com dia e data (“Terça, 29/12”). O que é do gestor de tráfego vem primeiro. Cada um cabe na semana e tem número, dono, prazo e como medir.
 - `retrospectiva`: só se `combinado.json` tiver ajustes. Diga o que foi feito e o que mudou; sem prova, `sem_dado`.
 - `mensagem`: até 5 linhas para o WhatsApp, com o resultado e o primeiro ajuste.
@@ -64,7 +64,7 @@ Antes de escrever, responda: **o que mudou nesta semana?** Olhe em `numeros.md` 
 contra os que já rodavam), `queda`, feriado, leads sem anúncio identificado e o melhor criativo que parou de trazer gente. O resumo e o primeiro ajuste falam disso quando existir.
 Anúncio com menos de 7 dias no ar não se condena. Compare criativo só com os do mesmo benefício (`beneficio`, `outro_beneficio`). Com menos de 15 leads, escreva a contagem, não a porcentagem.
 
-Linguagem de conversa: nada de “separar mérito de sorte”, “falta volume”, “desfecho”. No texto, diga "qualificado" e "não qualificado", nunca "com perfil" ou "fora do perfil" (dono, 28/12).
+O relatório não traz ideias ou roteiros de criativos novos (dono, 28/12). Linguagem de conversa: nada de “separar mérito de sorte”, “falta volume”, “desfecho”. No texto, diga "qualificado" e "não qualificado", nunca "com perfil" ou "fora do perfil" (dono, 28/12).
 
 Teste de cada frase: serviria para outro cliente? Então está genérica; troque pelo que só este cliente tem.
 
