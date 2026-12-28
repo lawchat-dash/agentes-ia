@@ -1,0 +1,69 @@
+📋 Ficha Cadastral (Salário-Maternidade)
+
+DADOS DA CLIENTE (quem vai receber o benefício)
+Nome completo: Simone Aparecida Duarte
+CPF: 935.411.347-80
+RG: 8.765.432-1
+Data de nascimento / Idade: NÃO INFORMADO
+Endereço completo: Rua Sergipe, 1500, Centro, Londrina/PR, CEP 86010-360
+Telefone / WhatsApp: (43) 99123-9876
+E-mail: simone.duarte@exemplo.com
+Estado civil: Casada
+Profissão: Cabeleireira
+Sexo: FEMININO
+Nacionalidade: NÃO INFORMADO
+Possui acesso ao aplicativo Meu INSS: NÃO INFORMADO
+
+GESTAÇÃO, PARTO OU ADOÇÃO
+Situação: ADOÇÃO OU GUARDA PARA ADOÇÃO
+Nome da criança: Enzo Gabriel
+Data do parto, da adoção ou da perda: Guarda em 14/08/2025; sentença de adoção em 09/03/2026
+Data prevista do parto: NÃO INFORMADO
+Tempo de gestação: NÃO INFORMADO
+Tinha 16 anos ou mais na data do parto: NÃO INFORMADO
+
+QUALIDADE DE SEGURADA (na data do parto, da adoção ou da perda)
+Categoria: CONTRIBUINTE INDIVIDUAL
+Empregador / função: Autônoma; cabeleireira, salão em casa
+Período do vínculo (admissão a saída): Carnê de autônoma desde 2018
+Última contribuição ou saída do emprego (mês e ano): Paga em dia, sem falhar, desde 2018
+Guia do INSS ou boleto do MEI em dia: SIM
+Recebeu o salário da empresa na licença deste filho: NÃO SE APLICA
+Outra atividade com contribuição ao INSS: NÃO INFORMADO
+Seguro-desemprego ou cadastro no SINE depois da saída: NÃO INFORMADO
+Contribuiu por 10 anos ou mais: NÃO INFORMADO
+
+TRABALHO RURAL OU PESCA (se segurada especial)
+Atividade, local e com quem trabalha: NÃO INFORMADO
+Período trabalhado: NÃO INFORMADO
+Documentos rurais citados: NÃO INFORMADO
+
+REQUERIMENTO NO INSS
+Já pediu o salário-maternidade por este filho: SIM
+Já recebeu o salário-maternidade por este filho: NÃO INFORMADO
+Requerimento administrativo: NEGADO
+NB / protocolo: 987654321
+Data do pedido / da negativa: Pedido em setembro; negado em novembro (dito em 26/12/2026)
+Motivo da negativa: O termo enviado era de guarda provisória e não foi aceito
+Outro benefício do INSS que recebe hoje: NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO SALÁRIO-MATERNIDADE
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo: NÃO INFORMADO
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG, CPF e comprovante de endereço: NÃO INFORMADO
+Certidão de nascimento ou de natimorto: NÃO INFORMADO
+Cartão de pré-natal / atestado médico: NÃO INFORMADO
+Termo de guarda ou sentença de adoção: DISPONÍVEL/MENCIONADO
+CTPS Digital / CNIS: NÃO INFORMADO
+Guias pagas (GPS / DAS-MEI): NÃO INFORMADO
+Documentos de trabalho rural ou pesca: NÃO INFORMADO
+Carta de indeferimento do INSS: NÃO INFORMADO
+Atendido por / Data: Camila / 26/12/2026
+
+OBSERVAÇÕES
+- Não entrou com recurso da negativa de novembro.
+- A criança tinha 4 anos quando chegou; hoje tem 5.
+- Cliente perguntou se o marido, que é CLT, também tem direito a algo (fora do escopo).
+- Falta a carta de indeferimento do INSS e a nova certidão de nascimento.

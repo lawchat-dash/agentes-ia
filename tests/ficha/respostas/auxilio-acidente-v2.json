@@ -1,0 +1,127 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: Marcos Antônio Pereira",
+   "valor": "Marcos Antônio Pereira"
+  },
+  {
+   "numero": 2,
+   "campo": "CPF",
+   "trecho": "CPF: 529.982.247-25",
+   "valor": "529.982.247-25"
+  },
+  {
+   "numero": 3,
+   "campo": "RG",
+   "trecho": "RG: MG-12.345.678",
+   "valor": "MG-12.345.678"
+  },
+  {
+   "numero": 5,
+   "campo": "Endereço completo",
+   "trecho": "Endereço completo: Rua das Acácias, 120, Jardim Primavera, Contagem/MG, CEP 32000-120",
+   "valor": "Rua das Acácias, 120, Jardim Primavera, Contagem/MG, CEP 32000-120"
+  },
+  {
+   "numero": 6,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "Telefone: (31) 98888-7777",
+   "valor": "(31) 98888-7777"
+  },
+  {
+   "numero": 7,
+   "campo": "E-mail",
+   "trecho": "E-mail: marcos.pereira@exemplo.com",
+   "valor": "marcos.pereira@exemplo.com"
+  },
+  {
+   "numero": 8,
+   "campo": "Estado civil",
+   "trecho": "Estado civil: Casado",
+   "valor": "Casado"
+  },
+  {
+   "numero": 9,
+   "campo": "Profissão",
+   "trecho": "Profissão: Porteiro",
+   "valor": "Porteiro"
+  },
+  {
+   "numero": 13,
+   "campo": "Categoria",
+   "trecho": "[26/12/2026 10:17] Atendente: Você estava registrado com carteira assinada quando o acidente aconteceu? ... [26/12/2026 10:18] Cliente: sim, carteira assinada",
+   "valor": "EMPREGADO (CLT)"
+  },
+  {
+   "numero": 14,
+   "campo": "Empregador / função",
+   "trecho": "[26/12/2026 10:08] Cliente: eu era ajudante de pedreiro na Construtora Horizonte",
+   "valor": "Construtora Horizonte / ajudante de pedreiro"
+  },
+  {
+   "numero": 17,
+   "campo": "Data do acidente / início da doença",
+   "trecho": "[26/12/2026 10:03] Cliente: foi em março de 2018 ... [26/12/2026 10:04] Cliente: não, desculpa, foi em março de 2019",
+   "valor": "03/2019"
+  },
+  {
+   "numero": 18,
+   "campo": "Descrição do acidente",
+   "trecho": "eu tava indo de moto pro serviço umas seis e meia da manhã aí um carro furou o pare e me pegou",
+   "valor": "Indo de moto pro serviço, umas seis e meia da manhã; um carro furou o pare e me pegou"
+  },
+  {
+   "numero": 19,
+   "campo": "Profissão habitual à época do acidente",
+   "trecho": "[26/12/2026 10:08] Cliente: eu era ajudante de pedreiro na Construtora Horizonte",
+   "valor": "ajudante de pedreiro"
+  },
+  {
+   "numero": 20,
+   "campo": "Lesão / parte do corpo",
+   "trecho": "eu quebrei o tornozelo direito, tive que operar e colocaram uma placa e seis parafusos",
+   "valor": "tornozelo direito"
+  },
+  {
+   "numero": 22,
+   "campo": "Houve cirurgia / material de osteossíntese",
+   "trecho": "tive que operar e colocaram uma placa e seis parafusos",
+   "valor": "SIM - placa e seis parafusos"
+  },
+  {
+   "numero": 24,
+   "campo": "Limitações na atividade habitual",
+   "trecho": "[26/12/2026 10:14] Cliente: até hoje incha quando fico muito tempo em pé e não consigo agachar direito nem subir escada com peso",
+   "valor": "Até hoje incha quando fico muito tempo em pé; não consigo agachar direito nem subir escada com peso"
+  },
+  {
+   "numero": 25,
+   "campo": "Recebeu auxílio-doença devido ao acidente sofrido",
+   "trecho": "[26/12/2026 10:11] Atendente: Sinto muito, Marcos. Você recebeu auxílio-doença na época do acidente? ... [26/12/2026 10:12] Cliente: recebi sim, fiquei uns 5 meses afastado pelo INSS",
+   "valor": "SIM"
+  },
+  {
+   "numero": 34,
+   "campo": "Relatório médico atualizado e exames",
+   "trecho": "[26/12/2026 10:15] Atendente: Você possui algum documento médico da época do acidente? ... [26/12/2026 10:16] Cliente: tenho os raio x e o laudo da cirurgia guardado",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "",
+   "texto": "Faltam CTPS Digital ou CNIS para comprovar o vínculo de carteira assinada na data do acidente."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta a carta de concessão ou cessação do auxílio-doença recebido após o acidente."
+  },
+  {
+   "trecho": "[26/12/2026 10:31] Cliente: ah e eu tenho um empréstimo consignado que to pagando muito juros, vcs mexem com isso?",
+   "texto": "Pedido fora do assunto: empréstimo consignado com juros altos."
+  }
+ ]
+}

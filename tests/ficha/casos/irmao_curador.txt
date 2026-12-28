@@ -1,0 +1,90 @@
+📋 Ficha Cadastral (Contrato BPC Loas)
+
+MODALIDADE DO BENEFÍCIO
+Tipo de BPC: PESSOA COM DEFICIÊNCIA
+
+DADOS DO REQUERENTE (titular do benefício)
+Nome completo: Luís Fernando Teixeira
+CPF: 123.456.789-09
+RG / Certidão de nascimento: NÃO INFORMADO
+Data de nascimento / Idade: 05/11/1984 (42 anos)
+Sexo: MASCULINO
+estado civil: NÃO INFORMADO
+profissão: NÃO INFORMADO
+telefone: NÃO INFORMADO
+e-mail: NÃO INFORMADO
+Nacionalidade: NÃO INFORMADO
+Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP): Rua Dona Laura, 77, apto 301, Rio Branco, Porto Alegre/RS, CEP 90430-077
+Possui NIS / inscrição no CadÚnico: DESATUALIZADO
+Frequenta escola / instituição: NÃO INFORMADO
+
+DADOS DO REPRESENTANTE LEGAL (se requerente menor ou incapaz)
+Nome completo: Paulo Henrique Teixeira
+Parentesco com o requerente: Irmão e curador
+CPF: 935.411.347-80
+RG: NÃO INFORMADO
+Data de nascimento: NÃO INFORMADO
+Estado civil: Casado
+Profissão / ocupação atual: Motorista de aplicativo
+Telefone / WhatsApp: (51) 99234-5566
+E-mail: paulo.teixeira@exemplo.com
+Contatos de referência (nome, parentesco e telefone): NÃO INFORMADO
+Possui acesso ao aplicativo Meu INSS: NÃO INFORMADO
+
+DEFICIÊNCIA / IMPEDIMENTO DE LONGO PRAZO (se BPC-Deficiência)
+Diagnóstico / condição de saúde: Retardo mental moderado e epilepsia
+CID: F71 e G40
+Possui laudo médico: SIM - ATUALIZADO
+Data de início da condição / do diagnóstico: Desde o nascimento
+Faz tratamento / acompanhamento: Neurologista do postão
+Medicações em uso: Gardenal e carbamazepina
+Limitações e barreiras no dia a dia: Não sabe ler nem escrever, não sai sozinho, não lida com dinheiro; precisa de alguém para dar o remédio na hora certa, senão convulsiona
+Impedimento de longo prazo (2 anos ou mais): SIM
+Impacto na rotina do responsável: "eu faço uber, tiro uns 3 mil bruto mas sobra 1800 depois da gasolina e do aluguel do carro. a Sandra não trabalha, fica com ele"
+
+COMPOSIÇÃO DO GRUPO FAMILIAR (todos que residem no mesmo domicílio)
+Total de pessoas na residência: 5
+Membro 1 – Nome / parentesco / idade / renda: Luís Fernando Teixeira / requerente / 42 anos / renda não informada
+Membro 2 – Nome / parentesco / idade / renda: Paulo Henrique Teixeira / irmão e curador / idade não informada / motorista de aplicativo, cerca de R$ 1.800 líquidos (R$ 3.000 bruto)
+Membro 3 – Nome / parentesco / idade / renda: Sandra / parentesco a conferir / idade não informada / não trabalha
+Membro 4 – Nome / parentesco / idade / renda: Bia / parentesco a conferir / 10 anos / sem renda
+Membro 5 – Nome / parentesco / idade / renda: Theo / parentesco a conferir / 6 anos / sem renda
+
+RENDA FAMILIAR
+Rendas formais (salário, carteira assinada): NÃO INFORMADO
+Benefícios previdenciários/assistenciais no grupo familiar: Nenhum; a pensão que a mãe recebia acabou quando ela faleceu em 2020
+Pensão alimentícia: NÃO INFORMADO
+Outras rendas informais / ajuda de terceiros: Irmão faz Uber: cerca de R$ 3.000 bruto, sobra R$ 1.800 depois da gasolina e do aluguel do carro
+Recebe ou recebia Bolsa Família / programas sociais: NÃO INFORMADO
+Renda familiar per capita estimada: NÃO INFORMADO
+
+HISTÓRICO ADMINISTRATIVO
+Já houve requerimento de BPC para o requerente: EM ANÁLISE
+NB (número do benefício/requerimento): NÃO INFORMADO
+Data do requerimento / da negativa: março (dito em 26/12/2026)
+Motivo da negativa: NÃO INFORMADO
+Orientações incorretas recebidas em atendimento (INSS/CRAS): NÃO INFORMADO
+
+AÇÃO JUDICIAL ANTERIOR REFERENTE AO BPC
+Já teve processo com o mesmo objeto: NÃO INFORMADO
+Número do processo / situação: 5001234-56.2020.8.21.0001 (curatela definitiva, 2021)
+
+DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)
+RG e/ou CPF do requerente: NÃO INFORMADO
+RG e CPF do representante legal: NÃO INFORMADO
+Certidão de nascimento (se menor): NÃO INFORMADO
+Comprovante de endereço: NÃO INFORMADO
+Comprovante de inscrição no CadÚnico / NIS: NÃO INFORMADO
+Laudos médicos, relatórios e exames: DISPONÍVEL/MENCIONADO
+Receitas / comprovantes de medicação e tratamento: NÃO INFORMADO
+Declaração escolar / relatório pedagógico: NÃO INFORMADO
+Comprovantes de renda do grupo familiar: NÃO INFORMADO
+Termo de guarda / tutela (se aplicável): DISPONÍVEL/MENCIONADO
+
+Atendido por / Data: Fernanda / 26/12/2026
+
+OBSERVAÇÕES
+- Pedido de março em análise: perícia feita, avaliação social ainda não realizada.
+- CadÚnico do requerente ainda está no cadastro da mãe falecida: precisa atualizar.
+- Irmão é curador definitivo desde 2021: pedir o termo de curatela.
+- Falta comprovante de renda do grupo familiar e RG do requerente.

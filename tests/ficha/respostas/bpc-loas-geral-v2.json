@@ -1,0 +1,173 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Tipo de BPC",
+   "trecho": "[26/12/2026 10:01] Cliente: boa tarde, é pra minha mãe, ela tem esquizofrenia",
+   "valor": "PESSOA COM DEFICIÊNCIA"
+  },
+  {
+   "numero": 2,
+   "campo": "Nome completo",
+   "trecho": "[26/12/2026 10:04] Atendente: E qual o nome da sua mãe? ... [26/12/2026 10:05] Cliente: Tereza Ferreira",
+   "valor": "Tereza Ferreira"
+  },
+  {
+   "numero": 5,
+   "campo": "Data de nascimento / Idade",
+   "trecho": "[26/12/2026 10:06] Atendente: Quantos anos ela tem? ... [26/12/2026 10:07] Cliente: 58",
+   "valor": "58 anos"
+  },
+  {
+   "numero": 8,
+   "campo": "profissão",
+   "trecho": "[26/12/2026 10:10] Atendente: Ela consegue trabalhar hoje? ... [26/12/2026 10:11] Cliente: não, nunca mais trabalhou desde que adoeceu, faz uns 15 anos.",
+   "valor": "Não trabalha desde que adoeceu (faz uns 15 anos)"
+  },
+  {
+   "numero": 13,
+   "campo": "Possui NIS / inscrição no CadÚnico",
+   "trecho": "[26/12/2026 10:18] Atendente: A família tem CadÚnico? ... [26/12/2026 10:19] Cliente: tem mas tá desatualizado",
+   "valor": "DESATUALIZADO"
+  },
+  {
+   "numero": 15,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: Juliana Ferreira Alves",
+   "valor": "Juliana Ferreira Alves"
+  },
+  {
+   "numero": 16,
+   "campo": "Parentesco com o requerente",
+   "trecho": "[26/12/2026 10:03] Cliente: Juliana, sou filha dela",
+   "valor": "filha"
+  },
+  {
+   "numero": 17,
+   "campo": "CPF",
+   "trecho": "CPF: 935.411.347-80",
+   "valor": "935.411.347-80"
+  },
+  {
+   "numero": 20,
+   "campo": "Estado civil",
+   "trecho": "Estado civil: Casada",
+   "valor": "Casada"
+  },
+  {
+   "numero": 21,
+   "campo": "Profissão / ocupação atual",
+   "trecho": "Profissão: Costureira",
+   "valor": "Costureira"
+  },
+  {
+   "numero": 22,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "Telefone: (41) 96666-5555",
+   "valor": "(41) 96666-5555"
+  },
+  {
+   "numero": 23,
+   "campo": "E-mail",
+   "trecho": "E-mail: ju.alves@exemplo.com",
+   "valor": "ju.alves@exemplo.com"
+  },
+  {
+   "numero": 26,
+   "campo": "Diagnóstico / condição de saúde",
+   "trecho": "[26/12/2026 10:01] Cliente: boa tarde, é pra minha mãe, ela tem esquizofrenia",
+   "valor": "Esquizofrenia"
+  },
+  {
+   "numero": 28,
+   "campo": "Possui laudo médico",
+   "trecho": "[26/12/2026 10:08] Atendente: Ela tem laudo médico? ... [26/12/2026 10:09] Cliente: tem mas é de 2021, o médico do caps ficou de fazer outro",
+   "valor": "SIM - DESATUALIZADO"
+  },
+  {
+   "numero": 30,
+   "campo": "Faz tratamento / acompanhamento",
+   "trecho": "[26/12/2026 10:12] Atendente: Ela faz tratamento? ... [26/12/2026 10:13] Cliente: no caps, toma haldol e biperideno",
+   "valor": "No CAPS"
+  },
+  {
+   "numero": 31,
+   "campo": "Medicações em uso",
+   "trecho": "[26/12/2026 10:13] Cliente: no caps, toma haldol e biperideno",
+   "valor": "Haldol e biperideno"
+  },
+  {
+   "numero": 32,
+   "campo": "Limitações e barreiras no dia a dia",
+   "trecho": "[26/12/2026 10:11] Cliente: não, nunca mais trabalhou desde que adoeceu, faz uns 15 anos. não consegue sair de casa sozinha",
+   "valor": "Não consegue sair de casa sozinha; não trabalha desde que adoeceu"
+  },
+  {
+   "numero": 35,
+   "campo": "Total de pessoas na residência",
+   "trecho": "[26/12/2026 10:14] Atendente: Quem mora com ela? ... [26/12/2026 10:15] Cliente: ela, meu pai e eu",
+   "valor": "3"
+  },
+  {
+   "numero": 36,
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "trecho": "[26/12/2026 10:05] Cliente: Tereza Ferreira ... [26/12/2026 10:07] Cliente: 58",
+   "valor": "Tereza Ferreira / mãe / 58 anos"
+  },
+  {
+   "numero": 36,
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "trecho": "[26/12/2026 10:17] Cliente: meu pai recebe bpc de idoso, ele tem 70 anos.",
+   "valor": "Pai (nome não informado) / 70 anos / recebe BPC de idoso"
+  },
+  {
+   "numero": 36,
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "trecho": "[26/12/2026 10:03] Cliente: Juliana, sou filha dela ... [26/12/2026 10:17] Cliente: meu pai recebe bpc de idoso, ele tem 70 anos. eu ganho 1.800 costurando",
+   "valor": "Juliana Ferreira Alves / filha / ganha 1.800 costurando"
+  },
+  {
+   "numero": 38,
+   "campo": "Benefícios previdenciários/assistenciais no grupo familiar",
+   "trecho": "[26/12/2026 10:16] Atendente: E alguém recebe algum dinheiro por mês? ... [26/12/2026 10:17] Cliente: meu pai recebe bpc de idoso, ele tem 70 anos.",
+   "valor": "BPC de idoso recebido pelo pai (70 anos)"
+  },
+  {
+   "numero": 40,
+   "campo": "Outras rendas informais / ajuda de terceiros",
+   "trecho": "[26/12/2026 10:17] Cliente: meu pai recebe bpc de idoso, ele tem 70 anos. eu ganho 1.800 costurando",
+   "valor": "Juliana ganha 1.800 costurando"
+  },
+  {
+   "numero": 43,
+   "campo": "Já houve requerimento de BPC para o requerente",
+   "trecho": "[26/12/2026 10:20] Atendente: Ela já pediu o BPC alguma vez? ... [26/12/2026 10:21] Cliente: não, nunca pedimos",
+   "valor": "A INICIAR"
+  },
+  {
+   "numero": 55,
+   "campo": "Laudos médicos, relatórios e exames",
+   "trecho": "[26/12/2026 10:08] Atendente: Ela tem laudo médico? ... [26/12/2026 10:09] Cliente: tem mas é de 2021, o médico do caps ficou de fazer outro",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "[26/12/2026 10:26] Cliente: a senha do meu inss dela é [senha omitida]",
+   "texto": "ALERTA: senha compartilhada na conversa — orientar cliente a alterá-la e formalizar acesso via procuração."
+  },
+  {
+   "trecho": "[26/12/2026 10:17] Cliente: meu pai recebe bpc de idoso, ele tem 70 anos.",
+   "texto": "BPC de idoso do pai no grupo familiar: não entra na renda per capita; registrar e destacar."
+  },
+  {
+   "trecho": "tem mas é de 2021, o médico do caps ficou de fazer outro",
+   "texto": "Laudo de 2021: falta o laudo atualizado que o médico do CAPS ficou de fazer."
+  },
+  {
+   "trecho": "",
+   "texto": "Faltam receitas da medicação e do tratamento e o comprovante do CadÚnico."
+  }
+ ]
+}

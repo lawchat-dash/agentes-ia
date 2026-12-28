@@ -1,0 +1,233 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Tipo de BPC",
+   "trecho": "Atendente: O benefício era seu mesmo? ... Cliente: era meu, de idosa, tenho 71 anos",
+   "valor": "IDOSO 65+"
+  },
+  {
+   "numero": 2,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: Francisca Lopes de Araújo",
+   "valor": "Francisca Lopes de Araújo"
+  },
+  {
+   "numero": 3,
+   "campo": "CPF",
+   "trecho": "CPF: 529.982.247-25",
+   "valor": "529.982.247-25"
+  },
+  {
+   "numero": 5,
+   "campo": "Data de nascimento / Idade",
+   "trecho": "Cliente: era meu, de idosa, tenho 71 anos",
+   "valor": "71 anos"
+  },
+  {
+   "numero": 7,
+   "campo": "Estado civil",
+   "trecho": "Estado civil: Viúva",
+   "valor": "Viúva"
+  },
+  {
+   "numero": 8,
+   "campo": "Profissão",
+   "trecho": "Profissão: Do lar",
+   "valor": "Do lar"
+  },
+  {
+   "numero": 9,
+   "campo": "Telefone",
+   "trecho": "Telefone: (85) 98888-0000",
+   "valor": "(85) 98888-0000"
+  },
+  {
+   "numero": 12,
+   "campo": "Endereço completo (rua, número, complemento, bairro, cidade, UF, CEP)",
+   "trecho": "Endereço completo: Rua Beira Rio, 77, Messejana, Fortaleza/CE, CEP 60000-077",
+   "valor": "Rua Beira Rio, 77, Messejana, Fortaleza/CE, CEP 60000-077"
+  },
+  {
+   "numero": 13,
+   "campo": "Nome completo",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 14,
+   "campo": "Parentesco com o requerente",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 15,
+   "campo": "CPF",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 16,
+   "campo": "RG",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 17,
+   "campo": "Estado civil",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 18,
+   "campo": "Profissão / ocupação atual",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 19,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 20,
+   "campo": "E-mail",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 21,
+   "campo": "Possui termo de guarda, tutela ou curatela",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 22,
+   "campo": "Possui acesso ao aplicativo Meu INSS",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 23,
+   "campo": "Situação atual",
+   "trecho": "Cliente (foto): Carta do INSS sobre suspensão do benefício assistencial ao idoso NB 701.234.567-8, motivo: CadÚnico desatualizado. Data 05/11/2026.",
+   "valor": "SUSPENSO"
+  },
+  {
+   "numero": 24,
+   "campo": "NB (número do benefício)",
+   "trecho": "Cliente (foto): Carta do INSS sobre suspensão do benefício assistencial ao idoso NB 701.234.567-8, motivo: CadÚnico desatualizado. Data 05/11/2026.",
+   "valor": "701.234.567-8"
+  },
+  {
+   "numero": 26,
+   "campo": "Data do corte ou do último pagamento",
+   "trecho": "Atendente: Quando parou de cair? ... Cliente: o último que caiu foi em outubro de 2026",
+   "valor": "10/2026"
+  },
+  {
+   "numero": 27,
+   "campo": "Motivo informado",
+   "trecho": "Atendente: Me diz o motivo que apareceu pro corte? ... Cliente: disseram que o cadunico tava vencido",
+   "valor": "CADÚNICO DESATUALIZADO"
+  },
+  {
+   "numero": 28,
+   "campo": "Motivo nas palavras do cliente",
+   "trecho": "disseram que o cadunico tava vencido",
+   "valor": "Disseram que o CadÚnico estava vencido"
+  },
+  {
+   "numero": 29,
+   "campo": "Carta ou aviso do INSS",
+   "trecho": "Cliente: chegou uma dizendo que eu tinha 30 dias pra defesa ... Cliente (foto): Carta do INSS sobre suspensão do benefício assistencial ao idoso NB 701.234.567-8, motivo: CadÚnico desatualizado. Data 05/11/2026.",
+   "valor": "Suspensão do benefício assistencial; motivo CadÚnico desatualizado; data 05/11/2026; 30 dias pra defesa"
+  },
+  {
+   "numero": 30,
+   "campo": "Defesa ou recurso já apresentado",
+   "trecho": "Atendente: Você respondeu essa carta? ... Cliente: não, não sabia como",
+   "valor": "NÃO"
+  },
+  {
+   "numero": 33,
+   "campo": "Cobrança de devolução pelo INSS",
+   "trecho": "Atendente: O INSS cobrou alguma devolução? ... Cliente: não",
+   "valor": "NÃO"
+  },
+  {
+   "numero": 34,
+   "campo": "CadÚnico",
+   "trecho": "Atendente: Você já atualizou o CadÚnico? ... Cliente: atualizei semana passada no cras",
+   "valor": "ATUALIZADO"
+  },
+  {
+   "numero": 35,
+   "campo": "Data da última atualização do CadÚnico",
+   "trecho": "Atendente: Você já atualizou o CadÚnico? ... Cliente: atualizei semana passada no cras",
+   "valor": "Semana passada"
+  },
+  {
+   "numero": 36,
+   "campo": "Total de pessoas na residência",
+   "trecho": "Atendente: Quem mora com a senhora? ... Cliente: eu e meu neto Rafael de 19 anos, ele tá desempregado",
+   "valor": "2"
+  },
+  {
+   "numero": 37,
+   "campo": "Membro 1 – Nome / parentesco / idade / renda",
+   "trecho": "Atendente: Quem mora com a senhora? ... Cliente: eu e meu neto Rafael de 19 anos, ele tá desempregado",
+   "valor": "Rafael; neto; 19 anos; desempregado"
+  },
+  {
+   "numero": 40,
+   "campo": "Diagnóstico / CID",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 41,
+   "campo": "Possui laudo médico",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 42,
+   "campo": "Tratamento e medicação",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 43,
+   "campo": "Limitações e barreiras no dia a dia",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 51,
+   "campo": "Carta de suspensão, cessação ou cobrança",
+   "trecho": "Cliente (foto): Carta do INSS sobre suspensão do benefício assistencial ao idoso NB 701.234.567-8, motivo: CadÚnico desatualizado. Data 05/11/2026.",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "Cliente: chegou uma dizendo que eu tinha 30 dias pra defesa",
+   "texto": "Prazo de defesa da carta de 05/11/2026 pode já estar correndo: conferir com urgência."
+  },
+  {
+   "trecho": "Cliente: atualizei semana passada no cras",
+   "texto": "CadÚnico atualizado no CRAS semana passada: confirmar se o cadastro já consta no sistema."
+  },
+  {
+   "trecho": "Cliente: eu e meu neto Rafael de 19 anos, ele tá desempregado",
+   "texto": "Neto desempregado no grupo familiar: conferir a renda da casa."
+  },
+  {
+   "trecho": "",
+   "texto": "Comprovantes de renda do grupo familiar e comprovante de endereço não foram mencionados: pedir ao cliente."
+  }
+ ]
+}

@@ -84,12 +84,16 @@ class Executor:
         self._zapsign_por_token = zapsign_por_token
         self._tramitasign_por_token = tramitasign_por_token or (lambda token, usuario: TramitaSign(token, http=http, id_usuario=usuario))
         self._parar = asyncio.Event()
+        # Ações POR_TRAS em andamento, fora do laço (id da ação -> tarefa). None: fila uma a uma, como nos testes.
+        self._por_tras: dict[Any, asyncio.Task] | None = None
+        self._leituras: set[asyncio.Task] = set()                  # chamadas à IA da ficha em andamento (ver _fazer_ficha)
 
     # ------------------------------------------------------------------ laço
     async def rodar(self, intervalo_s: float = 5.0) -> None:
         import time
 
         ultima_consulta = ultima_travadas = float("-inf")
+        self._por_tras = {}
         while not self._parar.is_set():
             if time.monotonic() - ultima_consulta >= CONSULTA_ZAPSIGN_S:
                 ultima_consulta = time.monotonic()
@@ -110,6 +114,22 @@ class Executor:
                     await asyncio.wait_for(self._parar.wait(), intervalo_s)
                 except asyncio.TimeoutError:
                     pass
+        # Desligando (deploy): a ficha pela metade para aqui e volta para a fila; o servidor novo faz do começo.
+        cortadas = list(self._por_tras.items())
+        for _, tarefa in cortadas:
+            tarefa.cancel()
+        if cortadas:
+            await asyncio.gather(*(tarefa for _, tarefa in cortadas), return_exceptions=True)
+            await self._devolver([{"id": id_acao} for id_acao, _ in cortadas])
+
+    async def _executar_por_tras(self, acao: dict[str, Any]) -> None:
+        try:
+            await self._executar(acao)
+        except Exception:
+            log.exception("falha ao registrar o resultado da ação %s", acao["id"])
+        finally:
+            if not self._parar.is_set():                 # no desligamento o laço ainda precisa saber quais devolver
+                (self._por_tras or {}).pop(acao["id"], None)
 
     def parar(self) -> None:
         self._parar.set()
@@ -143,6 +163,10 @@ class Executor:
                 # 'executando' e o servidor novo só pegava 5 min depois.
                 await self._devolver(fila[i:])
                 break
+            if self._por_tras is not None and acao["tipo"] in POR_TRAS:
+                # A ficha leva dezenas de segundos na IA: na fila, seguraria as mensagens de todos os leads.
+                self._por_tras[acao["id"]] = asyncio.create_task(self._executar_por_tras(dict(acao)))
+                continue
             try:
                 await self._executar(dict(acao))
             except Exception:
@@ -625,8 +649,39 @@ class Executor:
         sessao = (contexto.get("lead") or {}).get("id_sessao_helena") or dados.get("id_sessao")
         if not sessao:
             raise ErroDeCadastro("lead sem atendimento da Helena")
+        if dados.get("inteira"):
+            return await self._nota_inteira(contexto, sessao, dados)
         await contexto["helena"].nota(sessao, dados["texto"])
         return {}
+
+    async def _nota_inteira(self, contexto: dict[str, Any], sessao: str, dados: dict[str, Any]) -> dict[str, Any]:
+        """Anotação com a ficha: vai inteira, numa só. Se a plataforma recusar o tamanho, vai em partes; se guardar só um
+        pedaço, o que faltou vai na seguinte. Cada parte é uma ação: repetir uma nunca repete as outras."""
+        from app.contrato import ficha
+
+        texto, volta = dados["texto"], int(dados.get("volta") or 0)
+
+        async def enfileirar(partes: list[str]) -> int:
+            for i, parte in enumerate(partes, 1):
+                await self._enfileirar(contexto, "nota", f"{dados['_id_acao']}:parte:{i}",
+                                       {"texto": parte, "inteira": True, "volta": volta + 1})
+            return len(partes)
+
+        if len(texto) > ficha.LIMITES_DA_NOTA[0]:
+            return {"letras": len(texto), "partes": await enfileirar(ficha.dividir(texto, ficha.LIMITES_DA_NOTA[0]))}
+        try:
+            guardado = await contexto["helena"].nota_inteira(sessao, texto)
+        except ErroHelenaApi as erro:
+            vezes = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados["_id_acao"])
+            partes = ficha.depois_da_recusa(texto, erro.status, erro.detalhe, int(vezes or 1))
+            if not partes:
+                raise
+            return {"letras": len(texto), "partes": await enfileirar(partes)}
+        faltou = ficha.o_que_faltou(texto, guardado) if guardado and volta < 4 else None
+        if not faltou:
+            return {"letras": len(texto)}
+        resto = await enfileirar(ficha.dividir(f"{ficha.CONTINUACAO}\n\n{faltou}", max(len(guardado), 500)))
+        return {"letras": len(texto), "guardadas": len(guardado), "partes": 1 + resto}
 
     async def _transferir(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         sessao = (contexto.get("lead") or {}).get("id_sessao_helena")
@@ -1605,6 +1660,7 @@ class Executor:
         vencido (encerra), ou pendente (no "já assinei": nunca abriu -> link de novo; abriu e não concluiu -> onde travou).
         A leitura volta no resultado como a linha (sistema) que a IA recebe no próximo turno."""
         from app.contrato import dados as cdados
+        from app.contrato import ficha as cficha
         from app.contrato import resumo as cresumo
         from app.contrato import servico
 
@@ -1698,12 +1754,15 @@ class Executor:
             aviso_depois = resumir and ajustes["no_aviso"]
             await self._disparar(contexto, lead, ["contrato_assinado", "etapa:contrato_assinado"], f"assinado-{contrato['id']}",
                                  so_avisos=False if aviso_depois else None)
+            # Ficha cadastral embaixo do resumo, na mesma nota (dono, 27/12): em todas as contas, com ou sem o resumo do Ouro.
+            chave_ficha = f"{base}:ficha" if cficha.ligada(lead.get("config_agente"), config) else None
             if resumir:
                 await self._enfileirar(contexto, "resumir_contrato", f"{base}:resumo",
-                                       {"id_contrato": str(contrato["id"]), "aviso_depois": aviso_depois,
+                                       {"id_contrato": str(contrato["id"]), "aviso_depois": aviso_depois, "chave_ficha": chave_ficha,
                                         "chave_nota": f"{base}:nota", "avisos_nota": avisos_nota, "caso": caso})
             else:
-                await self._nota_unica(contexto, lead, f"{base}:nota", cresumo.nota(None, caso, avisos_nota))
+                await self._nota_do_assinado(contexto, lead, str(contrato["id"]), f"{base}:nota", chave_ficha,
+                                             cresumo.nota(None, caso, avisos_nota))
             await self._registrar_evento(contexto, "contrato_assinado", "info", "lead",
                                          f"Contrato assinado (versão {contrato['versao']})"
                                          + (", confirmado pela verificação." if verificacao else "."))
@@ -1925,7 +1984,8 @@ class Executor:
                 dados["id_contrato"], contexto["id_escritorio"])
             if dados.get("chave_nota"):
                 caso = dados.get("caso") or await self._nome_do_caso(lead.get("produto"), lead.get("config_agente"))
-                await self._nota_unica(contexto, lead, dados["chave_nota"], cresumo.nota(resumo, caso, dados.get("avisos_nota")))
+                await self._nota_do_assinado(contexto, lead, dados["id_contrato"], dados["chave_nota"], dados.get("chave_ficha"),
+                                             cresumo.nota(resumo, caso, dados.get("avisos_nota")))
             if dados.get("aviso_depois"):
                 await self._disparar(contexto, lead, ["contrato_assinado", "etapa:contrato_assinado"],
                                      f"assinado-{dados['id_contrato']}", so_avisos=True)
@@ -1934,6 +1994,131 @@ class Executor:
                                      f"assinado-{dados['id_contrato']}")
         except Exception:
             log.exception("falha na nota/aviso do contrato assinado depois do resumo")
+
+    async def _nota_do_assinado(self, contexto: dict[str, Any], lead: dict[str, Any], id_contrato: str, chave_nota: str,
+                                chave_ficha: str | None, texto: str) -> None:
+        """A nota "📄 Contrato Assinado!" (já pronta em `texto`): direto para a fila ou, com a ficha ligada, pela ação
+        ficha_contrato, que a manda com a ficha embaixo (ou sozinha, se a ficha não sair)."""
+        if not chave_ficha or self._modelo is None or not lead.get("id_sessao_helena"):
+            await self._nota_unica(contexto, lead, chave_nota, texto)
+            return
+        await self._enfileirar(contexto, "ficha_contrato", chave_ficha, {
+            "id_contrato": id_contrato, "chave_nota": chave_nota, "nota": assinador.falar(texto, contexto.get("assinador"))})
+
+    async def _ficha_contrato(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """Ficha cadastral do contrato assinado (dono, 27/12), com o modelo cadastrado no app de resumo (app/contrato/ficha.py).
+        Sai uma vez por contrato, embaixo do resumo, na mesma nota. Falhou: a nota de hoje sai sozinha na hora e a ficha é
+        tentada de novo depois ('so_ficha'), numa nota dela. O log e o resultado da ação só têm contagem, nunca o dado."""
+        from app.contrato import ficha as cficha
+
+        lead, so_ficha = contexto["lead"], bool(dados.get("so_ficha"))
+        try:
+            feita = await asyncio.wait_for(self._fazer_ficha(contexto, dados), cficha.PRAZO_S)
+        except Exception as erro:
+            motivo = str(erro)[:120] if isinstance(erro, ErroHelenaApi) else type(erro).__name__      # sem o texto do erro: pode ter dado do cliente
+            if so_ficha:                                       # as tentativas da fila (1, 5, 30 e 120 min); no fim vira evento
+                raise ErroHelenaApi("indisponivel", f"a ficha cadastral não saiu ({motivo})") from None
+            log.warning("ficha do contrato %s não saiu agora (%s): a nota vai sem ela", dados.get("id_contrato"), motivo)
+            await self._nota_unica(contexto, lead, dados["chave_nota"], dados["nota"])
+            await self._enfileirar(contexto, "ficha_contrato", f"{dados['chave_nota']}:ficha_depois",
+                                   {"id_contrato": dados["id_contrato"], "chave_nota": f"{dados['chave_nota']}:so_ficha", "so_ficha": True},
+                                   minutos=cficha.DE_NOVO_EM_MIN)
+            return {"ficha": "falhou", "motivo": motivo, "de_novo": True}
+        texto = feita.pop("texto", None)
+        if texto:
+            texto = texto if so_ficha else f"{dados['nota']}\n\n{cficha.SEPARADOR}\n\n{texto}"
+            await self._enfileirar(contexto, "nota", dados["chave_nota"], {"texto": texto, "inteira": True})
+        elif not so_ficha:                                     # produto sem ficha, conta sem saldo...: a nota sai como sempre
+            await self._nota_unica(contexto, lead, dados["chave_nota"], dados["nota"])
+        return feita
+
+    async def _fazer_ficha(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """{ficha, texto, contagens} ou {ficha: motivo} quando não é para fazer. A IA que falha sobe como ErroHelenaApi."""
+        import time
+
+        from app.contrato import ficha as cficha
+        from app.modelo import ErroModelo
+
+        inicio = time.monotonic()
+        contrato = await self._pool.fetchrow(
+            """select id_lead, dados, coalesce(lead_assinou_em, assinado_em) as assinado_em from agentesia_contratos
+               where id = $1::uuid and id_escritorio = $2::uuid""", dados["id_contrato"], contexto["id_escritorio"])
+        if not contrato or self._modelo is None:
+            return {"ficha": "sem_contrato" if not contrato else "sem_modelo_configurado"}
+        lead = await self._lead_completo(str(contrato["id_lead"]), contexto["id_escritorio"])
+        config_agente = lead.get("config_agente") or {}
+        caso = await self._nome_do_caso(lead.get("produto"), config_agente)
+        modelo = await cficha.modelo_do_produto(self._pool, lead.get("produto"), config_agente, caso)
+        if not modelo:
+            nomes = cficha.nomes_do_produto(lead.get("produto"), config_agente, caso)
+            if familia := cficha.familia(next((n for n in nomes if cficha.familia(n)), None)):      # tinha ficha: apagaram do app de resumo
+                await self._registrar_evento(contexto, "ficha_contrato_sem_modelo", "aviso", "lawchat",
+                                             f"A ficha cadastral deste produto ({familia}) não está mais no app de resumo: a nota do contrato "
+                                             "assinado sai só com o resumo.")
+            return {"ficha": "produto_sem_ficha"}
+        if await cobranca.bloqueado(self._pool, contexto["id_escritorio"]):
+            return {"ficha": cobranca.MOTIVO}
+        ficha = cficha.ler_modelo(modelo["nome"], modelo["prompt"])
+        if len(ficha.campos) < cficha.MINIMO_DE_CAMPOS:             # tentar de novo não resolve: é o texto do modelo
+            await self._registrar_evento(contexto, "ficha_contrato_modelo_ilegivel", "aviso", "lawchat",
+                                         f"O modelo \"{modelo['nome']}\" do app de resumo está sem os campos no formato \"Rótulo: (orientação)\": a "
+                                         "nota do contrato assinado sai só com o resumo.")
+            return {"ficha": "modelo_ilegivel", "modelo_da_ficha": str(modelo["id"])}
+        mensagens = [dict(m) for m in reversed(await self._pool.fetch(
+            """select autor, tipo, coalesce(nullif(btrim(texto_extraido), ''), texto) as texto, enviada_em from agentesia_mensagens
+               where id_lead = $1 and coalesce(nullif(btrim(texto_extraido), ''), texto) is not null
+               order by enviada_em desc limit $2""", lead["id"], cficha.MENSAGENS))]
+        if not any(m["autor"] == "ia" for m in mensagens):         # lead migrado: a conversa com a IA ficou na plataforma
+            mensagens = [{**m, "texto": m.get("texto_extraido") or m.get("texto")}
+                         for m in await self._conversa_da_helena(contexto, lead)] or mensagens
+        dados_contrato = contrato["dados"] if isinstance(contrato["dados"], dict) else json.loads(contrato["dados"] or "{}")
+        material = await asyncio.to_thread(cficha.Material, dados_contrato, mensagens, whatsapp=lead.get("telefone_normalizado"),
+                                           assinado_em=contrato["assinado_em"], fatos=await self._fatos_do_lead(lead["id"]))
+        atendente = await self._pool.fetchval("select nome from agentesia_agentes where id = $1", lead.get("id_agente"))
+        esforco = "low" if dados.get("so_ficha") else cficha.ESFORCO     # a de depois é mais leve: a 1ª pode ter falhado por demorar
+        chamadas: list[Any] = []
+
+        async def ler(conteudo: str, validar: Any) -> dict[str, Any]:
+            falhou = None
+            try:
+                resultado = await self._modelo.gerar(papel=cficha.PAPEL_IA, sistema=cficha.sistema(ficha), conteudo=conteudo,
+                                                     esquema=cficha.ESQUEMA, modelo=cficha.MODELO_IA, esforco=esforco,
+                                                     validar=validar, max_tokens=cficha.MAX_TOKENS)
+                novas = resultado.chamadas
+            except ErroModelo as erro:
+                falhou, novas = erro.motivo, getattr(erro, "chamadas", None) or []
+            chamadas.extend(novas)                                 # o gasto fica na conta, com ou sem ficha
+            await cobranca.gravar_chamadas(self._pool, id_escritorio=contexto["id_escritorio"], chamadas=novas,
+                                           id_lead=str(lead["id"]), id_agente=str(lead["id_agente"]) if lead.get("id_agente") else None,
+                                           codigo_etapa="contrato_assinado")
+            if falhou:
+                raise ErroHelenaApi("indisponivel", f"IA da ficha: {falhou}")
+            return resultado.dados
+
+        async def pedir(conteudo: str, validar: Any) -> dict[str, Any]:
+            """Passou do prazo: quem espera desiste, mas a leitura já paga termina e o gasto dela entra na conta."""
+            leitura = asyncio.create_task(ler(conteudo, validar))
+            self._leituras.add(leitura)
+            leitura.add_done_callback(lambda t: (self._leituras.discard(t), t.cancelled() or t.exception()))
+            return await asyncio.shield(leitura)
+
+        async def conferir(lido: dict[str, Any]) -> Any:           # noutra linha: conversa enorme levaria até 1,5 s do laço
+            return await asyncio.to_thread(cficha.preencher, ficha, lido, material, atendente=atendente)
+
+        lido = await pedir(material.texto, cficha.validar)
+        feita = await conferir(lido)
+        resta = cficha.PRAZO_S - (time.monotonic() - inicio) - 10
+        if feita.sem_prova and resta > 20:                         # 2ª leitura, só do que veio sem prova; se falhar, vale a 1ª
+            recusados = feita.sem_prova
+            try:
+                de_novo = await asyncio.wait_for(pedir(material.texto + cficha.pedir_prova(ficha, recusados), None), resta)
+                feita = await conferir(cficha.juntar(lido, de_novo, recusados, ficha))
+            except Exception as erro:
+                log.warning("conferência da ficha do contrato %s não saiu: %s", dados.get("id_contrato"), type(erro).__name__)
+        return {"ficha": "feita", "texto": feita.texto, "modelo_da_ficha": str(modelo["id"]), "campos": feita.campos,
+                "preenchidos": feita.preenchidos, "na_fala": feita.na_fala_do_cliente, "sem_prova": feita.sem_prova,
+                "diferencas": feita.diferencas, "tokens_entrada": sum(int(c.tokens_entrada or 0) + int(c.tokens_cache or 0) for c in chamadas),
+                "tokens_saida": sum(int(c.tokens_saida or 0) for c in chamadas)}
 
     async def _fazer_resumo(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         from app.contrato import resumo as cresumo
@@ -2418,6 +2603,7 @@ class Executor:
         return {"lembrete": "enviado", "texto": chave, **para_ia}
 
 
+POR_TRAS = {"ficha_contrato"}          # rodam fora do laço da fila: demoram na IA e ninguém espera por elas
 GASTAM_IA_SEM_ESPERA = {"resumir_conversa", "classificar_origem"}    # sem saldo: pula (feita, motivo sem_saldo)
 SEM_HELENA = {"alertar_dono", "conferir_desqualificacao", "supervisionar_troca", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado"}      # ações que não falam com a Helena
 TRAVADAS_S = 60                        # de quanto em quanto tempo o laço procura ação presa por queda do servidor
@@ -2472,6 +2658,7 @@ DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiqu
               "enviar_mensagem": "enviar a mensagem ao lead", "gerar_contrato": "gerar o contrato na ZapSign",
               "verificar_assinatura": "conferir a assinatura na ZapSign", "lembrar_assinatura": "lembrar o lead de assinar",
               "reenviar_link": "reenviar o link do contrato", "resumir_contrato": "fazer o resumo do contrato assinado",
+              "ficha_contrato": "fazer a ficha cadastral do contrato assinado",
               "resumir_qualificacao": "fazer o resumo da conversa para o Closer",
               "aviso_consumo": "avisar do consumo da IA", "alertar_lawchat": "avisar a equipe LawChat", "alertar_dono": "avisar o dono (IA parada)", "classificar_origem": "descobrir o benefício do anúncio", "buscar_origem": "ler o anúncio de origem do lead",
               "conferir_desqualificacao": "conferir a desqualificação do lead",

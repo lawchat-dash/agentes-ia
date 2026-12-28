@@ -1,0 +1,243 @@
+{
+ "slug": "pedido-em-analise-v2",
+ "agente": "Lorena",
+ "whatsapp": "5531987651234",
+ "contrato": {
+  "nome": "Luciana Martins Correia",
+  "cpf": "52998224725",
+  "rg": "MG-9.876.543",
+  "estado_civil": "Solteira",
+  "profissao": "Auxiliar de limpeza",
+  "telefone": "31987651234",
+  "email": "",
+  "endereco": "Rua Itapecerica",
+  "numero": "900",
+  "complemento": "apto 201 bl 3",
+  "bairro": "Lagoinha",
+  "cidade": "Belo Horizonte",
+  "estado": "MG",
+  "cep": "31210900",
+  "nomecompletomenor": "Pedro Henrique Correia Lopes",
+  "cpfdomenor": "12345678909"
+ },
+ "conversa": [
+  "C: boa tarde. a pensão do meu filho ta parada no inss tem quase um ano",
+  "A: Oi! Aqui é a Lorena. Pra eu já olhar o seu caso aqui, me diz seu nome?",
+  "C: Luciana",
+  "A: Luciana, quando foi dada a entrada nesse pedido? Pode ser mais ou menos.",
+  "C(áudio): então o pai dele faleceu em novembro de 2024, acidente de carro, eu dei entrada na pensão em dezembro, aí em março negaram falando que ele não tinha qualidade de segurado porque tava desempregado, só que ele tinha saído do serviço fazia 8 meses só, aí eu entrei com recurso em abril sozinha pelo aplicativo e tá lá até hoje aguardando julgamento",
+  "A: Então o que está parado é o recurso, certo?",
+  "C: isso",
+  "A: Você tem advogado cuidando desse pedido?",
+  "C: nao. o pessoal do sindicato me ajudou no começo so",
+  "A: É pelo pai, então. Ele trabalhava de carteira ou recebia algum benefício?",
+  "C: carteira, era soldador na Metalfer, trabalhou la 6 anos. saiu em março de 2024",
+  "A: Você era casada ou vivia junto com ele?",
+  "C: nao, a gente era separado. a pensão é so pro Pedro",
+  "A: Qual a idade do Pedro?",
+  "C: 11",
+  "A: Certo. Deixa eu confirmar, Luciana: o seu filho pediu pensão por morte há cerca de um ano, o INSS negou e é um recurso que está parado, e ninguém tem advogado nesse pedido. É isso?",
+  "C: é isso mesmo",
+  "C(foto): Tela do Meu INSS: Recurso Ordinário, protocolo 44233.123456/2025-11, situação \"Aguardando julgamento\", data de entrada 22/04/2025. Legível.",
+  "A: Em casos assim, é comum sair em poucos meses depois que o escritório entra. Me passa o nome completo dele e o CPF?",
+  "C: Pedro Henrique Correia Lopes cpf 123.456.789-09 nascido em 30/01/2015",
+  "C: o meu cpf é 529.982.247-25",
+  "A: Contrato enviado!",
+  "C: assinei. o nome do pai era Anderson Lopes se precisar"
+ ],
+ "itens": [
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO CLIENTE (titular do pedido)",
+   "trecho": "Nome completo do menor: Pedro Henrique Correia Lopes",
+   "valor": "Pedro Henrique Correia Lopes"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO CLIENTE (titular do pedido)",
+   "trecho": "CPF do menor: 123.456.789-09",
+   "valor": "123.456.789-09"
+  },
+  {
+   "campo": "Data de nascimento / Idade",
+   "secao": "DADOS DO CLIENTE (titular do pedido)",
+   "trecho": "Pedro Henrique Correia Lopes cpf 123.456.789-09 nascido em 30/01/2015",
+   "valor": "30/01/2015 (11 anos)"
+  },
+  {
+   "campo": "Endereço completo",
+   "secao": "DADOS DO CLIENTE (titular do pedido)",
+   "trecho": "Endereço completo: Rua Itapecerica, 900, apto 201 bl 3, Lagoinha, Belo Horizonte/MG, CEP 31210-900",
+   "valor": "Rua Itapecerica, 900, apto 201 bl 3, Lagoinha, Belo Horizonte/MG, CEP 31210-900"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO CLIENTE (titular do pedido)",
+   "trecho": "a pensão do meu filho ta parada no inss",
+   "valor": "MASCULINO"
+  },
+  {
+   "campo": "Possui acesso ao aplicativo Meu INSS",
+   "secao": "DADOS DO CLIENTE (titular do pedido)",
+   "trecho": "Tela do Meu INSS: Recurso Ordinário",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se o titular for menor ou incapaz)",
+   "trecho": "Nome completo: Luciana Martins Correia",
+   "valor": "Luciana Martins Correia"
+  },
+  {
+   "campo": "Parentesco com o titular",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se o titular for menor ou incapaz)",
+   "trecho": "a pensão do meu filho ta parada no inss tem quase um ano",
+   "valor": "Mãe"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se o titular for menor ou incapaz)",
+   "trecho": "CPF: 529.982.247-25",
+   "valor": "529.982.247-25"
+  },
+  {
+   "campo": "RG",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se o titular for menor ou incapaz)",
+   "trecho": "RG: MG-9.876.543",
+   "valor": "MG-9.876.543"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se o titular for menor ou incapaz)",
+   "trecho": "Estado civil: Solteira",
+   "valor": "Solteira"
+  },
+  {
+   "campo": "Profissão",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se o titular for menor ou incapaz)",
+   "trecho": "Profissão: Auxiliar de limpeza",
+   "valor": "Auxiliar de limpeza"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DO REPRESENTANTE LEGAL (se o titular for menor ou incapaz)",
+   "trecho": "Telefone: (31) 98765-1234",
+   "valor": "(31) 98765-1234"
+  },
+  {
+   "campo": "Benefício pedido",
+   "secao": "PEDIDO NO INSS",
+   "trecho": "o seu filho pediu pensão por morte há cerca de um ano ... é isso mesmo",
+   "valor": "Pensão por morte (pelo pai)"
+  },
+  {
+   "campo": "Situação do pedido",
+   "secao": "PEDIDO NO INSS",
+   "trecho": "Então o que está parado é o recurso, certo? ... isso",
+   "valor": "RECURSO SEM RESPOSTA"
+  },
+  {
+   "campo": "Data de entrada do pedido",
+   "secao": "PEDIDO NO INSS",
+   "trecho": "eu dei entrada na pensão em dezembro ... o pai dele faleceu em novembro de 2024",
+   "valor": "12/2024"
+  },
+  {
+   "campo": "Protocolo / NB",
+   "secao": "PEDIDO NO INSS",
+   "trecho": "Recurso Ordinário, protocolo 44233.123456/2025-11",
+   "valor": "44233.123456/2025-11 (recurso)"
+  },
+  {
+   "campo": "Perícia médica ou avaliação social",
+   "secao": "PEDIDO NO INSS",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "O INSS já negou este benefício",
+   "secao": "NEGATIVA ANTERIOR",
+   "trecho": "aí em março negaram falando que ele não tinha qualidade de segurado porque tava desempregado",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Data e motivo da negativa",
+   "secao": "NEGATIVA ANTERIOR",
+   "trecho": "aí em março negaram falando que ele não tinha qualidade de segurado porque tava desempregado",
+   "valor": "03/2025; falta de qualidade de segurado do falecido (estava desempregado)"
+  },
+  {
+   "campo": "Entrou com recurso",
+   "secao": "NEGATIVA ANTERIOR",
+   "trecho": "aí eu entrei com recurso em abril sozinha pelo aplicativo",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Data do recurso",
+   "secao": "NEGATIVA ANTERIOR",
+   "trecho": "Recurso Ordinário, protocolo 44233.123456/2025-11, situação \"Aguardando julgamento\", data de entrada 22/04/2025",
+   "valor": "22/04/2025"
+  },
+  {
+   "campo": "Problema de saúde / CID",
+   "secao": "DADOS DO BENEFÍCIO PEDIDO (preencher só o que se aplica)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Possui laudos ou atestados médicos",
+   "secao": "DADOS DO BENEFÍCIO PEDIDO (preencher só o que se aplica)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Pessoas na casa e renda da família",
+   "secao": "DADOS DO BENEFÍCIO PEDIDO (preencher só o que se aplica)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Falecido, parentesco e data do óbito",
+   "secao": "DADOS DO BENEFÍCIO PEDIDO (preencher só o que se aplica)",
+   "trecho": "o pai dele faleceu em novembro de 2024, acidente de carro ... o nome do pai era Anderson Lopes",
+   "valor": "Anderson Lopes; pai do titular; faleceu em 11/2024 (acidente de carro)"
+  },
+  {
+   "campo": "Trabalho ou benefício do falecido",
+   "secao": "DADOS DO BENEFÍCIO PEDIDO (preencher só o que se aplica)",
+   "trecho": "carteira, era soldador na Metalfer, trabalhou la 6 anos. saiu em março de 2024",
+   "valor": "Carteira assinada; soldador na Metalfer por 6 anos; saiu em 03/2024"
+  },
+  {
+   "campo": "Tempo de contribuição, atividade insalubre ou rural",
+   "secao": "DADOS DO BENEFÍCIO PEDIDO (preencher só o que se aplica)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Comprovante do requerimento / protocolo do Meu INSS",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "Tela do Meu INSS: Recurso Ordinário, protocolo 44233.123456/2025-11",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "só que ele tinha saído do serviço fazia 8 meses só",
+   "texto": "O falecido tinha saído do emprego 8 meses antes do óbito: conferir a qualidade de segurado."
+  },
+  {
+   "trecho": "nao, a gente era separado. a pensão é so pro Pedro",
+   "texto": "Os pais eram separados; a pensão é só para o filho."
+  },
+  {
+   "trecho": "nao. o pessoal do sindicato me ajudou no começo so",
+   "texto": "O sindicato ajudou só no começo; ninguém acompanha o recurso."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta a certidão de óbito, a certidão de nascimento do menor e a carta de negativa."
+  }
+ ]
+}

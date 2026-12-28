@@ -1,0 +1,207 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: Edson Luiz Machado",
+   "valor": "Edson Luiz Machado"
+  },
+  {
+   "numero": 2,
+   "campo": "CPF",
+   "trecho": "CPF: 168.995.350-09",
+   "valor": "168.995.350-09"
+  },
+  {
+   "numero": 3,
+   "campo": "RG",
+   "trecho": "RG: 4.555.666",
+   "valor": "4.555.666"
+  },
+  {
+   "numero": 5,
+   "campo": "Endereço completo",
+   "trecho": "Endereço completo: Rua das Acácias, 120, Jardim Primavera, Joinville/SC, CEP 89200-120",
+   "valor": "Rua das Acácias, 120, Jardim Primavera, Joinville/SC, CEP 89200-120"
+  },
+  {
+   "numero": 6,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "Telefone: (47) 91111-0000",
+   "valor": "(47) 91111-0000"
+  },
+  {
+   "numero": 8,
+   "campo": "Estado civil",
+   "trecho": "Estado civil: União estável",
+   "valor": "União estável"
+  },
+  {
+   "numero": 9,
+   "campo": "Profissão",
+   "trecho": "Profissão: Operador de máquina",
+   "valor": "Operador de máquina"
+  },
+  {
+   "numero": 12,
+   "campo": "Tipo de vínculo",
+   "trecho": "Atendente: Na época, você tinha carteira assinada nessa empresa? ... Cliente: sim, desde 2021",
+   "valor": "CARTEIRA ASSINADA (CLT)"
+  },
+  {
+   "numero": 13,
+   "campo": "Empregador / função",
+   "trecho": "eu opero prensa na metalúrgica São Jorge",
+   "valor": "Metalúrgica São Jorge; opera prensa"
+  },
+  {
+   "numero": 15,
+   "campo": "Período do vínculo (admissão a saída)",
+   "trecho": "Cliente: sim, desde 2021 ... Cliente: não, me mandaram embora sem justa causa em março desse ano",
+   "valor": "Desde 2021 até março desse ano"
+  },
+  {
+   "numero": 16,
+   "campo": "Como era o trabalho sem registro ou como MEI/PJ",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 17,
+   "campo": "Situação atual na empresa",
+   "trecho": "Atendente: Você ainda trabalha nessa empresa? ... Cliente: não, me mandaram embora sem justa causa em março desse ano",
+   "valor": "JÁ SAIU"
+  },
+  {
+   "numero": 18,
+   "campo": "Data e forma da saída",
+   "trecho": "Cliente: não, me mandaram embora sem justa causa em março desse ano",
+   "valor": "Março desse ano; mandado embora sem justa causa"
+  },
+  {
+   "numero": 19,
+   "campo": "Natureza do fato gerador",
+   "trecho": "sofri um acidente na firma e queria ver meus direitos",
+   "valor": "ACIDENTE NO SERVIÇO"
+  },
+  {
+   "numero": 20,
+   "campo": "Data do acidente / início da doença",
+   "trecho": "foi dia 12/08/2025",
+   "valor": "12/08/2025"
+  },
+  {
+   "numero": 21,
+   "campo": "Descrição do acidente ou da doença",
+   "trecho": "eu opero prensa na metalúrgica São Jorge, a prensa tava sem a proteção, já tinha reclamado com o encarregado, aí ela desceu e pegou minha mão esquerda, perdi a ponta de dois dedos",
+   "valor": "Opera prensa na metalúrgica São Jorge; a prensa estava sem a proteção e ele já tinha reclamado com o encarregado; ela desceu e pegou a mão esquerda, perdeu a ponta de dois dedos"
+  },
+  {
+   "numero": 22,
+   "campo": "Onde estava na hora",
+   "trecho": "eu opero prensa na metalúrgica São Jorge, a prensa tava sem a proteção",
+   "valor": "Na metalúrgica São Jorge, operando a prensa"
+  },
+  {
+   "numero": 23,
+   "campo": "Transporte no trajeto",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 24,
+   "campo": "O que faltou da empresa, na visão do cliente",
+   "trecho": "a prensa tava sem a proteção, já tinha reclamado com o encarregado",
+   "valor": "Proteção da prensa; já tinha reclamado com o encarregado"
+  },
+  {
+   "numero": 25,
+   "campo": "Testemunhas citadas",
+   "trecho": "Atendente: Alguém viu? ... Cliente: viu sim, o Valdir e o Cleber que trabalham comigo",
+   "valor": "Valdir"
+  },
+  {
+   "numero": 25,
+   "campo": "Testemunhas citadas",
+   "trecho": "Atendente: Alguém viu? ... Cliente: viu sim, o Valdir e o Cleber que trabalham comigo",
+   "valor": "Cleber"
+  },
+  {
+   "numero": 26,
+   "campo": "Lesão / parte do corpo",
+   "trecho": "pegou minha mão esquerda, perdi a ponta de dois dedos",
+   "valor": "Mão esquerda; ponta de dois dedos"
+  },
+  {
+   "numero": 28,
+   "campo": "Houve cirurgia / material de osteossíntese",
+   "trecho": "Atendente: Você precisou de cirurgia ou ficou afastado do serviço? ... Cliente: fiz cirurgia no mesmo dia e fiquei 4 meses afastado",
+   "valor": "SIM; cirurgia no mesmo dia"
+  },
+  {
+   "numero": 29,
+   "campo": "Ficou afastado do trabalho",
+   "trecho": "Atendente: Você precisou de cirurgia ou ficou afastado do serviço? ... Cliente: fiz cirurgia no mesmo dia e fiquei 4 meses afastado",
+   "valor": "SIM"
+  },
+  {
+   "numero": 30,
+   "campo": "Tempo de afastamento",
+   "trecho": "fiquei 4 meses afastado",
+   "valor": "4 meses"
+  },
+  {
+   "numero": 32,
+   "campo": "Limitações na atividade habitual",
+   "trecho": "Atendente: E hoje, ficou alguma dificuldade? ... Cliente: não tenho mais força pra segurar peso com essa mão, e dói no frio",
+   "valor": "Não tem mais força para segurar peso com essa mão; dói no frio"
+  },
+  {
+   "numero": 33,
+   "campo": "CAT emitida",
+   "trecho": "Atendente: A empresa abriu a CAT? ... Cliente: abriu depois que eu cobrei",
+   "valor": "SIM"
+  },
+  {
+   "numero": 34,
+   "campo": "Recebeu auxílio-doença devido ao acidente sofrido",
+   "trecho": "Atendente: Você recebeu do INSS nesse período? ... Cliente: recebi o auxílio doença",
+   "valor": "SIM"
+  },
+  {
+   "numero": 37,
+   "campo": "Já teve processo ou acordo com o mesmo objeto",
+   "trecho": "Atendente: Você já entrou com processo contra essa empresa? ... Cliente: não",
+   "valor": "NÃO"
+  },
+  {
+   "numero": 42,
+   "campo": "CAT",
+   "trecho": "Atendente: Tem documentos do acidente? ... Cliente: tenho a cat, os exames e umas fotos da máquina",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "numero": 45,
+   "campo": "Relatório médico, exames e atestados",
+   "trecho": "Atendente: Tem documentos do acidente? ... Cliente: tenho a cat, os exames e umas fotos da máquina",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "numero": 47,
+   "campo": "Fotos, vídeos, mensagens ou boletim de ocorrência",
+   "trecho": "Atendente: Tem documentos do acidente? ... Cliente: tenho a cat, os exames e umas fotos da máquina",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "Cliente: não, me mandaram embora sem justa causa em março desse ano",
+   "texto": "Já saiu da empresa: conferir o prazo de 2 anos contados da saída (Art. 7º, XXIX, da Constituição)."
+  },
+  {
+   "trecho": "",
+   "texto": "Termo de rescisão (TRCT), CTPS e holerites não foram mencionados: pedir ao cliente."
+  }
+ ]
+}

@@ -391,6 +391,22 @@ class HelenaConta:
     async def nota(self, id_sessao: str, texto: str) -> None:
         await self._pedir("POST", f"chat/v1/session/{id_sessao}/note", json={"text": texto[:4000]})
 
+    async def nota_inteira(self, id_sessao: str, texto: str) -> str | None:
+        """A nota sem o corte acima (ele é nosso: a documentação da plataforma não diz o máximo). Devolve o texto que ficou
+        guardado (o da resposta ou, se ela não trouxe, o da nota lida de volta), para quem chama conferir se entrou tudo;
+        None se não deu para saber."""
+        dados = await self._pedir("POST", f"chat/v1/session/{id_sessao}/note", json={"text": texto})
+
+        def guardado(d: Any) -> str | None:
+            t = d.get("text") if isinstance(d, dict) else None
+            return t if isinstance(t, str) and t.strip() else None
+        if guardado(dados) or not isinstance(dados, dict) or not dados.get("id"):
+            return guardado(dados)
+        try:
+            return guardado(await self._pedir("GET", f"chat/v1/session/note/{dados['id']}"))
+        except ErroHelenaApi:                            # a nota já entrou: a conferência nunca derruba a ação
+            return None
+
     async def transferir(self, id_sessao: str, id_equipe: str) -> None:
         await self._pedir("PUT", f"chat/v1/session/{id_sessao}/transfer", json={
             "type": "DEPARTMENT", "newDepartmentId": id_equipe, "options": {"stopBotInExecution": True}})

@@ -1,0 +1,165 @@
+{
+ "itens": [
+  {
+   "numero": 1,
+   "campo": "Nome completo",
+   "trecho": "Nome completo: Larissa Gomes da Silva",
+   "valor": "Larissa Gomes da Silva"
+  },
+  {
+   "numero": 2,
+   "campo": "CPF",
+   "trecho": "CPF: 123.456.789-09",
+   "valor": "123.456.789-09"
+  },
+  {
+   "numero": 4,
+   "campo": "Data de nascimento / Idade",
+   "trecho": "Atendente: Quantos anos você tem? ... Cliente: 24",
+   "valor": "24 anos"
+  },
+  {
+   "numero": 5,
+   "campo": "Endereço completo",
+   "trecho": "Endereço completo: Rua São João, 310, Alto do Céu, Recife/PE, CEP 50000-310",
+   "valor": "Rua São João, 310, Alto do Céu, Recife/PE, CEP 50000-310"
+  },
+  {
+   "numero": 6,
+   "campo": "Telefone / WhatsApp",
+   "trecho": "Telefone: (81) 93333-2222",
+   "valor": "(81) 93333-2222"
+  },
+  {
+   "numero": 8,
+   "campo": "Estado civil",
+   "trecho": "Estado civil: Solteira",
+   "valor": "Solteira"
+  },
+  {
+   "numero": 9,
+   "campo": "Profissão",
+   "trecho": "Profissão: Desempregada",
+   "valor": "Desempregada"
+  },
+  {
+   "numero": 13,
+   "campo": "Situação",
+   "trecho": "[26/12/2026 10:02] Atendente: Oi! Você está gestante ou o bebê já nasceu? ... [26/12/2026 10:03] Cliente: já nasceu, em 10/02/2026",
+   "valor": "BEBÊ JÁ NASCEU"
+  },
+  {
+   "numero": 14,
+   "campo": "Nome da criança",
+   "trecho": "[26/12/2026 10:16] Atendente: Qual o nome do bebê? ... [26/12/2026 10:17] Cliente: Heitor",
+   "valor": "Heitor"
+  },
+  {
+   "numero": 15,
+   "campo": "Data do parto, da adoção ou da perda",
+   "trecho": "[26/12/2026 10:03] Cliente: já nasceu, em 10/02/2026",
+   "valor": "10/02/2026"
+  },
+  {
+   "numero": 16,
+   "campo": "Data prevista do parto",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 17,
+   "campo": "Tempo de gestação",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 20,
+   "campo": "Empregador / função",
+   "trecho": "[26/12/2026 10:09] Cliente: não, eu tinha saído do mercado em agosto de 2025, trabalhei lá 2 anos de operadora de caixa",
+   "valor": "Mercado; operadora de caixa"
+  },
+  {
+   "numero": 21,
+   "campo": "Período do vínculo (admissão a saída)",
+   "trecho": "[26/12/2026 10:09] Cliente: não, eu tinha saído do mercado em agosto de 2025, trabalhei lá 2 anos de operadora de caixa",
+   "valor": "2 anos"
+  },
+  {
+   "numero": 22,
+   "campo": "Última contribuição ou saída do emprego (mês e ano)",
+   "trecho": "[26/12/2026 10:09] Cliente: não, eu tinha saído do mercado em agosto de 2025, trabalhei lá 2 anos de operadora de caixa",
+   "valor": "08/2025"
+  },
+  {
+   "numero": 23,
+   "campo": "Guia do INSS ou boleto do MEI em dia",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 24,
+   "campo": "Recebeu o salário da empresa na licença deste filho",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 26,
+   "campo": "Seguro-desemprego ou cadastro no SINE depois da saída",
+   "trecho": "[26/12/2026 10:10] Atendente: Recebeu seguro-desemprego? ... [26/12/2026 10:11] Cliente: recebi 4 parcelas",
+   "valor": "SIM"
+  },
+  {
+   "numero": 28,
+   "campo": "Atividade, local e com quem trabalha",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 29,
+   "campo": "Período trabalhado",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 30,
+   "campo": "Documentos rurais citados",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "numero": 31,
+   "campo": "Já pediu o salário-maternidade por este filho",
+   "trecho": "[26/12/2026 10:06] Atendente: Você já recebeu o salário-maternidade por esse mesmo filho? ... [26/12/2026 10:07] Cliente: não, nunca pedi",
+   "valor": "NÃO"
+  },
+  {
+   "numero": 32,
+   "campo": "Já recebeu o salário-maternidade por este filho",
+   "trecho": "[26/12/2026 10:06] Atendente: Você já recebeu o salário-maternidade por esse mesmo filho? ... [26/12/2026 10:07] Cliente: não, nunca pedi",
+   "valor": "NÃO"
+  },
+  {
+   "numero": 33,
+   "campo": "Requerimento administrativo",
+   "trecho": "[26/12/2026 10:07] Cliente: não, nunca pedi",
+   "valor": "A INICIAR"
+  },
+  {
+   "numero": 41,
+   "campo": "Certidão de nascimento ou de natimorto",
+   "trecho": "[26/12/2026 10:18] Atendente: Você tem a certidão de nascimento dele? ... [26/12/2026 10:19] Cliente: tenho sim",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "[26/12/2026 10:09] Cliente: não, eu tinha saído do mercado em agosto de 2025, trabalhei lá 2 anos de operadora de caixa",
+   "texto": "Saiu do emprego em 08/2025, antes do parto: conferir a qualidade de segurada na data do parto."
+  },
+  {
+   "trecho": "",
+   "texto": "Documentos não mencionados: RG, CPF e comprovante de endereço da cliente; CNIS."
+  }
+ ]
+}

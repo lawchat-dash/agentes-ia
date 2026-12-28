@@ -1,0 +1,246 @@
+{
+ "slug": "auxilio-acidente-burnout-v2",
+ "agente": "Bia",
+ "whatsapp": "5511912345678",
+ "contrato": {
+  "nome": "Diego Henrique Souza Prado",
+  "cpf": "39053344705",
+  "rg": "",
+  "estado_civil": "Solteiro",
+  "profissao": "Vendedor",
+  "telefone": "11912345678",
+  "email": "diego.prado@exemplo.com",
+  "endereco": "Avenida Itaberaba",
+  "numero": "2100",
+  "complemento": "apto 54",
+  "bairro": "Freguesia do Ó",
+  "cidade": "São Paulo",
+  "estado": "SP",
+  "cep": "02739000"
+ },
+ "conversa": [
+  "C: opa",
+  "C: vi o video do burnout mas meu caso é outro, eu cai jogando bola e arrebentei o tendão, serve?",
+  "A: Oi! Aqui é a Bia. Em que mês e ano aconteceu o acidente? Se não lembrar certinho, pode ser aproximado.",
+  "C: fevereiro de 22",
+  "A: Antes de continuar, me diz seu nome?",
+  "C: Diego",
+  "A: E qual era a sua profissão na época do acidente?",
+  "C: vendedor externo da Distribuidora Paulista, visitava mercado o dia todo de carro",
+  "A: Como aconteceu o acidente?",
+  "C: foi no futebol de domingo com os amigos, fui dar um pique e estourou o tendão de aquiles do pé esquerdo",
+  "C: esquerdo nao, direito. direito",
+  "A: Você recebeu auxílio-doença na época do acidente?",
+  "C: sim uns 3 meses",
+  "A: O acidente gerou alguma sequela ou limitação, mesmo que leve?",
+  "C(áudio): ficou sim, eu manco um pouco, a panturrilha afinou, não consigo ficar na ponta do pé nem correr, e dirigir muito tempo dói porque é o pé do acelerador, fiz a cirurgia pra costurar o tendão e depois deu infecção tive que operar de novo",
+  "A: Você possui algum documento médico da época do acidente?",
+  "C: tenho o prontuario e a ressonancia. o laudo da pericia do inss eu nao tenho",
+  "A: Você estava registrado com carteira assinada quando o acidente aconteceu?",
+  "C: sim clt desde 2019. to la ate hoje",
+  "A: Você já possui advogado atuando no Auxílio Acidente?",
+  "C: nao",
+  "C: o estresse la é grande tb viu, tomo remedio pra ansiedade, mas nao é por isso q to pedindo",
+  "A: Entendi, Diego. O valor é de 50% do salário de benefício, pago todo mês até a aposentadoria. Quem tem média de R$ 4.000, por exemplo, recebe R$ 2.000. Me passa seu CPF?",
+  "C: 390.533.447-05",
+  "A: Contrato enviado!",
+  "C: assinei. minha senha do gov é Diego@2022 se precisar entrar"
+ ],
+ "itens": [
+  {
+   "campo": "Nome completo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Nome completo: Diego Henrique Souza Prado",
+   "valor": "Diego Henrique Souza Prado"
+  },
+  {
+   "campo": "CPF",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "CPF: 390.533.447-05",
+   "valor": "390.533.447-05"
+  },
+  {
+   "campo": "Endereço completo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Endereço completo: Avenida Itaberaba, 2100, apto 54, Freguesia do Ó, São Paulo/SP, CEP 02739-000",
+   "valor": "Avenida Itaberaba, 2100, apto 54, Freguesia do Ó, São Paulo/SP, CEP 02739-000"
+  },
+  {
+   "campo": "Telefone / WhatsApp",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Telefone: (11) 91234-5678",
+   "valor": "(11) 91234-5678"
+  },
+  {
+   "campo": "E-mail",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "E-mail: diego.prado@exemplo.com",
+   "valor": "diego.prado@exemplo.com"
+  },
+  {
+   "campo": "Estado civil",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Estado civil: Solteiro",
+   "valor": "Solteiro"
+  },
+  {
+   "campo": "Profissão",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Profissão: Vendedor",
+   "valor": "Vendedor"
+  },
+  {
+   "campo": "Sexo",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "Estado civil: Solteiro",
+   "valor": "MASCULINO"
+  },
+  {
+   "campo": "Possui acesso ao aplicativo Meu INSS",
+   "secao": "DADOS DO CLIENTE",
+   "trecho": "minha senha do gov é [senha omitida] se precisar entrar",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Motivo do pedido",
+   "secao": "CAMINHO DO CASO",
+   "trecho": "vi o video do burnout mas meu caso é outro, eu cai jogando bola e arrebentei o tendão",
+   "valor": "ACIDENTE OU LESÃO NO CORPO"
+  },
+  {
+   "campo": "Categoria",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente ou do início do adoecimento)",
+   "trecho": "Você estava registrado com carteira assinada quando o acidente aconteceu? ... sim clt desde 2019. to la ate hoje",
+   "valor": "EMPREGADO (CLT)"
+  },
+  {
+   "campo": "Empregador / função",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente ou do início do adoecimento)",
+   "trecho": "vendedor externo da Distribuidora Paulista, visitava mercado o dia todo de carro",
+   "valor": "Distribuidora Paulista; vendedor externo"
+  },
+  {
+   "campo": "Período do vínculo (admissão a saída)",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente ou do início do adoecimento)",
+   "trecho": "sim clt desde 2019. to la ate hoje",
+   "valor": "Desde 2019; continua lá até hoje"
+  },
+  {
+   "campo": "Última saída de emprego com carteira antes do fato (mês e ano)",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente ou do início do adoecimento)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Recebeu seguro-desemprego depois dessa saída",
+   "secao": "QUALIDADE DE SEGURADO (na data do acidente ou do início do adoecimento)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "O que acontecia no trabalho",
+   "secao": "ADOECIMENTO PELO TRABALHO (se burnout ou outro adoecimento mental)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Quando começou a atrapalhar o trabalho",
+   "secao": "ADOECIMENTO PELO TRABALHO (se burnout ou outro adoecimento mental)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Diagnóstico informado / CID",
+   "secao": "ADOECIMENTO PELO TRABALHO (se burnout ou outro adoecimento mental)",
+   "trecho": "",
+   "valor": "NÃO SE APLICA"
+  },
+  {
+   "campo": "Tratamento e medicação",
+   "secao": "ADOECIMENTO PELO TRABALHO (se burnout ou outro adoecimento mental)",
+   "trecho": "tomo remedio pra ansiedade, mas nao é por isso q to pedindo",
+   "valor": "Toma remédio para ansiedade (não é o motivo do pedido)"
+  },
+  {
+   "campo": "Natureza do fato gerador",
+   "secao": "FATO GERADOR E LESÃO (se acidente ou lesão no corpo)",
+   "trecho": "foi no futebol de domingo com os amigos",
+   "valor": "ACIDENTE DE QUALQUER NATUREZA - NÃO OCUPACIONAL (B36)"
+  },
+  {
+   "campo": "Data do acidente / início da doença",
+   "secao": "FATO GERADOR E LESÃO (se acidente ou lesão no corpo)",
+   "trecho": "fevereiro de 22",
+   "valor": "02/2022"
+  },
+  {
+   "campo": "Descrição do acidente",
+   "secao": "FATO GERADOR E LESÃO (se acidente ou lesão no corpo)",
+   "trecho": "foi no futebol de domingo com os amigos, fui dar um pique e estourou o tendão de aquiles",
+   "valor": "No futebol de domingo com os amigos, foi dar um pique e estourou o tendão de Aquiles"
+  },
+  {
+   "campo": "Lesão / parte do corpo",
+   "secao": "FATO GERADOR E LESÃO (se acidente ou lesão no corpo)",
+   "trecho": "estourou o tendão de aquiles do pé esquerdo ... esquerdo nao, direito. direito",
+   "valor": "Ruptura do tendão de Aquiles do pé direito"
+  },
+  {
+   "campo": "Houve cirurgia / material de osteossíntese",
+   "secao": "FATO GERADOR E LESÃO (se acidente ou lesão no corpo)",
+   "trecho": "fiz a cirurgia pra costurar o tendão e depois deu infecção tive que operar de novo",
+   "valor": "SIM, cirurgia para costurar o tendão e nova cirurgia depois de infecção"
+  },
+  {
+   "campo": "Profissão habitual à época",
+   "secao": "SEQUELA E LIMITAÇÕES",
+   "trecho": "vendedor externo da Distribuidora Paulista, visitava mercado o dia todo de carro",
+   "valor": "Vendedor externo (visitava mercados o dia todo de carro)"
+  },
+  {
+   "campo": "Limitações na atividade habitual",
+   "secao": "SEQUELA E LIMITAÇÕES",
+   "trecho": "eu manco um pouco, a panturrilha afinou, não consigo ficar na ponta do pé nem correr, e dirigir muito tempo dói porque é o pé do acelerador",
+   "valor": "Manca um pouco; panturrilha afinou; não consegue ficar na ponta do pé nem correr; dor ao dirigir por muito tempo (pé do acelerador)"
+  },
+  {
+   "campo": "Recebeu auxílio-doença devido ao acidente ou ao adoecimento",
+   "secao": "AUXÍLIO DOENÇA",
+   "trecho": "Você recebeu auxílio-doença na época do acidente? ... sim uns 3 meses",
+   "valor": "SIM"
+  },
+  {
+   "campo": "Período do auxílio-doença",
+   "secao": "AUXÍLIO DOENÇA",
+   "trecho": "Você recebeu auxílio-doença na época do acidente? ... sim uns 3 meses",
+   "valor": "Uns 3 meses"
+  },
+  {
+   "campo": "Laudo pericial administrativo (SABI)",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "o laudo da pericia do inss eu nao tenho",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  },
+  {
+   "campo": "Relatório médico atualizado e exames",
+   "secao": "DOCUMENTOS A ANEXAR (marcar os mencionados/disponíveis)",
+   "trecho": "tenho o prontuario e a ressonancia",
+   "valor": "DISPONÍVEL/MENCIONADO"
+  }
+ ],
+ "diferencas": [],
+ "observacoes": [
+  {
+   "trecho": "o estresse la é grande tb viu, tomo remedio pra ansiedade, mas nao é por isso q to pedindo",
+   "texto": "Cliente relata estresse no trabalho e uso de remédio para ansiedade, mas diz que não é o motivo do pedido."
+  },
+  {
+   "trecho": "sim uns 3 meses",
+   "texto": "Recebeu auxílio-doença por cerca de 3 meses."
+  },
+  {
+   "trecho": "",
+   "texto": "Falta o laudo da perícia do INSS e a carta de concessão do auxílio-doença."
+  }
+ ]
+}

@@ -210,6 +210,18 @@
       "env": {
         "AGENTESIA_URL_PAINEL": "http://127.0.0.1:8012"
       }
+    },
+    {
+      "name": "exportar-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.exportar_conversa.demo:app",
+        "--port",
+        "8034"
+      ],
+      "port": 8034
     }
   ]
 }
