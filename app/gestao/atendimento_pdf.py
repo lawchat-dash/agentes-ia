@@ -107,7 +107,7 @@ def _periodo(dados: dict[str, Any]) -> str:
 def _capa(dados: dict[str, Any]) -> dict[str, Any]:
     n, noite = dados["numeros"], "na semana" if _semana(dados) else "no período"
     kpis = [{"nome": "Leads", "valor": _n(n["leads"]), "pe": f"chegaram {noite}"},
-            {"nome": "Com perfil", "valor": _n(n["qualificados"]), "pe": f"{calculo.inteiro(n['qualificados_pct'])}% dos leads"},
+            {"nome": "Qualificados", "valor": _n(n["qualificados"]), "pe": f"{calculo.inteiro(n['qualificados_pct'])}% dos leads"},
             {"nome": "Contratos", "valor": _n(n["contratos"]), "pe": f"assinados {noite}"}]
     r = dados["textos"]["resumo"]
     mesa = []
@@ -270,14 +270,14 @@ def _chamar(dados: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _chamar_sub(dados: dict[str, Any]) -> str:
     na_lista, todos = sum(r["incluir"] for r in dados["retornos"]), len(dados["retornos"])
-    base = "Quem tem perfil, ainda não assinou e parou por algo que uma pessoa do escritório resolve. A mensagem é uma sugestão."
+    base = "Quem está qualificado, ainda não assinou e parou por algo que uma pessoa do escritório resolve. A mensagem é uma sugestão."
     return base + (f" São os {_n(na_lista)} mais urgentes, de {_n(todos)} que vale chamar." if todos > na_lista > 1 else "")
 
 
 def _como_lemos(dados: dict[str, Any]) -> list[dict[str, str]]:
     n, l = dados["numeros"], dados["leitura"]
     linhas = [("Leads", "Quem chegou pela primeira vez no período, por anúncio, indicação ou qualquer outro caminho."),
-              ("Com perfil", "Quem respondeu às perguntas do caso e seguiu para a proposta."),
+              ("Qualificados", "Quem respondeu às perguntas do caso e seguiu para a proposta."),
               ("Contratos", f"{_s(n['contratos'], 'contrato assinado', 'contratos assinados')} no período"
                + (f", {_s(n['contratos_de_antes'], 'deles', 'deles')} de quem chegou antes." if n["contratos_de_antes"] else ".")),
               ("Resultado", "Trabalho da equipe do escritório com a IA, sem separar um do outro."),
@@ -314,7 +314,7 @@ def visao(dados: dict[str, Any]) -> dict[str, Any]:
             lados.append({"titulo": titulo, "sub": sub[lado], **do_lado, "nada": "" if tem else nada[lado]})
     m = dados["motivos"]
     maior = max([x["n"] for x in m["lista"]] + [1])
-    motivos = {"sub": f"O motivo que aparece na conversa de {_s(m['lidos'], 'lead com perfil que ainda não assinou', 'leads com perfil que ainda não assinaram')}, entre os que lemos.",
+    motivos = {"sub": f"O motivo que aparece na conversa de {_s(m['lidos'], 'lead qualificado que ainda não assinou', 'leads qualificados que ainda não assinaram')}, entre os que lemos.",
                "lista": [{"nome": x["nome"], "n": _n(x["n"]), "largura": x["n"] / maior} for x in m["lista"]]} if sum(x["n"] for x in m["lista"]) >= 5 else None
     t = dados["textos"]
     plano = [{"titulo": titulo, "ia": k == "plano_lawchat", "itens": [{"n": i, "titulo": _t(x["titulo"]), "texto": _t(x["texto"])} for i, x in enumerate(t[k], 1)]}

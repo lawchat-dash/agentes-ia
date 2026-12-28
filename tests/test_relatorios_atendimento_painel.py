@@ -372,7 +372,7 @@ def _resposta_da_conferencia(texto: str) -> dict:
                        for k in re.findall(r"PONTO (C\d+-P\d+)", texto)]}
 
 
-SINTESE = {"resumo": {"funcionou": "A semana teve 1 contrato assinado, com a equipe e a IA juntas.", "travou": "Leads com perfil pararam sem uma pessoa entrar.",
+SINTESE = {"resumo": {"funcionou": "A semana teve 1 contrato assinado, com a equipe e a IA juntas.", "travou": "Leads qualificados pararam sem uma pessoa entrar.",
                       "proximo": "Ligar hoje para quem recebeu o contrato."}, "grupos": [], "bons": [], "plano_equipe": [], "plano_lawchat": []}
 
 

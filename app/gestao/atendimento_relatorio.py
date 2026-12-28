@@ -152,7 +152,7 @@ def _retornos(base: dict[str, Any], pontos: list[dict[str, Any]], por_id: dict[s
 
 
 def _motivos(base: dict[str, Any], por_id: dict[str, Conversa]) -> dict[str, Any]:
-    """Por que quem tem perfil ainda não fechou, entre os que foram lidos."""
+    """Por que quem está qualificado ainda não fechou, entre os que foram lidos."""
     lidos = [(i, l) for i, l in base["leituras"].items() if (c := por_id.get(i)) and c.linha["em_n2"] and not c.assinou and c.etapa != "desqualificado"]
     n = Counter(l["motivo"] for _i, l in lidos if l["motivo"])
     return {"lidos": n.total(), "lista": [{"codigo": k, "nome": MOTIVOS[k], "n": v} for k, v in n.most_common()]}
@@ -295,7 +295,7 @@ def texto_da_sintese(dados: dict[str, Any]) -> str:
     linhas = [f"ESCRITÓRIO: {dados['conta']['nome']}", f"PERÍODO: {de:%d/%m} a {ate:%d/%m/%Y}"]
     if dados["festivas"]:
         linhas.append("DATAS FESTIVAS NO PERÍODO: " + ", ".join(f"{x['dia']} {x['nome']}" for x in dados["festivas"]))
-    linhas += ["", "NÚMEROS", f"Leads que chegaram: {n['leads']}", f"Leads com perfil: {n['qualificados']} ({calculo.inteiro(n['qualificados_pct'])}% dos que chegaram)",
+    linhas += ["", "NÚMEROS", f"Leads que chegaram: {n['leads']}", f"Leads qualificados: {n['qualificados']} ({calculo.inteiro(n['qualificados_pct'])}% dos que chegaram)",
                f"Contratos assinados no período: {n['contratos']}", f"Leads que chegaram fora do horário comercial: {n['fora_do_horario']['leads']}",
                f"Contratos de quem chegou fora do horário comercial: {n['fora_do_horario']['contratos']}"]
     if n["antes"]:

@@ -37,7 +37,7 @@ TIPOS: dict[str, Tipo] = {
         "Quem recebeu o contrato já aceitou a proposta: é o lead mais perto de fechar.",
         "Chamar em até 24 horas quem recebeu o contrato e não assinou, por ligação ou áudio."),
     "proposta_sem_contato": Tipo("equipe", "Parou na proposta e a equipe não entrou",
-        "São leads com perfil que ouviram a proposta e pararam de responder. Na conversa não aparece contato de uma pessoa do escritório.",
+        "São leads qualificados que ouviram a proposta e pararam de responder. Na conversa não aparece contato de uma pessoa do escritório.",
         "Abrir a etapa Proposta uma vez por dia e chamar quem parou há mais de 24 horas."),
     "equipe_sem_resposta": Tipo("equipe", "O lead respondeu à equipe e ficou esperando",
         "A equipe já estava na conversa, o lead escreveu de novo e a mensagem dele ficou por último.",
@@ -90,8 +90,8 @@ TIPOS: dict[str, Tipo] = {
         "A resposta não combinou com o que o lead contou.",
         "Fazer a IA conferir com o lead quando a mensagem ou o áudio não estiver claro.", "Inventou ou entendeu errado"),
     "qualificacao": Tipo("ia", "Avaliação do caso que precisa de ajuste",
-        "A IA seguiu com quem não tinha perfil ou dispensou quem podia ter.",
-        "Rever a regra usada nesses casos e chamar de novo quem podia ter perfil.", "Qualificação errada"),
+        "A IA seguiu com quem não se qualificava ou dispensou quem podia se qualificar.",
+        "Rever a regra usada nesses casos e chamar de novo os leads que podiam seguir.", "Qualificação errada"),
     "insistiu": Tipo("ia", "Insistiu com quem pediu um tempo",
         "O lead pediu para falar depois, recusou ou se despediu, e a IA continuou chamando.",
         "Fazer a IA respeitar o dia e a hora que o lead combinou.", "Insistiu com quem pediu tempo, recusou ou se despediu"),
@@ -123,7 +123,7 @@ FALTOU_PESSOA = {"contrato_sem_contato", "proposta_sem_contato", "equipe_sem_res
 BONS = {"acolheu": "Acolhimento", "tirou_duvida": "Dúvida bem respondida", "conduziu": "Do primeiro contato ao contrato",
         "retomou": "Lead que voltou", "equipe_destravou": "A equipe entrou na hora certa"}
 
-# Por que um lead com perfil ainda não fechou (só com a leitura das conversas).
+# Por que um lead qualificado ainda não fechou (só com a leitura das conversas).
 MOTIVOS = {
     "tempo": "Pediu um tempo ou estava ocupado", "documentos": "Parou por causa de documento ou laudo",
     "honorarios": "Ficou em dúvida com os honorários", "quanto_recebe": "Queria saber quanto vai receber",
@@ -133,7 +133,7 @@ MOTIVOS = {
     "outro": "Outro motivo",
 }
 ETAPA = {"sdr": "Qualificação", "closer": "Proposta", "analise": "Análise da equipe", "contratos": "Contrato", "assinatura": "Assinatura",
-         "assinado": "Assinado", "nao_assinou": "Não assinou", "desqualificado": "Sem perfil"}
+         "assinado": "Assinado", "nao_assinou": "Não assinou", "desqualificado": "Não qualificado"}
 
 # Sugestão de mensagem quando a conversa não foi lida. Sem o nome: o do contato às vezes é apelido ou nome de outra pessoa.
 MENSAGEM = {
@@ -198,7 +198,7 @@ def _parados(c: Conversa, ini: datetime, fim: datetime, agora: datetime) -> list
                                 "não foi assinado. Na conversa não aparece contato da equipe depois disso.", peso="alto", uteis=uteis, aberto=True, curto="")))
     elif c.etapa in ("closer", "contratos", "analise") and n2 and ini <= n2 < fim and lead and agora - lead.em >= PARADO \
             and (uteis := minutos_uteis(lead.em, agora)) >= DEMORA_MIN and not any(m.autor == "equipe" for m in c.msgs):
-        saida.append((60, ponto("proposta_sem_contato", c, lead.em, [lead], f"O lead tem perfil, ouviu a proposta e parou de responder em "
+        saida.append((60, ponto("proposta_sem_contato", c, lead.em, [lead], f"O lead está qualificado, ouviu a proposta e parou de responder em "
                                 f"{quando(lead.em)}. A equipe não entrou na conversa.", uteis=uteis, aberto=True, curto="")))
     return saida
 

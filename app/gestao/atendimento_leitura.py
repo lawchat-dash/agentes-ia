@@ -134,7 +134,7 @@ def transcrever(codigo: str, c: Conversa, ini: datetime, fim: datetime, fatos: l
     msgs = codigos(c, ini, fim)
     por_id = {m.id: k for k, m in msgs.items()}
     situacao = "assinou o contrato" if c.assinou else "contrato enviado, sem assinatura" if c.contrato else \
-        "dispensado (sem perfil)" if c.etapa == "desqualificado" else "em aberto"
+        "dispensado (não qualificado)" if c.etapa == "desqualificado" else "em aberto"
     ia = {"pausado": "desligada pela equipe" if c.motivo == "desativada_pela_equipe" else "em pausa", "encerrado": "encerrada"}.get(c.estado, "ligada")
     linhas = [f"### {codigo} | {c.nome} | etapa: {ETAPA.get(c.etapa, c.etapa)} | {situacao} | IA hoje: {ia} | assunto: {c.produto}"]
     for k, p in fatos:
@@ -230,6 +230,7 @@ COMO ESCREVER
 - Senha e código de acesso do lead não aparecem nos textos, nem para dizer que ele mandou, nem para pedir que alguém entre na conta dele.
 - Assunto delicado (golpe, polícia, ameaça, doença íntima, briga de família): uma frase neutra, sem repetir as palavras de ninguém.
 - Código de benefício vira nome comum: B31 é auxílio-doença, B91 é auxílio-doença por acidente de trabalho, B94 é auxílio-acidente, B87 é BPC.
+- Diga lead qualificado ou não qualificado, nunca "com perfil" ou "sem perfil".
 - Não use travessão nem aspas dentro dos textos."""
 
 SISTEMA_LEITURA = f"""Você lê conversas de WhatsApp de um escritório de advocacia previdenciária e prepara a parte de análise de um \
@@ -240,7 +241,7 @@ conversa inteira, na ordem, antes de escrever.
 
 O QUE DEVOLVER, PARA CADA CONVERSA
 1. resumo: uma frase com o que o lead queria e onde a conversa está.
-2. motivo: só para quem tem perfil e não assinou, o que parou a conversa. Use "nao_se_aplica" para quem assinou, foi dispensado, segue conversando ou ainda não respondeu às perguntas principais.
+2. motivo: só para quem está qualificado e não assinou, o que parou a conversa. Use "nao_se_aplica" para quem assinou, foi dispensado, segue conversando ou ainda não respondeu às perguntas principais.
 {chr(10).join(f"   {k}: {v}" for k, v in MOTIVOS.items())}
 3. medidos: para cada linha F ou E do começo da conversa, diga se procede lendo a conversa.
    F foi achado só pelos horários. Não procede quando a mensagem do lead não pedia resposta (despedida, recusa, corrente, propaganda), quando ele já \
@@ -252,7 +253,7 @@ contexto. A maioria das conversas não tem nenhum; o máximo é 3 por conversa, 
 relatório já mostra isso.
    Da EQUIPE:
    - sem_continuidade: a equipe chamou ou combinou algo, o lead mostrou interesse e ninguém voltou.
-   - hora_de_ligar: o lead com perfil mostrou medo de golpe, dúvida de valor, pressa ou pedido de voz, e uma pessoa não entrou.
+   - hora_de_ligar: o lead qualificado mostrou medo de golpe, dúvida de valor, pressa ou pedido de voz, e uma pessoa não entrou.
    - duvida_da_equipe: a equipe escreveu algo que não responde ao que o lead perguntou, ou que era para outra pessoa.
    - tom_da_mensagem: texto da equipe que soa como cobrança ou bronca.
    - aviso_automatico: mensagem do AVISO que cobra o que o lead já explicou ou já mandou.
@@ -270,7 +271,7 @@ sem dizer quem vai cuidar disso.
    - fala_solta: resposta que não continua a conversa, sai pela metade ou não leva a nenhum próximo passo.
    - lembrete: lembrete que contradiz o que o lead tinha dito ou cobra algo já feito.
    - abertura, nome_trocado, agente_errado: o nome diz tudo.
-   peso: alto = custou caro ao lead ou ao escritório (dispensou quem tinha perfil, seguiu com quem não tinha, o lead bom parou logo depois, respondeu \
+   peso: alto = custou caro ao lead ou ao escritório (dispensou quem se qualificava, seguiu com quem não se qualificava, o lead bom parou logo depois, respondeu \
 errado uma dúvida). medio = atrapalhou, mas a conversa seguiu. baixo = detalhe que quase ninguém nota. Na dúvida entre dois, use o menor.
    o_que_houve: o fato, com o que o lead disse e o que recebeu de volta. o_que_fazer: a ação para não repetir, ou para recuperar este lead.
    mensagens: os códigos que provam (1 a 4). trecho: cópia exata, sem mudar nada, de até 160 letras de UMA dessas mensagens.
@@ -278,8 +279,8 @@ errado uma dúvida). medio = atrapalhou, mas a conversa seguiu. baixo = detalhe 
 5. bons: no máximo 1 por conversa, e só quando ajuda o dono a ver valor. acolheu = tratou com cuidado um momento difícil; tirou_duvida = resposta \
 clara que fez o lead seguir; conduziu = levou do primeiro contato ao contrato sem tropeço; retomou = o lembrete trouxe o lead de volta e ele avançou; \
 equipe_destravou = uma pessoa entrou e o lead andou.
-6. retorno: vale uma pessoa do escritório chamar este lead agora? alta = tem perfil e está perto de fechar, ou está esperando a equipe. media = pode \
-ter perfil e parou por algo que uma pessoa resolve. nenhuma = assinou (mesmo que esteja esperando resposta), foi dispensado com razão, recusou, \
+6. retorno: vale uma pessoa do escritório chamar este lead agora? alta = está qualificado e perto de fechar, ou está esperando a equipe. media = pode \
+se qualificar e parou por algo que uma pessoa resolve. nenhuma = assinou (mesmo que esteja esperando resposta), foi dispensado com razão, recusou, \
 pediu para parar, pediu para esperar algo que ele ainda vai resolver, ou não há o que fazer. Decida pelas últimas mensagens da conversa, inclusive as de depois do período: \
 se alguém já respondeu ou já mandou o contrato, o motivo e a mensagem partem daí.
    motivo: por que chamar, em uma frase. mensagem: o que a pessoa do escritório pode mandar, em até 300 letras, no tom de WhatsApp, com o primeiro \
@@ -304,7 +305,7 @@ Um ponto NÃO fica quando:
 - é uma das regras do escritório acima, ou uma escolha normal de conversa;
 - depende de algo que não dá para ver (áudio da equipe, ligação, visita);
 - é detalhe que o dono do escritório não acharia importante.
-Se fica mas foi exagerado, baixe o peso. alto só vale quando o lead bom parou logo depois, foi dispensado tendo perfil, seguiu sem ter perfil ou \
+Se fica mas foi exagerado, baixe o peso. alto só vale quando o lead bom parou logo depois, foi dispensado estando qualificado, seguiu sem se qualificar ou \
 recebeu resposta errada.
 
 Para cada ponto, devolva: id; fica (true ou false); peso; por_que (uma frase com a prova); o_que_houve e o_que_fazer reescritos se precisarem de \
@@ -318,6 +319,7 @@ COMO ESCREVER
 - Use só números que estão nos dados, escritos igual. Não faça conta nova e não invente motivo.
 - Resultado é sempre da equipe com a IA, juntas. Nunca diga quantos contratos ou leads foram só da IA ou só da equipe.
 - Não culpe ninguém. Mostre o que dá para ganhar.
+- Diga lead qualificado ou não qualificado, nunca "com perfil" ou "sem perfil".
 - Os lembretes e a IA falaram com esses leads. Quando faltou gente, escreva "nenhuma pessoa da equipe", nunca "ninguém".
 - Datas festivas do período explicam resposta mais lenta: diga isso quando for o caso.
 - Não fale de custo, de nota, de percentual de erro, nem de outro escritório.

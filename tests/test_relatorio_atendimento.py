@@ -295,7 +295,7 @@ NUMEROS = {
     "leads": 40, "contratos": 5, "contratos_de_antes": 1, "conversao": 10.0, "qualificados": 12, "qualificados_pct": 30.0, "desqualificados": 6, "gerados": 8,
     "gerados_assinados": 4, "conversas": 44, "so_primeira": 9, "so_primeira_pct": 22.5, "atendidos": 40,
     "dias": [{"dia": f"2026-12-{14 + i}", "rotulo": f"{14 + i}/12", "semana": calculo.SEMANA[i], "leads": 8, "contratos": 1} for i in range(5)],
-    "funil": [{"nome": a, "n": b, "pct": b * 2.5} for a, b in (("Chegaram", 40), ("Conversaram", 31), ("Com perfil", 12), ("Receberam contrato", 8), ("Assinaram", 4))],
+    "funil": [{"nome": a, "n": b, "pct": b * 2.5} for a, b in (("Chegaram", 40), ("Conversaram", 31), ("Qualificados", 12), ("Receberam contrato", 8), ("Assinaram", 4))],
     "antes": {"leads": 30, "assinados": 3, "conversao": 10.0, "eficiencia": 25.0}, "comparado_com": "07/12 a 11/12",
     "fora_do_horario": {"leads": 18, "atendidos": 18, "pct": 45.0, "contratos": 2}, "horas_ate_assinar": 2.5,
     "lembretes": {"enviados": 20, "leads": 15, "voltaram": 6, "assinaram": 1},

@@ -304,7 +304,7 @@ def _funil(d: DadosDaConta, ini: datetime, fim: datetime) -> list[dict[str, Any]
     conversaram = [r for r in novos if (a := analise.get(r["id"])) and a["resp_em"] or r["em_n2"] or r["assinado_em"]]
     perfil = lambda r: r["em_n2"] is not None and r["desq_em"] is None and not r["nao_assinou"]                    # noqa: E731 — a régua do Placar
     passos = [("Chegaram", len(novos)), ("Conversaram", len(conversaram)),
-              ("Com perfil", sum(perfil(r) or r["assinado_em"] is not None for r in novos)),
+              ("Qualificados", sum(perfil(r) or r["assinado_em"] is not None for r in novos)),
               ("Receberam contrato", sum(perfil(r) and r["em_n4"] is not None or r["assinado_em"] is not None for r in novos)),
               ("Assinaram", sum(r["assinado_em"] is not None for r in novos))]
     return [{"nome": n, "n": v, "pct": calc.pct(v, len(novos))} for n, v in passos]
