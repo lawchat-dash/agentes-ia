@@ -31,6 +31,9 @@ VEZ_DO_LEAD_H = 24               # a equipe falou por último há menos disso: �
 
 # A marca de "Já resolvi" no histórico (agentesia_alteracoes). O sino lê a mesma: resolvido na lista sai de "Precisa de você".
 RESOLVIDO, REABERTO = "supervisao_resolvido", "supervisao_reaberto"
+# "Lembrar depois": sai da lista até a hora escolhida (em `depois`), ou até o lead escrever de novo.
+LEMBRAR = "supervisao_lembrar"
+AMANHA_H = 9
 
 # O que a IA anota quando alguém fala em tirar a própria vida, em se machucar ou diz que está em perigo.
 RISCO, SINAIS_DE_RISCO = "risco_a_vida", ("risco_a_vida", "perigo_agora")
@@ -138,6 +141,31 @@ def icone(motivo: str | None) -> str:
 def vale_ligar(motivo: str | None) -> bool:
     """O telefone aparece no cartão antes de abrir a conversa."""
     return motivo == RISCO or any(s in ("ligacao_telefonica", "nao_sabe_ler") for s in sinais_do(motivo))
+
+
+# A IA pode retomar daqui? Só quando nada do motivo pede uma pessoa: quem pediu gente, ligação, contrato na mão, quem está
+# irritado ou deu sinal de risco fica com a equipe.
+_IA_RETOMA = {"", "humano_assumiu", "desativada_pela_equipe", "fora_do_tema_repetido", "trava_persistente", "pedido_repetido",
+              "formato_invalido", "trocas_demais", "rajada", "analise_manual:faltam_fatos", "analise_manual:desqualificacao"}
+_SINAL_RETOMA = {"muitas_objecoes", "outro_beneficio", "analise_humana"}
+
+
+def ia_pode_retomar(motivo: str | None, lead_em: datetime | None, agora: datetime) -> bool:
+    """O botão "Deixar a IA responder". Mensagem de mais de um dia não: a resposta chegaria fora de hora."""
+    if lead_em is None or agora - lead_em >= timedelta(hours=HOJE_H):
+        return False
+    sinais = sinais_do(motivo)
+    return all(s in _SINAL_RETOMA for s in sinais) if sinais else (motivo or "") in _IA_RETOMA
+
+
+def lembrar_ate(quando: str, agora: datetime) -> datetime | None:
+    """"1h", "3h" ou "amanha" (às 9 h de Brasília)."""
+    if quando in ("1h", "3h"):
+        return agora + timedelta(hours=int(quando[0]))
+    if quando == "amanha":
+        dia = agora.astimezone(BRASILIA) + timedelta(days=1)
+        return dia.replace(hour=AMANHA_H, minute=0, second=0, microsecond=0)
+    return None
 
 
 def fase_de_verdade(da_ia: str, do_card: str | None) -> str:

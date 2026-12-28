@@ -6,7 +6,9 @@ GET    /api/supervisao                      quem espera uma pessoa ("Fale agora"
 GET    /api/supervisao/busca?q=             qualquer lead da conta, por nome ou telefone, e onde ele está
 GET    /api/supervisao/{id_lead}            o que já sabemos do caso e o que falta
 POST   /api/supervisao/{id_lead}/resolvido  tira o lead da lista (volta sozinho se ele escrever de novo)
-DELETE /api/supervisao/{id_lead}/resolvido  desfaz
+DELETE /api/supervisao/{id_lead}/resolvido  desfaz (o "Já resolvi" e o "Lembrar depois")
+POST   /api/supervisao/{id_lead}/lembrar    tira o lead da lista até a hora escolhida (dono, 28/12)
+POST   /api/supervisao/{id_lead}/ia         devolve a conversa para a IA (dono, 28/12)
 
 Quem espera uma pessoa:
   - IA fora da conversa (passou para a equipe, foi desligada ou a equipe assumiu) e o lead falou por último;
@@ -20,7 +22,8 @@ como resolvido; conversa em andamento (a equipe falou agora há pouco), por 10 m
 desligada, até a hora que combinou; número sem agente, com o agente ainda em teste, bloqueado no filtro, da LawChat ou do
 próprio escritório.
 
-Só leitura do banco; a única escrita é a marca de "Já resolvi", no histórico (agentesia_alteracoes), sem tabela nova.
+Só leitura do banco; as escritas são as marcas de "Já resolvi" e "Lembrar depois", no histórico (agentesia_alteracoes), sem
+tabela nova. Devolver para a IA passa pelo mesmo serviço do botão da conversa (app/ia_controle.mudar_ia).
 A situação da conversa na plataforma (já encerrada? com quem está?) é lida em segundo plano, pouca coisa por vez; se ela
 não responder, a lista sai só com o banco.
 
@@ -37,10 +40,11 @@ import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 
 from app import conclusao
 from app.followup.servico import _voltou_a_conversar
@@ -162,7 +166,7 @@ with risco as materialized (
 select e.*, nullif(btrim(ct.nome), '') as nome, ct.telefone_normalizado as telefone, ca.tipo as tipo_canal, rs.em as resolvido_em,
        sa.autor as saida_autor, ld.desde as lead_desde, ld.quantas, ld.tipos, ld.textos, hu.em as equipe_em,
        le.tipo as fala_tipo, le.texto as fala_texto, le.texto_extraido as fala_extraida, cd.fase as card,
-       av.risco_em, av.recusou_em, av.pediu_em, av.esperar_ate,
+       av.risco_em, av.recusou_em, av.pediu_em, av.esperar_ate, lb.lembrar_em, lb.lembrar_ate,
        -- quem encerrou a conversa na plataforma foi o próprio sistema (24 h sem o lead falar), não uma pessoa
        exists (select 1 from agentesia_eventos ev where ev.id_lead = e.id and ev.tipo = '{conclusao.EVENTO}'
                   and ev.criado_em > coalesce(e.lead_em, '-infinity')) as concluiu_sozinha
@@ -174,6 +178,9 @@ select e.*, nullif(btrim(ct.nome), '') as nome, ct.telefone_normalizado as telef
   left join lateral (select case when a.acao = '{RESOLVIDO}' then a.criado_em end as em from agentesia_alteracoes a
                       where a.tabela = 'agentesia_leads' and a.id_registro = e.id and a.acao in ('{RESOLVIDO}', '{REABERTO}')
                       order by a.criado_em desc limit 1) rs on true
+  left join lateral (select a.criado_em as lembrar_em, case when a.acao = '{regra.LEMBRAR}' then (a.depois->>'ate')::timestamptz end as lembrar_ate
+                       from agentesia_alteracoes a where a.tabela = 'agentesia_leads' and a.id_registro = e.id
+                        and a.acao in ('{regra.LEMBRAR}', '{RESOLVIDO}', '{REABERTO}') order by a.criado_em desc limit 1) lb on true
   -- a última palavra de cá: mensagem da IA, da equipe ou o "Já resolvi" (resolveu por telefone, por exemplo)
   left join lateral (select x.autor, x.em from (
                        (select m.autor, m.enviada_em as em from agentesia_mensagens m where m.id_lead = e.id and m.autor in ('ia', 'humano')
@@ -257,6 +264,12 @@ def _resolvido(r: Any) -> bool:
     return r["resolvido_em"] is not None and all(r["resolvido_em"] >= d for d in marcos)
 
 
+def _lembrete(r: Any) -> datetime | None:
+    """Até quando o "Lembrar depois" vale. O lead escreveu de novo ou a equipe já falou: não vale mais."""
+    marcos = [d for d in (r["lead_em"], r["equipe_em"], r["contrato_em"] if r["contrato_falhou"] else None) if d]
+    return r["lembrar_ate"] if r["lembrar_ate"] and all(r["lembrar_em"] >= d for d in marcos) else None
+
+
 def _motivo(r: Any, momento: datetime) -> str:
     if regra.em_risco(r["risco_em"], r["equipe_em"], momento):
         return regra.RISCO
@@ -299,6 +312,9 @@ def item_da_fila(r: Any, momento: datetime, esperar_ate: datetime | None = None)
         "janela": situacao_janela, "janela_ate": _iso(ate),
         "link_contrato": r["contrato_link"],                      # o de assinar, para mandar de novo a quem não achou
         "ia_volta_em": _iso(r["pausado_ate"]) if r["estado"] == "pausado" and r["pausado_ate"] and r["pausado_ate"] > momento else None,
+        "lembrete": _lembrete(r) is not None,                     # a hora que a pessoa marcou chegou
+        "ia_pode": r["estado"] == "pausado" and r["ia_ligada"] and situacao_janela != "fechada" and not contato_salvo_como_cliente(r["nome"])
+                   and regra.ia_pode_retomar(motivo, r["lead_em"], momento),
         "_sessao": r["id_sessao_helena"], "_lead_em": r["lead_em"], "_concluiu_sozinha": r["concluiu_sozinha"],
         "_ordem": regra.ordem(grupo, fase, espera, situacao_janela == "fechando"),
     }
@@ -370,7 +386,7 @@ async def _ler(pool: Any, id_escritorio: str) -> dict[str, Any]:
     linhas_k = [(r, placar) for r in await pool.fetch(_SQL_CONTRATOS, id_escritorio, momento)
                 if (placar := _no_placar(r["id"])) not in ("fechado", "card_equipe") and not contato_salvo_como_cliente(r["nome"])]
     esperar, recusou = await _avisos(pool, [r for r, _ in linhas_k] + [r for r in linhas_f if _motivo(r, momento) in _IA_FORA], momento)
-    fila, resolvidos = [], []
+    fila, resolvidos, lembrados = [], [], []
     for r in linhas_f:
         # Esperando uma pessoa, só sai da fila quem fechou de verdade: "já assinei" sem a assinatura confirmada continua aqui.
         if _no_placar(r["id"]) == "fechado" and _motivo(r, momento) != regra.RISCO:
@@ -379,15 +395,20 @@ async def _ler(pool: Any, id_escritorio: str) -> dict[str, Any]:
             if momento - r["resolvido_em"] < timedelta(hours=regra.HOJE_H):
                 resolvidos.append({"id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"], "resolvido_em": _iso(r["resolvido_em"])})
         elif i := item_da_fila(r, momento, esperar.get(r["id"])):
-            fila.append(i)
+            ate = _lembrete(r)
+            if ate and ate > momento and i["grupo"] != "risco":               # risco à vida não fica para depois
+                lembrados.append({"id": i["id"], "nome": i["nome"], "telefone": i["telefone"], "lembrar_ate": _iso(ate)})
+            else:
+                fila.append(i)
     fila.sort(key=lambda i: i["_ordem"])
     resolvidos.sort(key=lambda i: i["resolvido_em"], reverse=True)
+    lembrados.sort(key=lambda i: i["lembrar_ate"])
     fatos, agentes, zapsign = await _contexto_dos_leads(pool, [r for r, _ in linhas_k]) if linhas_k else ({}, {}, {})
     contratos = [item_do_contrato(r, _progresso(r, fatos, agentes, zapsign), momento, placar == "conversa", esperar.get(r["id"]), r["id"] in recusou)
                  for r, placar in linhas_k]
     # Falta assinar primeiro. Em cada parte: quem já passou das 4 h, do mais recente para o mais antigo; depois os de agora.
     contratos.sort(key=lambda c: (c["situacao"] != "falta_assinar", not c["parado"], c["_horas"]))
-    return {"fila": fila, "resolvidos": resolvidos, "contratos": contratos, "momento": momento,
+    return {"fila": fila, "resolvidos": resolvidos, "lembrados": lembrados, "contratos": contratos, "momento": momento,
             "ia_ligada": bool(await pool.fetchval(_SQL_IA_DA_CONTA, id_escritorio))}
 
 
@@ -546,7 +567,7 @@ async def supervisao(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[st
     return {
         "ia_ligada": lido["ia_ligada"],
         "fila": [_publico(i) for i in fila if i["grupo"] != "antigo"], "antigos": [_publico(i) for i in antigos],
-        "resolvidos": lido["resolvidos"], "contratos": contratos,
+        "resolvidos": lido["resolvidos"], "lembrados": lido["lembrados"], "contratos": contratos,
         "numeros": {**conta, "agora": sum(conta[g] for g in regra.DE_AGORA), "esperando": len(na_fila),
                     "falta_assinar": sum(1 for c in contratos if c["situacao"] == "falta_assinar"),
                     "faltam_dados": sum(1 for c in contratos if c["situacao"] == "faltam_dados")},
@@ -622,11 +643,11 @@ async def caso(id_lead: str, pedido: Request, ctx: Contexto = Depends(TODOS)) ->
     return {"id": str(r["id"]), "sabemos": regra.resumo_do_caso(fatos.get(str(r["id"]), {})), "faltam": faltam, "fase": fase}
 
 
-async def _marcar(id_lead: str, pedido: Request, ctx: Contexto, acao: str, resumo: str) -> dict[str, Any]:
+async def _marcar(id_lead: str, pedido: Request, ctx: Contexto, acao: str, resumo: str, depois: Any = None) -> dict[str, Any]:
     pool = await _so_se_disponivel(pedido, ctx)
     r = await _do_escritorio(pool, id_lead, ctx.escritorio())
     await _repo(pedido).registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_leads",
-                                            id_registro=str(r["id"]), acao=acao, resumo=resumo)
+                                            id_registro=str(r["id"]), acao=acao, resumo=resumo, depois=depois)
     _CACHE.limpar()
     return {"ok": True}
 
@@ -640,3 +661,34 @@ async def resolver(id_lead: str, pedido: Request, ctx: Contexto = Depends(TODOS)
 @api.delete("/{id_lead}/resolvido")
 async def reabrir(id_lead: str, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
     return await _marcar(id_lead, pedido, ctx, REABERTO, "Lead devolvido à lista Fale agora")
+
+
+class Lembrar(BaseModel):
+    quando: Literal["1h", "3h", "amanha"]
+
+
+@api.post("/{id_lead}/lembrar")
+async def lembrar(id_lead: str, dados: Lembrar, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """"Lembrar depois": sai da lista e volta sozinho na hora escolhida, ou antes, se o lead escrever."""
+    ate = regra.lembrar_ate(dados.quando, agora())
+    feito = await _marcar(id_lead, pedido, ctx, regra.LEMBRAR, f"Lead para lembrar {regra.ate_quando(ate, agora())} na lista Fale agora",
+                          {"ate": _iso(ate)})
+    return {**feito, "lembrar_ate": _iso(ate)}
+
+
+@api.post("/{id_lead}/ia")
+async def deixar_com_a_ia(id_lead: str, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """"Deixar a IA responder". A regra é conferida de novo aqui: a lista da tela pode ter mudado."""
+    from app import ia_controle
+
+    pool = await _so_se_disponivel(pedido, ctx)
+    esc = ctx.escritorio()
+    r = await _do_escritorio(pool, id_lead, esc)
+    item = next((i for i in (await _ler(pool, esc))["fila"] if i["id"] == str(r["id"])), None)
+    if not item or not item["ia_pode"]:
+        raise HTTPException(409, "Esta conversa precisa de uma pessoa agora.")
+    feito = await ia_controle.mudar_ia(pool, esc, ligar=True, origem="painel", id_lead=str(r["id"]), id_usuario=ctx.id_usuario)
+    _CACHE.limpar()
+    if not feito.get("alterados"):
+        raise HTTPException(409, "Não deu para devolver a conversa agora. Tente de novo.")
+    return {"ok": True}

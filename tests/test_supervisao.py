@@ -909,3 +909,155 @@ async def test_plataforma_fora_do_ar_nao_derruba_a_lista(ambiente, monkeypatch):
         assert d["numeros"]["esperando"] == 6
     # Parou nas primeiras recusas (3 ao mesmo tempo) e não insistiu nas outras atualizações.
     assert len(vezes) <= rotas_supervisao.JUNTOS
+
+
+# ------------------------------------------------------------------ 28/12: lembrar depois, deixar com a IA, resumo no grupo, tempo da equipe
+def test_a_ia_so_retoma_o_que_nao_pede_uma_pessoa():
+    ha = lambda h: AGORA - timedelta(hours=h)  # noqa: E731
+    for motivo in ("humano_assumiu", "desativada_pela_equipe", "sinal:muitas_objecoes", "", None):
+        assert regra.ia_pode_retomar(motivo, ha(2), AGORA), motivo
+    for motivo in (regra.RISCO, "pediu_humano", "sinal:ligacao_telefonica", "sinal:muitas_objecoes,ligacao_telefonica", "sinal:contrato_manual",
+                   "sinal:nao_sabe_ler", "contrato_falhou", "lead_suspeito", "motivo_novo"):
+        assert not regra.ia_pode_retomar(motivo, ha(2), AGORA), motivo
+    assert not regra.ia_pode_retomar("humano_assumiu", ha(25), AGORA) and not regra.ia_pode_retomar("humano_assumiu", None, AGORA)
+
+
+def test_quando_lembrar():
+    assert regra.lembrar_ate("1h", AGORA) == AGORA + timedelta(hours=1) and regra.lembrar_ate("3h", AGORA) == AGORA + timedelta(hours=3)
+    assert regra.lembrar_ate("amanha", AGORA) == datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)      # 9 h de Brasília
+    assert regra.lembrar_ate("outro", AGORA) is None
+
+
+def _item(n, grupo, horas=2, nome=None):
+    return {"id": str(n), "grupo": grupo, "nome": nome or f"Pessoa {n}", "telefone": "5511900001234", "fazer": "Ligue para o lead",
+            "porque": "Pediu uma ligação", "espera_desde": (AGORA - timedelta(hours=horas)).isoformat()}
+
+
+def test_texto_do_resumo_da_fila():
+    from app.gestao.resumo_da_fila import montar
+    contratos = [{"id": "c", "situacao": "falta_assinar", "parado": True}, {"id": "1", "situacao": "falta_assinar", "parado": True}]
+    texto = montar([_item(1, "risco", nome="Ana *x*"), *(_item(n, "hoje") for n in range(2, 8)), _item(9, "atrasado", 30)], contratos, "Conta", AGORA)
+    assert "*7 leads* esperam a equipe agora. Comece por:" in texto and "1. *Ana x* (espera há 2 h)\nLigue para o lead. Pediu uma ligação." in texto
+    assert "5. *Pessoa 5*" in texto and "Pessoa 6" not in texto and "E mais 2 na lista." in texto
+    assert "Outro espera há mais de 1 dia" in texto and "1 contrato espera a assinatura" in texto       # quem já está na lista não conta de novo
+    assert "*1 lead* espera a equipe há mais de 1 dia." in montar([_item(1, "atrasado", 30)], [], "Conta", AGORA)
+    assert montar([], contratos, "Conta", AGORA) is None and montar([_item(1, "antigo", 200)], [], "Conta", AGORA) is None
+    assert "Lead com final 1234" in montar([_item(1, "hoje", nome="Sem nome")], [], "Conta", AGORA)
+
+
+def test_tempo_da_equipe_so_corre_no_horario_comercial():
+    from app.gestao.placar_calculo import BRASILIA
+    from app.gestao.rotas_resposta_equipe import minutos_uteis, resumir
+    em = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=BRASILIA)  # noqa: E731
+    assert minutos_uteis(em(28, 9), em(28, 9, 30)) == 30
+    assert minutos_uteis(em(24, 17, 30), em(28, 8, 15)) == 30 + 600 + 15             # quinta, sexta inteira e segunda cedo
+    assert minutos_uteis(em(26, 10), em(27, 20)) == 0                                # fim de semana
+    linha = lambda chamou, respondeu, assinou=False, esc="a": {"escritorio": esc, "nome": esc, "em": chamou, "respondeu": respondeu, "assinou": assinou}  # noqa: E731
+    r = resumir([linha(em(28, 9), em(28, 9, 20), True), linha(em(22, 9), em(24, 9)), linha(em(22, 9), None), linha(em(28, 11), None)], em(28, 12))
+    assert (r["leads"], r["no_prazo"], r["respondidos"], r["nunca"]) == (3, 1, 2, 1)
+    assert {f["faixa"]: f["n"] for f in r["faixas"]} == {"1h": 1, "4h": 0, "24h": 0, "depois": 1, "nunca": 1}
+    assert r["assinou_respondido_pct"] == 50.0 and r["assinou_nunca_pct"] == 0.0
+    assert resumir([], em(28, 12))["respondidos_pct"] is None
+
+
+@pg
+async def test_lembrar_depois_sai_e_volta(ambiente):  # noqa: F811
+    cliente, c, h = await _preparar(ambiente)
+    lead = await c.lead("Depois", [(3 * H, "lead", "me liga")], motivo="sinal:ligacao_telefonica")
+    r = await cliente.post(f"/api/supervisao/{lead}/lembrar", headers=h, json={"quando": "3h"})
+    assert r.status_code == 200 and r.json()["lembrar_ate"]
+    d = await _ver(cliente, h)
+    assert d["fila"] == [] and [i["id"] for i in d["lembrados"]] == [lead]
+    # "Voltar agora"
+    assert (await cliente.delete(f"/api/supervisao/{lead}/resolvido", headers=h)).status_code == 200
+    d = await _ver(cliente, h)
+    assert [i["id"] for i in d["fila"]] == [lead] and d["lembrados"] == [] and not d["fila"][0]["lembrete"]
+    # a hora chegou: volta sozinho, com o aviso
+    await cliente.post(f"/api/supervisao/{lead}/lembrar", headers=h, json={"quando": "1h"})
+    await c.pool.execute("""update agentesia_alteracoes set depois = jsonb_build_object('ate', now() - interval '1 minute')
+                             where id_registro = $1::uuid and acao = 'supervisao_lembrar'""", lead)
+    d = await _ver(cliente, h)
+    assert [(i["id"], i["lembrete"]) for i in d["fila"]] == [(lead, True)]
+    # escreveu antes da hora: volta na mesma hora
+    await cliente.post(f"/api/supervisao/{lead}/lembrar", headers=h, json={"quando": "amanha"})
+    assert (await _ver(cliente, h))["fila"] == []
+    await c.fala(lead, 0, "lead", "ninguém me ligou")
+    await c.pool.execute("update agentesia_leads set ultima_mensagem_lead_em = now() + interval '1 second' where id = $1::uuid", lead)
+    assert [i["id"] for i in (await _ver(cliente, h))["fila"]] == [lead]
+    assert (await cliente.post(f"/api/supervisao/{lead}/lembrar", headers=h, json={"quando": "nunca"})).status_code == 422
+
+
+@pg
+async def test_risco_nao_fica_para_depois(ambiente):  # noqa: F811
+    cliente, c, h = await _preparar(ambiente)
+    lead = await c.lead("Risco", [(2 * H, "lead", "não aguento mais")], motivo="pediu_humano")
+    await c.evento(lead, "risco_a_vida", 2 * H)
+    await cliente.post(f"/api/supervisao/{lead}/lembrar", headers=h, json={"quando": "3h"})
+    d = await _ver(cliente, h)
+    assert [(i["id"], i["grupo"], i["ia_pode"]) for i in d["fila"]] == [(lead, "risco", False)] and d["lembrados"] == []
+
+
+@pg
+async def test_deixar_com_a_ia(ambiente):  # noqa: F811
+    cliente, c, h = await _preparar(ambiente)
+    pode = await c.lead("Pode", [(3 * H, "humano", "oi"), (2 * H, "lead", "e aí?")], motivo="humano_assumiu")
+    nao = await c.lead("Não pode", [(2 * H, "lead", "quero falar com gente")], motivo="pediu_humano")
+    assert {i["id"]: i["ia_pode"] for i in (await _ver(cliente, h))["fila"]} == {pode: True, nao: False}
+    assert (await cliente.post(f"/api/supervisao/{nao}/ia", headers=h)).status_code == 409
+    assert (await cliente.post(f"/api/supervisao/{pode}/ia", headers=h)).status_code == 200
+    estado = lambda i: c.pool.fetchval("select estado from agentesia_leads where id = $1::uuid", i)  # noqa: E731
+    assert await estado(pode) == "ativo" and await estado(nao) == "pausado"
+    assert [i["id"] for i in (await _ver(cliente, h))["fila"]] == [nao]
+
+
+@pg
+async def test_resumo_da_fila_no_grupo(ambiente):  # noqa: F811
+    from app.gestao import resumo_da_fila as rf
+    cliente, c, h = await _preparar(ambiente)
+    cliente._transport.app.include_router(rf.api)
+    await c.lead("Espera", [(2 * H, "lead", "me liga")], motivo="sinal:ligacao_telefonica")
+    segunda = datetime(2026, 12, 28, 12, 10, tzinfo=timezone.utc)                    # 9h10 em Brasília
+    chave = f"{c.id}:{rf.EVENTO}:2026-12-28"
+    acoes = lambda: c.pool.fetch("select situacao, dados from agentesia_acoes where id_escritorio = $1 and dados->>'evento' = $2", c.id, rf.EVENTO)  # noqa: E731
+    url = f"/api/admin/resumo-fila/{c.id}"
+    # nasce desligado, e sem grupo não liga
+    await rf.enviar_devidos(c.pool, segunda)
+    assert await acoes() == []
+    assert (await cliente.put(url, headers=h, json={"ligado": True, "hora": 9})).status_code == 400
+    await c.pool.execute("insert into agentesia_grupo_alerta (id_escritorio, id_grupo, nome, ativo) values ($1, 'grupo-de-teste', 'Alertas', true)", c.id)
+    await rf.enviar_devidos(c.pool, segunda)
+    assert await acoes() == []                                                       # ter grupo não basta
+    assert (await cliente.put(url, headers=h, json={"ligado": True, "hora": 9})).json() == {"ligado": True, "hora": 9}
+    assert "Ligue para o lead" in (await cliente.get(url + "/previa", headers=h)).json()["texto"]
+    assert await acoes() == []                                                       # ver o texto não manda nada
+    await rf.enviar_devidos(c.pool, segunda - timedelta(hours=1))                    # ainda não deu a hora
+    await rf.enviar_devidos(c.pool, segunda - timedelta(days=1))                     # domingo
+    await rf.enviar_devidos(c.pool, segunda + timedelta(hours=5))                    # passou muito da hora
+    assert await acoes() == []
+    await rf.enviar_devidos(c.pool, segunda)
+    await rf.enviar_devidos(c.pool, segunda + timedelta(minutes=1))                  # uma vez por dia
+    feitas = await acoes()
+    assert len(feitas) == 1 and feitas[0]["situacao"] == "pendente"
+    dados = json.loads(feitas[0]["dados"])
+    assert dados["via"] == "grupo" and dados["grupo"] == "grupo-de-teste" and "*Espera*" in dados["texto"]
+    assert await c.pool.fetchval("select count(*) from agentesia_acoes where chave_unica = $1", chave) == 1
+    conta = next(x for x in (await cliente.get("/api/admin/resumo-fila", headers=h)).json() if x["id"] == str(c.id))
+    assert conta["ligado"] and conta["grupo"] == "Alertas" and conta["ultimo"]["situacao"] == "pendente"
+    assert (await cliente.put(url, headers=h, json={"ligado": False, "hora": 9})).status_code == 200
+    await rf.enviar_devidos(c.pool, segunda + timedelta(days=1))
+    assert len(await acoes()) == 1
+
+
+@pg
+async def test_consulta_do_tempo_da_equipe(ambiente):  # noqa: F811
+    from app.gestao.rotas_resposta_equipe import _SQL
+    _cliente, c, _h = await _preparar(ambiente)
+    lead = await c.lead("Chamado", [(5 * H, "humano", "antes"), (3 * H, "lead", "me liga"), (1 * H, "humano", "liguei")], motivo="pediu_humano")
+    mudo = await c.lead("Sem resposta", [(3 * H, "lead", "me liga")], motivo="pediu_humano")
+    for i in (lead, mudo):
+        await c.pool.execute("insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados, situacao, criado_em) values "
+                             "($1, $2::uuid, 'etiquetar', $3, '{}'::jsonb, 'feita', now() - interval '2 hours')", c.id, i, f"{i}:ia:pausa:t:etiqueta")
+    agora = datetime.now(timezone.utc)
+    linhas = {str(r["id_lead"]): r for r in await c.pool.fetch(_SQL, agora - timedelta(days=1), agora, str(c.id))}
+    assert set(linhas) == {lead, mudo} and linhas[mudo]["respondeu"] is None
+    assert timedelta(minutes=59) < linhas[lead]["respondeu"] - linhas[lead]["em"] < timedelta(minutes=61)
