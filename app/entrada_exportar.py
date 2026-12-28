@@ -7,6 +7,7 @@ GET  /                     a tela, com os ids no endereço:
                            ?id_da_conta=<companyId>&id_do_atendimento=<sessionId>&id_do_usuario=<userId>
 POST /estado               a situação: contato, quantas mensagens, ou por que não abre (plano, conta)
 POST /gerar                {escopo: completa|atendimento|periodo, de?, ate?, fotos?, marcar_ia?, nome?, + os ids} -> código
+                           {c: <código>} abre um link copiado (/?c=<código>; app/exportar_conversa/compartilhar.py)
 GET  /andamento/{codigo}   em que pé está
 GET  /baixar/{codigo}      o PDF (?ver=1 abre na aba em vez de baixar)
 GET  /fonte/{nome}         as letras da tela (nada vem de fora)
@@ -80,7 +81,7 @@ def criar_app(exportador: Exportador | None = None) -> FastAPI:
             pool = await abrir_pool(cfg.banco_url)
             http = httpx.AsyncClient(timeout=30, limits=httpx.Limits(max_connections=20, max_keepalive_connections=5))
             app.state.exportador = Exportador(
-                acesso.Porteiro(LeitorExportar(pool), helena_url=cfg.helena_url, http=http), http=http)
+                acesso.Porteiro(LeitorExportar(pool), helena_url=cfg.helena_url, http=http), http=http, chave=cfg.banco_url)
         try:
             yield
         finally:
@@ -145,7 +146,10 @@ def criar_app(exportador: Exportador | None = None) -> FastAPI:
     async def gerar(pedido: Request) -> JSONResponse:
         corpo = await corpo_de(pedido)
         try:
-            return _json((await app.state.exportador.iniciar(acesso.ler_ids(corpo), corpo)).publico(), 202)
+            exportador = app.state.exportador
+            trabalho = await (exportador.iniciar_pelo_link(str(corpo["c"])) if corpo.get("c") else
+                              exportador.iniciar(acesso.ler_ids(corpo), corpo))
+            return _json(trabalho.publico(), 202)
         except acesso.ErroAcesso as erro:
             return _recusa(erro)
         except ErroPedido as erro:

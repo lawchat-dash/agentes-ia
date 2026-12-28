@@ -16,7 +16,7 @@ import time
 import traceback
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Mapping
 
 import httpx
@@ -24,6 +24,7 @@ import httpx
 from app.canal.helena_conta import ErroHelenaApi
 from app.exportar_conversa import conversa, imagens, pdf
 from app.exportar_conversa.acesso import Aberto, ErroAcesso, Ids, Porteiro
+from app.exportar_conversa.compartilhar import DIAS, Compartilhada, Lacre
 from app.exportar_conversa.texto import nome as nome_limpo, simples
 from app.notificacoes import fuso
 
@@ -42,6 +43,9 @@ CANAIS = (("whatsapp", "WhatsApp"), ("cloudapi", "WhatsApp"), ("instagram", "Ins
           ("facebook", "Messenger"), ("telegram", "Telegram"), ("web", "chat do site"), ("mail", "e-mail"))
 
 
+LINK_VENCIDO = "Este link não está mais disponível. Peça um novo para quem enviou."
+
+
 class ErroPedido(Exception):
     """O pedido não pode ser feito assim; o texto é o que a pessoa lê."""
 
@@ -55,6 +59,7 @@ class Opcoes:
     fotos: bool = True
     marcar_ia: bool = True
     nome: str = ""                       # o nome do contato no PDF, quando a pessoa troca
+    corte: datetime | None = None        # link compartilhado: nada depois da hora em que ele foi criado
 
 
 def _dia(valor: Any) -> date | None:
@@ -99,6 +104,7 @@ class Trabalho:
     numeros: dict[str, Any] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
     acabou: float | None = None
+    link: str = ""                       # o código do "Copiar link"; vazio para quem abriu por um
 
     @property
     def rodando(self) -> bool:
@@ -111,6 +117,8 @@ class Trabalho:
             dados["erro"] = self.erro
         if self.fase == "pronto":
             dados.update(nome=self.nome, bytes=len(self.pdf), avisos=self.avisos, minutos=VALIDADE_S // 60)
+            if self.link:
+                dados.update(link=self.link, link_dias=DIAS)
         return dados
 
 
@@ -194,10 +202,12 @@ def _plural(n: int, um: str, muitos: str) -> str:
 
 # ------------------------------------------------------------------------------------------------------ exportador
 class Exportador:
-    def __init__(self, porteiro: Porteiro, *, http: httpx.AsyncClient, conferir_endereco: Any = None,
+    def __init__(self, porteiro: Porteiro, *, http: httpx.AsyncClient, conferir_endereco: Any = None, chave: str = "",
                  agora: Callable[[], float] = time.monotonic) -> None:
         self.porteiro, self.banco, self.http, self._agora = porteiro, porteiro.banco, http, agora
         self._conferir = conferir_endereco
+        self.lacre = Lacre(chave)
+        self._do_link: dict[str, str] = {}                     # código do link -> o PDF que já saiu dele
         self.trabalhos: dict[str, Trabalho] = {}
         self._pedidos: dict[str, deque[float]] = {}
         self._tarefas: set[asyncio.Task[None]] = set()
@@ -236,9 +246,41 @@ class Exportador:
     async def iniciar(self, ids: Ids, corpo: Mapping[str, Any]) -> Trabalho:
         aberto = await self.porteiro.abrir(ids)                # antes de tudo: sem permissão, o app não trabalha
         opcoes = ler_opcoes(corpo)
+        link = self.lacre.fechar(Compartilhada(
+            aberto.escritorio["id_conta"], ids.sessao, datetime.now(timezone.utc), opcoes.escopo, opcoes.de, opcoes.ate,
+            opcoes.fotos, opcoes.marcar_ia, opcoes.nome))
+        return self._comecar(aberto, opcoes, link)
+
+    async def iniciar_pelo_link(self, codigo: str) -> Trabalho:
+        """Quem recebeu o link: a mesma conferência de conta, plano e atendimento, e só o que o link diz. Abrir de novo
+        enquanto o PDF está guardado devolve o mesmo, para o link não gastar o limite da conta."""
+        dados = self.lacre.abrir(codigo)
+        if dados is None or datetime.now(timezone.utc) > dados.vence:
+            raise ErroAcesso("link_vencido", LINK_VENCIDO, 410)
+        self._limpar()
+        feito = self._ja_feito(codigo)
+        if feito is None:
+            try:
+                aberto = await self.porteiro.abrir(Ids(conta=dados.conta, sessao=dados.sessao, nome_usuario="link compartilhado"))
+            except ErroAcesso as erro:
+                if erro.situacao == "erro":                    # falha passageira: dá para tentar de novo
+                    raise
+                raise ErroAcesso("link_vencido", LINK_VENCIDO, 410) from erro
+            feito = self._ja_feito(codigo)                     # dois toques juntos: um PDF só
+        if feito is None:
+            feito = self._comecar(aberto, Opcoes(dados.escopo, dados.de, dados.ate, dados.fotos, dados.marcar_ia, dados.nome,
+                                                 corte=dados.criado))
+            self._do_link[codigo] = feito.codigo
+        return feito
+
+    def _ja_feito(self, codigo: str) -> Trabalho | None:
+        feito = self.trabalhos.get(self._do_link.get(codigo, ""))
+        return feito if feito and feito.fase != "erro" else None
+
+    def _comecar(self, aberto: Aberto, opcoes: Opcoes, link: str = "") -> Trabalho:
         self._limpar()
         self._conferir_limite(aberto.escritorio["id"])
-        trabalho = Trabalho(secrets.token_urlsafe(24), aberto.escritorio["id"], self._agora())
+        trabalho = Trabalho(secrets.token_urlsafe(24), aberto.escritorio["id"], self._agora(), link=link)
         self.trabalhos[trabalho.codigo] = trabalho
         tarefa = asyncio.create_task(self._fazer(trabalho, aberto, opcoes))
         self._tarefas.add(tarefa)
@@ -271,6 +313,7 @@ class Exportador:
         for codigo, t in list(self.trabalhos.items()):
             if t.acabou is not None and agora - t.acabou > VALIDADE_S:
                 del self.trabalhos[codigo]
+        self._do_link = {link: codigo for link, codigo in self._do_link.items() if codigo in self.trabalhos}
         prontos = sorted((t for t in self.trabalhos.values() if t.pdf), key=lambda t: t.acabou or 0)
         guardado = sum(len(t.pdf) for t in prontos)
         while guardado > MAX_GUARDADO and len(prontos) > 1:
@@ -321,6 +364,8 @@ class Exportador:
             inicio = datetime(opcoes.de.year, opcoes.de.month, opcoes.de.day, tzinfo=BRASILIA)
             depois = opcoes.ate + timedelta(days=1)
             fim = datetime(depois.year, depois.month, depois.day, tzinfo=BRASILIA)
+        if opcoes.corte:
+            fim = min(fim, opcoes.corte) if fim else opcoes.corte
         falas = await asyncio.to_thread(conversa.montar, itens, nome_contato=contato, equipe=equipe, do_banco=do_banco,
                                         grupo=em_grupo(aberto), inicio=inicio, fim=fim)
         if not falas:

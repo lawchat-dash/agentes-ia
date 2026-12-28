@@ -193,6 +193,11 @@
   .arquivo .tx { min-width: 0; } .arquivo b { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
   .arquivo .numeros { color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
   .cartao .dica { margin-top: 14px; }
+  .link { max-width: 460px; margin: 20px auto 0; padding-top: 18px; border-top: 1px solid var(--line); text-align: left; }
+  .link label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .link .linha { display: flex; gap: 8px; } .link .inp { flex: 1; min-width: 0; color: var(--ink-3); text-overflow: ellipsis; }
+  .link .btn { flex: none; min-width: 138px; } .link .btn.ok svg { color: var(--brand) !important; animation: marcar .35s var(--ease-spring); }
+  .cartao .link p { margin: 8px 0 0; font-size: 13px; color: var(--ink-3); }
   .botoes { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
   .botoes .btn { min-width: 150px; }
   .planos { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
@@ -223,7 +228,7 @@
   .datas .erro-form { grid-column: 1 / -1; margin: 0; }
   .inp[aria-invalid=true] { border-color: var(--bad); }
 
-  @media (max-width: 460px) { .pessoa h1 { font-size: 19px; } .botoes .btn { width: 100%; } .cartao { padding: 28px 16px; } }
+  @media (max-width: 460px) { .pessoa h1 { font-size: 19px; } .botoes .btn, .link .btn { width: 100%; } .link .linha { flex-direction: column; } .link .inp { flex: none; width: 100%; } .cartao { padding: 28px 16px; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
     .folha i { animation: none; } }
 </style>
@@ -285,8 +290,14 @@
     <div class="arquivo"><span class="tipo" aria-hidden="true">PDF</span><span class="tx"><b data-arquivo></b><small class="numeros" data-numeros></small></span></div>
     <div class="botoes">
       <a class="btn pri" data-baixar download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/></svg>Baixar PDF</a>
-      <a class="btn" data-abrir target="_blank" rel="noopener"><svg style="color:var(--info)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Abrir para conferir</a>
+      <a class="btn" data-abrir target="_blank" rel="noopener"><svg style="color:var(--info)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span data-abrir-texto>Abrir para conferir</span></a>
       <button class="btn" type="button" data-enviar hidden><svg style="color:#6D3FD6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/></svg>Compartilhar</button>
+    </div>
+    <div class="link" data-caixa-link hidden>
+      <label for="link">Link para compartilhar</label>
+      <div class="linha"><input class="inp" id="link" readonly data-link>
+        <button class="btn" type="button" data-copiar><svg style="color:var(--info)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span data-copiar-texto>Copiar link</span></button></div>
+      <p data-link-nota></p>
     </div>
     <ul class="avisos" data-avisos hidden></ul>
     <p class="dica" data-validade></p>
@@ -313,6 +324,7 @@ let ids = {}, estado = null, escolha = null, vez = 0;
   const campos = Object.fromEntries(new URLSearchParams(location.search));
   if (Object.keys(campos).length) {
     ids = campos;
+    if (ids.c) return;                                       // link copiado: o endereço fica, para poder guardar e voltar
     try { sessionStorage.setItem(GUARDA, JSON.stringify(ids)); } catch (e) { /* navegador sem guarda: segue sem o F5 */ }
     try { history.replaceState(null, "", location.pathname); } catch (e) { /* idem */ }
   } else {
@@ -339,7 +351,8 @@ async function pedir(caminho, corpo) {
 // ---------------------------------------------------------------------------------------------------- não abre
 const TITULOS = { sem_plano: "Disponível a partir do plano Ouro", sem_ids: "Abra pelo atendimento",
                   nao_achado: "Atendimento não encontrado", sem_conta: "Conta não ativa", sem_token: "Integração pendente",
-                  muitos: "Muitas exportações agora", venceu: "Este PDF não está mais guardado" };
+                  muitos: "Muitas exportações agora", venceu: "Este PDF não está mais guardado",
+                  link_vencido: "Link não disponível" };
 function avisar(dados, deNovo, botao) {
   const em = mostrar("t-aviso"), situacao = dados.situacao || "erro";
   const fechado = situacao === "sem_plano";
@@ -356,7 +369,7 @@ function avisar(dados, deNovo, botao) {
       em("planos").append(selo);
     }
   }
-  if (!["sem_plano", "sem_ids", "sem_conta"].includes(situacao)) {
+  if (!["sem_plano", "sem_ids", "sem_conta", "link_vencido"].includes(situacao)) {
     em("acoes").hidden = false;
     em("de-novo").onclick = deNovo;
     if (botao) em("de-novo").textContent = botao;
@@ -380,6 +393,7 @@ async function abrir() {
 }
 
 function formulario(erro, voltou) {
+  if (ids.c) return erro ? avisar({ erro }, gerar) : gerar();   // quem recebeu o link não escolhe nada
   const em = mostrar("t-form"), form = document.getElementById("form");
   em("letra").textContent = (estado.contato.match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase();
   em("nome").textContent = estado.contato;
@@ -453,12 +467,12 @@ const FASES = {
 
 async function gerar() {
   const atual = ++vez;
-  mostrarAndamento("Começando", "");
+  mostrarAndamento(ids.c ? "Abrindo a conversa" : "Começando", "");
   let r;
-  try { r = await pedir("gerar", { ...ids, ...escolha }); } catch (e) { r = { status: 0, dados: {} }; }
+  try { r = await pedir("gerar", ids.c ? { c: ids.c } : { ...ids, ...escolha }); } catch (e) { r = { status: 0, dados: {} }; }
   if (atual !== vez) return;
   if (r.status !== 202) {
-    if (["sem_plano", "sem_conta", "sem_ids"].includes(r.dados.situacao)) return avisar(r.dados, abrir);
+    if (["sem_plano", "sem_conta", "sem_ids", "link_vencido"].includes(r.dados.situacao)) return avisar(r.dados, abrir);
     return formulario(r.dados.erro || "Não consegui começar agora. Verifique a internet e tente de novo.");
   }
   const codigo = r.dados.codigo;
@@ -496,6 +510,13 @@ function pronto(t) {
     em("avisos").append(item);
     em("avisos").hidden = false;
   }
+  if (ids.c) {
+    em("titulo").textContent = "Conversa pronta";
+    em("abrir-texto").textContent = "Ver a conversa";
+    em("validade").textContent = "";
+    em("voltar").hidden = true;
+  }
+  prepararLink(em, t);
   em("voltar").onclick = () => { vez++; formulario("", true); };
   vigiarValidade(t.minutos);
   fala.textContent = "PDF pronto";
@@ -513,6 +534,30 @@ function vigiarValidade(minutos) {
     clearInterval(relogio);
     avisar({ situacao: "venceu", erro: "Por segurança, o PDF só fica guardado por " + minutos + " minutos." }, () => formulario("", true), "Gerar de novo");
   }, 5000);
+}
+
+// O link já chega pronto com o PDF: copiar tem de ser no próprio clique, senão o navegador não deixa.
+function prepararLink(em, t) {
+  if (!t.link) return;
+  const campo = em("link"), botao = em("copiar"), endereco = location.origin + location.pathname + "?c=" + t.link;
+  let volta;
+  campo.value = endereco;
+  campo.onfocus = () => campo.select();
+  em("link-nota").textContent = "Vale por " + t.link_dias + " dias. Quem receber o link vê esta conversa, do jeito que ela está agora.";
+  em("caixa-link").hidden = false;
+  botao.onclick = async () => {
+    let foi = false;
+    try { await navigator.clipboard.writeText(endereco); foi = true; } catch (e) {   // dentro do atendimento o navegador pode barrar
+      campo.focus(); campo.select();
+      try { foi = document.execCommand("copy"); } catch (e2) { /* a pessoa copia do campo, já selecionado */ }
+      if (foi) botao.focus();
+    }
+    const texto = foi ? "Link copiado" : "Copie com Ctrl+C";
+    em("copiar-texto").textContent = texto; fala.textContent = texto;
+    botao.classList.toggle("ok", foi);
+    clearTimeout(volta);
+    volta = setTimeout(() => { em("copiar-texto").textContent = "Copiar link"; botao.classList.remove("ok"); }, 2500);
+  };
 }
 
 // No celular, o botão abre a lista de apps (WhatsApp, e-mail...). Quem escolhe para onde vai é a pessoa.
@@ -555,7 +600,7 @@ addEventListener("pointermove", (e) => {
 }, { passive: true });
 document.addEventListener("pointerleave", () => { px = py = -1e5; acesos.forEach((el) => el.style.removeProperty("--bp")); acesos = new Set(); });
 
-abrir();
+if (ids.c) gerar(); else abrir();
 </script>
 </body>
 </html>

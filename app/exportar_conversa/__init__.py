@@ -8,6 +8,7 @@ gravado: o PDF fica na memória do app por alguns minutos, até ser baixado.
   helena.py    leitura completa da conversa, página por página, respeitando o limite de uso
   banco.py     conta, plano, token e o que o banco completa (só leitura)
   conversa.py  mensagens -> falas (quem falou, quando, o quê)
+  compartilhar.py  o "Copiar link": endereço lacrado, com prazo
   texto.py     formatação do WhatsApp, links, emojis e palavra comprida
   imagens.py   miniaturas das fotos
   pdf.py       falas -> PDF (Typst, molde.typ), num processo à parte

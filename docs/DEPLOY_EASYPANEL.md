@@ -215,12 +215,15 @@ No PDF, cada áudio, vídeo, documento e foto leva o link para ouvir ou abrir. O
 Um link só, igual para todas as contas, como o dos outros apps (sem chave e sem login):
 
 ```
-https://exportar.seudominio.com.br/?id_da_conta={companyId}&id_do_atendimento={sessionId}&id_do_usuario={userId}
+https://exportar.seudominio.com.br/?id_da_conta={{companyId}}&id_do_atendimento={{sessionId}}&id_do_usuario={{userId}}
 ```
 
-Antes de salvar, olhe um botão que já funciona: se nele os campos têm duas chaves (`{{sessionId}}`), use duas também.
+Na tela da Helena (**Editar ação personalizada**), escreva o endereço e clique nos parâmetros **Id da conta**, **Id do
+atendimento** e **Id do usuário** depois de cada `=`.
 Depois abra uma conversa, clique no botão e gere um PDF. O servidor confere a conta, o plano e se o atendimento é daquela
-conta. Quem tiver o link já preenchido de uma conversa consegue abri-la: não repasse esse endereço para fora da equipe.
+conta. Quem tiver o link já preenchido de uma conversa consegue abri-la: não repasse esse endereço para fora da equipe. Para
+mandar a conversa a alguém, use o **Copiar link** da tela do PDF pronto: ele esconde os ids, mostra só o que foi exportado
+até aquela hora e vale 30 dias. Não dá para cancelar um link antes; trocar a senha do banco invalida todos.
 
 Com o app novo funcionando em uma conta de cada tipo (com e sem IA), desligue o app antigo `exportarpdf`.
 
@@ -229,9 +232,10 @@ Com o app novo funcionando em uma conta de cada tipo (com e sem IA), desligue o 
 | A tela diz | O que é |
 |---|---|
 | Disponível a partir do plano Ouro | A conta está no Prata, no Bronze ou sem plano no painel. |
-| Abra pelo atendimento | O botão não preencheu o id do atendimento: confira se o campo leva uma ou duas chaves (veja **Trocar o botão na Helena**). |
+| Abra pelo atendimento | O botão não preencheu o id do atendimento: confira os três parâmetros do endereço (veja **Trocar o botão na Helena**). |
 | Integração pendente | O escritório está sem o token da Helena, ou ela recusou (chave trocada ou sem o IP do servidor). |
 | Conta não ativa | O id da conta não está em nenhum escritório ativo do painel. |
+| Link não disponível | O link copiado passou dos 30 dias, ou a conta não está mais ativa no Ouro. Gere outro. |
 | Atendimento não encontrado | Esse atendimento não é dessa conta. Abra de novo pelo botão; se continuar, confira o token do escritório. |
 | Muitas exportações agora | A conta já tem 3 PDFs entre o que está sendo gerado e a fila (sai um por vez em cada conta), ou passou de 30 em 10 minutos. É só esperar. |
 | Não deu certo agora | Falha passageira: a Helena não respondeu ou estava com muito uso. Se continuar, veja os logs do app. |

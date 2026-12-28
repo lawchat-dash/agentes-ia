@@ -759,7 +759,7 @@ async def test_token_trocado_no_painel_vale_na_proxima_tentativa():
     assert (await porteiro.abrir(acesso.ler_ids(_ids()))).atendimento
 
 
-LINK = "https://exportar.exemplo.com/?id_da_conta={companyId}&id_do_atendimento={sessionId}&id_do_usuario={userId}"
+LINK = "https://exportar.exemplo.com/?id_da_conta={{companyId}}&id_do_atendimento={{sessionId}}&id_do_usuario={{userId}}"
 
 
 async def test_o_link_unico_abre_em_qualquer_conta_sem_chave(monkeypatch):
@@ -771,12 +771,63 @@ async def test_o_link_unico_abre_em_qualquer_conta_sem_chave(monkeypatch):
     monkeypatch.setenv("AGENTESIA_EXPORTAR_SEGREDO", "ficou-no-easypanel")
 
     def clicar(conta, sessao):
-        return dict(parse_qsl(urlsplit(LINK.replace("{companyId}", conta).replace("{sessionId}", sessao).replace("{userId}", "us-paula")).query))
+        return dict(parse_qsl(urlsplit(LINK.replace("{{companyId}}", conta).replace("{{sessionId}}", sessao).replace("{{userId}}", "us-paula")).query))
     async with _cliente(criar_app(_exportador(_rede()))) as c:
         for conta, sessao in ((CONTA, "sessao-1"), (OUTRA_CONTA, "sessao-2")):
             assert (await c.post("/estado", json=clicar(conta, sessao))).json()["situacao"] == "ok"
         assert (await c.post("/estado", json=clicar(CONTA, "sessao-2"))).status_code == 404
         assert (await c.post("/estado", json=dict(parse_qsl(urlsplit(LINK).query)))).json()["situacao"] == "sem_ids"
+
+
+# ================================================================================================= copiar link (dono, 28/12)
+async def _acabar(exportador, trabalho):
+    while trabalho.rodando:
+        await asyncio.sleep(0.01)
+    return trabalho.publico()
+
+
+async def test_copiar_link_abre_so_o_que_foi_exportado(pdf_rapido):
+    rede = _rede()
+    exportador = _exportador(rede)
+    async with _cliente(criar_app(exportador)) as c:
+        inicio = (await c.post("/gerar", json={**_ids(), "escopo": "atendimento", "nome": "João Sá", "marcar_ia": False})).json()
+        pronto = await _acabar(exportador, exportador.trabalhos[inicio["codigo"]])
+        link = pronto["link"]
+        assert "link" not in inicio and pronto["link_dias"] == 30 and re.fullmatch(r"[A-Za-z0-9_-]+", link)
+        import base64
+        aberto = base64.urlsafe_b64decode(link + "==")
+        assert not any(x.encode() in aberto for x in (CONTA, "sessao-1", "João"))               # os ids não aparecem
+        # chega mensagem nova depois do link: não entra
+        rede.contas["tk"]["mensagens"]["sessao-1"].append(_item(0, "depois do link", timestamp="2099-01-01T00:00:00Z", createdAt="2099-01-01T00:00:00Z"))
+        visita = (await c.post("/gerar", json={"c": link, "escopo": "completa", "nome": "Outro"})).json()
+        feito = await _acabar(exportador, exportador.trabalhos[visita["codigo"]])
+        falas, capa, _ = pdf_rapido[-1]
+        assert feito["fase"] == "pronto" and "link" not in feito and len(falas) == 3
+        assert capa.contato == "João Sá" and capa.mostrar_ia is False                            # vale o que o link diz
+        assert (await c.post("/gerar", json={"c": link})).json()["codigo"] == visita["codigo"]    # abrir de novo não refaz
+        assert (await c.post("/estado", json={"c": link})).json()["situacao"] == "sem_ids"
+        for ruim in (link[:-2] + "AA", "x", "a" * 5000, "{}", "é"):
+            r = await c.post("/gerar", json={"c": ruim})
+            assert r.status_code == 410 and r.json()["situacao"] == "link_vencido"
+
+
+async def test_link_copiado_vence_e_cai_com_o_plano(pdf_rapido):
+    from app.exportar_conversa.compartilhar import DIAS, Compartilhada, Lacre
+    agora = datetime.now(timezone.utc)
+    exportador = _exportador(_rede(), chave="a")
+    for idade, vale in ((DIAS - 1, True), (DIAS + 1, False)):
+        codigo = exportador.lacre.fechar(Compartilhada(CONTA, "sessao-1", agora - timedelta(days=idade)))
+        if vale:
+            assert await exportador.iniciar_pelo_link(codigo)
+        else:
+            with pytest.raises(acesso.ErroAcesso, match="não está mais disponível"):
+                await exportador.iniciar_pelo_link(codigo)
+    codigo = Lacre("a").fechar(Compartilhada(CONTA, "sessao-1", agora))
+    assert Lacre("a").abrir(codigo) and Lacre("b").abrir(codigo) is None                         # continua valendo depois do deploy
+    with pytest.raises(acesso.ErroAcesso) as erro:
+        await _exportador(_rede(), BancoFalso(liberado=False), chave="a").iniciar_pelo_link(codigo)
+    assert erro.value.situacao == "link_vencido" and "plano" not in str(erro.value)
+    await exportador.fechar()
 
 
 # ======================================================================================================= o serviço
