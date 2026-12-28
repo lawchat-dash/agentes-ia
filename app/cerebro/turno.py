@@ -15023,7 +15023,7 @@ def _cpf_valido_pedido_de_novo(entrada: Entrada, fatos: dict[str, Any], textos: 
         normal = normalizar(frase)
         if not re.search(r"\bcpf\b", normal) or _CONDICIONAL.search(normal):
             continue
-        if caso_do_contrato.pede_cpf_de_outro(entrada, saida, frase):
+        if caso_do_contrato.pede_cpf_de_outro(entrada, fatos, frase):
             continue
         sem_negacao = _NEGA_ERRO.sub(" ", normal)
         if _DADO_ERRADO.search(sem_negacao) and not _ERRO_DA_IA.search(normal):

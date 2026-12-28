@@ -742,9 +742,9 @@ def faixa(entrada: Any, fatos: dict[str, Any]) -> str:
     return donos.faixa(fatos) or "" if vale(entrada) else ""
 
 
-def pede_cpf_de_outro(entrada: Any, saida: Any, frase: str) -> bool:
+def pede_cpf_de_outro(entrada: Any, fatos: dict[str, Any], frase: str) -> bool:
     """A frase pede o CPF de quem assina por ele: o CPF do titular já ter conferido não torna o pedido repetido."""
-    return vale(entrada) and leitura_do_caso.dono_do_pedido(frase, saida.fatos_depois) in (ROGO, leitura_do_caso.ESCREVE)
+    return vale(entrada) and leitura_do_caso.dono_do_pedido(frase, fatos) in (ROGO, leitura_do_caso.ESCREVE)
 
 
 def dados_confirmados_antes(entrada: Any, saida: Any) -> bool:
