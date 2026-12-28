@@ -19,7 +19,7 @@ from app.gestao import seguranca
 from app.gestao.rotas import PAPEIS_LAWCHAT
 
 DURACAO_S = 12 * 3600
-DURACAO_GUARDADA_S = 30 * 24 * 3600           # "Manter conectado neste computador"
+DURACAO_GUARDADA_S = 7 * 24 * 3600            # "Manter conectado por 7 dias neste computador"
 
 ENTRE = "Entre com o seu acesso da equipe LawChat."
 SO_LAWCHAT = "Este painel é só da equipe LawChat."
@@ -62,7 +62,7 @@ async def entrar(pool: Any, geral: seguranca.Assinador, email: str, senha: str, 
 async def conferir(pool: Any, geral: seguranca.Assinador, cabecalho: str | None) -> dict[str, Any]:
     """A pessoa do token (Authorization: Bearer ...), relida do banco. SemAcesso se não puder."""
     tipo, _, token = (cabecalho or "").partition(" ")
-    sessao = _assinador(geral).ler(token.strip()) if tipo.lower() == "bearer" else None
+    sessao = _assinador(geral).ler(token.strip()) if tipo.lower() == "bearer" and token.isascii() else None
     if sessao is None:
         raise SemAcesso(401, ENTRE)
     id_usuario, _, marca = sessao.id_usuario.partition(".")

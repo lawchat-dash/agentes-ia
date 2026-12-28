@@ -22,6 +22,13 @@ def _estado(lead: dict[str, Any]) -> list[Any]:
     return [linha("IA deste lead", situacao, tom), linha("Motivo", motivo)]
 
 
+def _parada_sem_prazo(lead: dict[str, Any]) -> bool:
+    """Desativar sem prazo não mudaria nada: a mesma conta de ia_controle.mudar_ia."""
+    motivo = lead["motivo_estado"]
+    return lead["estado"] == "pausado" and not lead["pausado_ate"] and (
+        motivo in (ia_controle.MOTIVO, ia_controle.MOTIVO_SUSPEITO) or ia_controle.pausa_da_lawchat(motivo))
+
+
 def _antes(lead: dict[str, Any]) -> dict[str, Any]:
     return {"estado": lead["estado"], "motivo": lead["motivo_estado"],
             "pausado_ate": lead["pausado_ate"].isoformat() if lead["pausado_ate"] else None}
@@ -41,17 +48,18 @@ class Desativar(Funcao):
         titulo = "Desativar a IA deste lead"
         if lead["estado"] == "encerrado":
             return previa(titulo, linhas=_estado(lead), impede="A conversa está encerrada: a IA já não responde este lead.")
-        if lead["estado"] == "pausado" and lead["motivo_estado"] == ia_controle.MOTIVO and not lead["pausado_ate"] and prazo == "0":
-            impede = "A IA já está desligada neste lead, sem prazo para voltar. Escolha um prazo se quiser que ela volte sozinha."
-        else:
-            impede = ""
+        parada = _parada_sem_prazo(lead)
+        impede = ("A IA já está desligada neste lead, sem prazo para voltar. Escolha um prazo se quiser que ela volte sozinha."
+                  if parada and prazo == "0" else "")
         return previa(
             titulo, confirmar="Desativar a IA", impede=impede, linhas=_estado(lead),
             campos=[{"id": "prazo", "tipo": "opcoes", "rotulo": "Por quanto tempo", "valor": prazo, "refaz": True,
                      "opcoes": [{"valor": v, "nome": n} for v, n in PRAZOS.items()]}],
             avisos=[aviso(f"O follow-up marcado para {quando(lead['followup_em'])} é cancelado.") if lead["followup_id"] else None,
                     aviso("Tem mensagem do lead esperando: a IA não vai responder, a equipe precisa responder.")
-                    if lead["sem_resposta"] and lead["estado"] == "ativo" else None],
+                    if lead["sem_resposta"] and lead["estado"] == "ativo" else None,
+                    aviso("Hoje ela só volta quando alguém ligar. Com prazo, volta sozinha a responder este lead.")
+                    if parada and prazo != "0" else None],
             acontece=[] if impede else [
                 "O lead não recebe nada.",
                 "A IA para agora e só volta quando alguém ligar." if prazo == "0"

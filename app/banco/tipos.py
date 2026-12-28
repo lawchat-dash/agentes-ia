@@ -102,6 +102,7 @@ class Mensagem:
     id_externo: str | None = None
     url_midia: str | None = None
     midia_pendente_desde: datetime | None = None   # leitura de mídia em andamento (marca no banco, ver 005)
+    situacao_envio: str | None = None              # enviada | pendente | falhou (o lead não recebeu)
 
     def para_a_ia(self) -> str:
         texto = (self.texto_extraido or self.texto or "").strip()

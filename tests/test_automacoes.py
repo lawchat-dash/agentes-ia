@@ -43,6 +43,11 @@ def test_acoes_respeitam_as_funcoes_ligadas():
     sem_crm = automacoes.montar_acoes({**CONFIG, "funcoes": {"avisos": True}}, {"id_painel": "p1"},
                                       ["etapa:closer", "pediu_humano"], id_lead="L", id_turno="T")
     assert [a["tipo"] for a in sem_crm] == ["nota"]
+    # A primeira resposta que falhou no envio e rodou de novo não repete o que o lead novo já disparou.
+    novo = {"funcoes": {"crm": True, "avisos": True}, "automacoes": {"lead_novo": {"coluna_crm": "s1", "nota": "Lead novo"}}}
+    chaves = [[a["chave_unica"] for a in automacoes.montar_acoes(novo, {"id_painel": "p1"}, ["lead_novo"], id_lead="L", id_turno=t,
+                                                                 avisos={"lead_novo"})] for t in ("T1", "T2")]
+    assert chaves[0] == chaves[1] and len(set(chaves[0])) == 3
     sem_painel = automacoes.montar_acoes(CONFIG, None, ["lead_novo"], id_lead="L", id_turno="T")
     assert [a["tipo"] for a in sem_painel] == ["etiquetar"]
 

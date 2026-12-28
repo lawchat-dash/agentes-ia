@@ -20,6 +20,7 @@ from app.gestao.rotas_reprocessar import NaoResponde, _janela_h, acordar_a_ia, m
 DIAS_ATRAS_H = 60 * 24.0              # a equipe pode puxar uma mensagem antiga, marcando que sabe; mais que isso, não
 JANELA_DA_META = timedelta(hours=24)
 FILA_NORMAL = timedelta(minutes=2)    # a varredura do app "ia" pega em até 30 s: passou disto, ele pode estar parado
+RESPONDEU = {"ia": "A IA já respondeu", "humano": "A equipe já respondeu", "automacao": "Saiu uma mensagem automática"}
 
 
 class Reexecutar(Funcao):
@@ -97,8 +98,8 @@ class Reexecutar(Funcao):
             "Reexecutar a última interação", confirmar="Reexecutar agora", impede=impede, atalho=atalho,
             falas=[fala(m, lead["nome"]) for m in mensagens],
             linhas=[linha("Última mensagem do lead", f"{quando(lead['fala_em'])} ({faz(lead['fala_em'])})" if lead["fala_em"] else ""),
-                    linha("Situação", "A IA já respondeu" if de_novo else "Sem resposta" if lead["fala_em"] else "",
-                          "" if de_novo else "atencao"),
+                    linha("Situação", "Sem resposta" if lead["sem_resposta"] else RESPONDEU.get(lead["casa_autor"], ""),
+                          "atencao" if lead["sem_resposta"] else "") if lead["fala_em"] else None,
                     linha("Última execução da IA", execucao(turno), "ruim" if turno and turno["erro_grupo"] else "")],
             campos=campos, avisos=avisos,
             acontece=[] if impede else [

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 from app import automacoes, troca_etapa
@@ -12,6 +13,7 @@ from app.comandos import lead as do_lead
 from app.comandos.base import DE_QUEM, Comando, Funcao, Recusa, aviso, feito, linha, previa, quando
 from app.followup import regras
 from app.followup import servico as fu
+from app.gestao.rotas_relatorios import _CODIGOS_FASE
 
 
 async def etapas_do_agente(pool: Any, lead: dict[str, Any]) -> list[dict[str, Any]]:
@@ -51,14 +53,16 @@ class MudarEtapa(Funcao):
     async def _efeitos(self, c: Comando, destino: dict[str, Any]) -> tuple[list[str], list[Any]]:
         """O que a troca faz de verdade: as automações ligadas à etapa (as mesmas que vão para a fila), o follow-up e a IA."""
         lead, codigo = c.lead, destino["codigo"]
-        if destino["atende"]:
+        if codigo == "desqualificado" and destino["atende"]:
+            acontece = [f"A conversa não é encerrada: se o lead escrever, quem responde é o {destino['nome']}. Ele não recebe nada agora."]
+        elif destino["atende"]:
             acontece = [f"Da próxima resposta em diante quem fala é o {destino['nome']}. O lead não recebe nada agora."]
         else:
             acontece = [f"O lead passa para {destino['nome']} e a IA não atende mais esta conversa."]
-        crm, ligados, motivo = await asyncio.gather(
+        crm, ligados, avisos = await asyncio.gather(
             c.pool.fetchval("select config from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'crm'", c.id_escritorio),
             c.pool.fetch("select tipo_evento from agentesia_notificacoes where id_escritorio = $1::uuid and habilitada", c.id_escritorio),
-            self._motivo_na_ficha(c, destino))
+            self._o_que_a_ficha_diz(c, destino))
         acoes = automacoes.montar_acoes(lead["config_agente"], json.loads(crm) if isinstance(crm, str) else crm or {}, [f"etapa:{codigo}"],
                                         id_lead=c.id_lead, id_turno="previa", avisos={r["tipo_evento"] for r in ligados})
         for acao in acoes:
@@ -76,10 +80,8 @@ class MudarEtapa(Funcao):
                 acontece.append("O aviso desta etapa sai no grupo de WhatsApp do escritório.")
             elif acao["tipo"] == "transferir":
                 acontece.append("O atendimento é transferido para a equipe do escritório, como a automação da etapa manda.")
-        avisos: list[Any] = []
-        if motivo:
-            avisos.append(aviso(f"A ficha deste lead diz {motivo}. Se ele não corrigir isso na conversa, a IA pode "
-                                + ("desqualificar de novo." if lead["etapa"] == "desqualificado" else "desqualificar.")))
+        if re.sub("[^a-z]", "", codigo.lower()) in _CODIGOS_FASE["assinado"]:
+            avisos.append(aviso("Conta como contrato assinado no Placar. Use só se o lead assinou mesmo."))
         if lead["followup_id"]:
             conversa = fu._etapas_de_conversa(await fu._contexto_do_lead(c.pool, c.id_lead) or {})
             fica = regras.Config.de(lead["config_agente"].get("followup")).vale_para(codigo, conversa)
@@ -94,19 +96,26 @@ class MudarEtapa(Funcao):
         return acontece, avisos
 
     @staticmethod
-    async def _motivo_na_ficha(c: Comando, destino: dict[str, Any]) -> str | None:
-        """O que a ficha do lead diz e que desqualifica neste produto ("que já tem advogado..."): mudar a etapa não apaga isso."""
+    async def _o_que_a_ficha_diz(c: Comando, destino: dict[str, Any]) -> list[Any]:
+        """Mudar a etapa não muda a ficha do lead, e o agente novo lê a ficha: o que ali desqualifica ("que já tem
+        advogado...") e o Closer sem triagem nenhuma (cerebro/situacoes.linha_sem_triagem)."""
         from app.banco.postgres import RepositorioPostgres
-        from app.cerebro import catalogo
+        from app.cerebro import catalogo, situacoes
         from app.cerebro.turno import ROTULO_DO_MOTIVO
 
         config = c.lead["config_agente"]
         if not config.get("catalogo") or not destino["atende"] or destino["codigo"] == "desqualificado":
-            return None
-        achado = catalogo.motivo_de_desqualificar(config, await RepositorioPostgres(c.pool).fatos_vigentes(c.id_lead))
-        if not achado:
-            return None
-        return ROTULO_DO_MOTIVO.get(achado[0]) or f'"{achado[0]}: {achado[1]}"'.replace("_", " ")
+            return []
+        fatos, avisos = await RepositorioPostgres(c.pool).fatos_vigentes(c.id_lead), []
+        if achado := catalogo.motivo_de_desqualificar(config, fatos):
+            motivo = ROTULO_DO_MOTIVO.get(achado[0]) or f'"{achado[0]}: {achado[1]}"'.replace("_", " ")
+            avisos.append(aviso(f"A ficha deste lead diz {motivo}. Se ele não corrigir isso na conversa, a IA pode "
+                                + ("desqualificar de novo." if c.lead["etapa"] == "desqualificado" else "desqualificar.")))
+        if destino["codigo"] == "closer" and catalogo.familia_do_produto(config) == "auxilio_acidente" \
+                and not any(fatos.get(f) not in (None, "") for f in situacoes._FATOS_DA_TRIAGEM):
+            avisos.append(aviso(f"A ficha não tem nada da triagem: o {destino['nome']} pode perguntar do acidente antes dos "
+                                "honorários."))
+        return avisos
 
     async def executar(self, c: Comando, dados: dict[str, Any]) -> dict[str, Any]:
         lead = c.lead

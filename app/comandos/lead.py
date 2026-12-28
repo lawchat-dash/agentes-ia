@@ -183,7 +183,7 @@ async def por_que_calada(c: Comando, ids: list[str] | None = None, *, como_ativa
 
     nao_atende = motor._por_que_nao_atende(escritorio, agente, lead, etapa, modo)
     if not nao_atende and not ia_atende(c.lead, c.lead["etapa"], c.lead["tipo_etapa"]):
-        nao_atende = "etapa_terminal"          # fora do catálogo o motor não segura isto sozinho
+        nao_atende = "etapa_terminal"          # produto fora do catálogo: o motor não segura sozinho o fim do funil
     if nao_atende and nao_atende.startswith("lead_"):
         situacao, motivo, _ = estado_da_ia({**c.lead, "ia_desligada_escritorio": False})
         anotar(nao_atende, f"A IA deste lead está {situacao[0].lower()}{situacao[1:]}" + (f" ({motivo})." if motivo else "."),

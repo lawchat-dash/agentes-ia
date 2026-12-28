@@ -90,7 +90,8 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-
 .lig:hover { color: var(--tinta); text-decoration-color: currentColor; }
 .grupo { margin-top: var(--vao); }
 .bolas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--vao) 10px; margin-top: 18px; }
-#recado { color: var(--ruim); font-size: 14px; min-height: 20px; margin-top: 12px; }
+#recado { font-weight: 600; min-height: 22px; margin-top: 12px; }
+#recado.ruim { color: var(--ruim); }
 
 .bola { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; border-radius: 18px; }
 .anel {
@@ -435,7 +436,7 @@ function telaDeEntrada(motivo) {
     el('form', { onsubmit: enviar }, recado,
       el('div', { class: 'campo' }, el('label', { htmlFor: 'email' }, 'E-mail'), email),
       el('div', { class: 'campo' }, el('label', { htmlFor: 'senha' }, 'Senha'), senha),
-      el('label', { class: 'marcar' }, guardar, 'Manter conectado neste computador'), botao));
+      el('label', { class: 'marcar' }, guardar, 'Manter conectado por 7 dias neste computador'), botao));
   email.focus();
 }
 
@@ -461,13 +462,18 @@ async function comecar() {
 
 async function atualizar() {                               // some sozinho se a pessoa saiu ou o acesso caiu no meio
   if (!painel) return;
-  const recado = document.getElementById('recado');
+  avisar('');
   try {
     const novo = await pedir('abrir', { conversa });
     if (!painel) return;
     painel = novo;
     desenharPainel();
-  } catch (falha) { if (recado?.isConnected) recado.textContent = 'Não atualizou: ' + falha.message; }
+  } catch (falha) { avisar('Não atualizou: ' + falha.message, 'ruim'); }
+}
+
+function avisar(texto, tom = '') {                         // embaixo das bolinhas
+  const recado = document.getElementById('recado');
+  if (recado) { recado.textContent = texto; recado.className = tom; }
 }
 
 function desenharPainel() {
@@ -491,7 +497,6 @@ function desenharPainel() {
     if (atual) no.setAttribute('aria-current', 'step'); else no.removeAttribute('aria-current');
     if (atual) { cabine.style.setProperty('--n', n); cabine.classList.toggle('embaixo', no.parentElement.className === 'subsolo'); }
   });
-  document.getElementById('recado').textContent = '';
 }
 
 function visorDoLead() {
@@ -620,14 +625,14 @@ async function confirmar() {
     const dados = Object.fromEntries(a.quadro.campos.map((c) => [c.id, a.dados[c.id]]));       // só o que está na tela vale
     const feito = await pedir('executar', { funcao: a.f.id, conversa, id_lead: a.lead, dados, visto: a.visto, chave: a.chave });
     a.enviando = false; a.feito = feito;
-    atualizar();
-    if (aberto !== a) return;
+    const novo = atualizar();
+    if (aberto !== a) { await novo; avisar(`${a.f.nome}: ${feito.titulo}`); return; }       // fechou antes da resposta
     desenhar();
     popup.querySelector('h2').focus();
     if (feito.acompanhar) acompanhar(a, feito.acompanhar);
   } catch (falha) {
     a.enviando = false;
-    if (aberto !== a) return;
+    if (aberto !== a) { avisar(`${a.f.nome}: ${falha.message}`, 'ruim'); return; }
     if (falha.status === 409) { pedirPrevia(falha.message); atualizar(); return; }      // algo mudou: mostra como está agora
     a.erro = falha.message;
     desenhar();

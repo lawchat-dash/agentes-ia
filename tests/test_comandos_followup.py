@@ -261,6 +261,11 @@ async def test_a_hora_que_a_tela_promete_e_a_que_sai(painel: Painel):  # noqa: F
     gravado = (await painel.followups(lead["id"]))[-1]["agendado_para"]
     assert quadro["confirmar"] == f"Marcar para {quando(gravado)}"
     assert 9 <= gravado.astimezone(local.tzinfo).hour < 10 and gravado.astimezone(local.tzinfo).date() == (amanha + timedelta(days=1)).date()
+    # A mensagem pronta não obedece a esse horário: a tela avisa e sai na hora pedida.
+    for hora, avisa in (("22:00", True), ("10:00", False)):
+        quadro = await painel.previa(lead, "agendar_followup", modo="pronta", quando=f"{amanha:%Y-%m-%d}T{hora}")
+        assert quadro["pode"] and any("Fora do horário do follow-up" in a["texto"] for a in quadro["avisos"]) is avisa
+        assert quadro["linhas"][0]["valor"].endswith(f"às {hora}")
     # Horário que já passou e texto que não é data: recusa clara.
     for ruim, trecho in ((f"{local - timedelta(hours=2):%Y-%m-%dT%H:%M}", "já passou"), ("amanhã", "Escolha o dia"),
                          (f"{local + timedelta(days=400):%Y-%m-%dT%H:%M}", "180 dias")):
@@ -408,6 +413,9 @@ async def test_cancelar_so_o_que_foi_escolhido(painel: Painel, agendador):  # no
     ultimo = (await painel.followups(lead["id"]))[-1]
     assert (ultimo["situacao"], ultimo["motivo"]) == ("cancelado", "cancelado_pela_equipe")
     assert [h["acao"] for h in await painel.historico(lead["id"])] == ["agendar_mensagem", "cancelar_mensagem", "cancelar_followup"]
-    # De outro escritório: o id da mensagem não passa.
-    de_fora = await conversa(painel, await com_whatsapp(painel), *NORMAL)
-    assert (await painel.executar(de_fora, "cancelar_followup", qual=campo["opcoes"][1]["valor"])).status_code == 409
+    # A mensagem de um lead não sai pelo pop-up de outro, da mesma conta ou de fora.
+    assert (await painel.executar(lead, "agendar_followup", **pedido)).status_code == 200
+    qual = (await painel.previa(lead, "cancelar_followup"))["campos"][0]["valor"]
+    for alheio in (await conversa(painel, conta, *NORMAL), await conversa(painel, await com_whatsapp(painel), *NORMAL)):
+        assert (await painel.executar(alheio, "cancelar_followup", qual=qual)).status_code == 409
+    assert (await painel.previa(lead, "cancelar_followup"))["campos"][0]["valor"] == qual

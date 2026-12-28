@@ -275,15 +275,20 @@ class Agendar(Funcao):
             avisos=[aviso(f"{mudou} Fica para {quando(momento)}.") if mudou else None,
                     aviso("Na última mensagem o lead falou da morte de alguém próximo. Confira o dia.") if luto else None],
             acontece=[como, f"Troca o que estava marcado para {quando(marcado)}." if marcado else "",
-                      "Se o lead escrever antes, a IA responde e a cadência normal recomeça no lugar deste agendamento."])
+                      "Se o lead escrever antes, a IA responde e a cadência normal recomeça no lugar deste agendamento.",
+                      "Se a equipe escrever antes, este dia cai e a IA chama 24 h depois da última fala dela."])
 
     async def _previa_pronta(self, c: Comando, titulo: str, linhas: list[Any], campos: list[Any], pedido: datetime,
                              tem_da_ia: bool) -> dict[str, Any]:
         impede = self._sem_mensagem_pronta(c, pedido)
+        config = regras.Config.de(c.lead["config_agente"].get("followup"))
+        fora = regras.ajustar_ao_horario(pedido, config) != pedido
         return previa(
             titulo, confirmar=f"Agendar para {quando(pedido)}", impede=impede, campos=campos,
             linhas=[linha("Sai", quando(pedido), "bom") if not impede else None, *linhas],
-            avisos=[aviso(texto, "ruim") for texto in await cuidados(c.pool, {"id": c.id_lead})],
+            avisos=[*(aviso(texto, "ruim") for texto in await cuidados(c.pool, {"id": c.id_lead})),
+                    aviso(f"Fora do horário do follow-up deste agente ({_expediente(config)}). A mensagem pronta sai assim mesmo.")
+                    if fora else None],
             acontece=[] if impede else [
                 "Sai exatamente este texto, na hora marcada, mesmo que o lead escreva antes.",
                 "Enquanto a mensagem estiver na fila, a IA não manda follow-up a este lead"

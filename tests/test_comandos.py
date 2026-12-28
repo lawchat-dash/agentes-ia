@@ -11,6 +11,7 @@ import asyncio
 import functools
 import json
 import os
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -20,6 +21,7 @@ import pytest
 from fastapi import FastAPI
 
 from app.comandos import acesso, registro
+from app.comandos import lead as do_lead
 from app.gestao import rotas, rotas_comandos, seguranca
 
 URL = os.environ.get("AGENTESIA_TESTE_PG_URL")
@@ -229,6 +231,8 @@ async def test_cliente_nao_abre_nem_chama_os_comandos(painel: Painel):
             resposta = await painel.pedir(rota, lead, token=token, **corpo)
             assert resposta.status_code == status, (rota, resposta.text)
             assert "Maria" not in resposta.text and lead["telefone"] not in resposta.text
+        # Nem fica sabendo se a conta existe.
+        assert (await painel.pedir("abrir", {**lead, "conta": str(uuid.uuid4())}, token=token)).status_code == status
 
     await ninguem_passa("", 401)
     await ninguem_passa("inventado.123.abc", 401)
@@ -271,6 +275,10 @@ async def test_o_acesso_da_equipe_cai_na_hora_e_o_token_nao_abre_o_painel(painel
     async def abre() -> int:
         return (await painel.pedir("abrir", lead)).status_code
     assert await abre() == 200
+    # 12 h, ou 7 dias em "Manter conectado".
+    guardado = (await painel.entrar(pessoa["email"], guardar=True)).json()["token"]
+    horas = [(acesso._assinador(painel.app.state.assinador).ler(t).expira_em - time.time()) / 3600 for t in (painel.token, guardado)]
+    assert 11.9 < horas[0] <= 12 and 167 < horas[1] <= 168
     # O token daqui não vale nas rotas do painel.
     for cabecalhos in ({"authorization": f"Bearer {painel.token}"}, {"cookie": f"{rotas.COOKIE}={painel.token}"}):
         assert (await painel.http.get("/api/eu", headers=cabecalhos)).status_code == 401
@@ -281,7 +289,8 @@ async def test_o_acesso_da_equipe_cai_na_hora_e_o_token_nao_abre_o_painel(painel
     assert await abre() == 200
     await painel.pool.execute("update agentesia_usuarios set ativo = false where id = $1::uuid", pessoa["id"])
     assert await abre() == 401 and (await painel.entrar(pessoa["email"])).status_code == 401
-    # Vencido.
+    # Vencido, e letra que nem token pode ter.
+    assert (await painel.http.post("/api/comandos/abrir", json={"conversa": {}}, headers={"authorization": "Bearer a.é".encode()})).status_code == 401
     vencido = acesso._assinador(painel.app.state.assinador).criar(f"{pessoa['id']}.{acesso._marca(_hash(SENHA))}", -10)
     assert (await painel.pedir("abrir", lead, token=vencido)).status_code == 401
 
@@ -315,6 +324,9 @@ async def test_uma_conta_nao_alcanca_lead_de_outra(painel: Painel):
     resposta = await painel.pedir("abrir", {**b, "conta": a["conta"]})
     assert resposta.status_code == 404 and "Beto" not in resposta.text
     assert (await painel.do_lead(b["id"]))["estado"] == "ativo"
+    # A foto do lead, sozinha, também só sai dentro da conta dele (a segunda tranca).
+    assert (await do_lead.carregar(painel.pool, conta_b["id"], b["id"]))["nome"] == "Beto da B"
+    assert await do_lead.carregar(painel.pool, conta_a["id"], b["id"]) is None
     # Sem conta, conta que não é número de conta, conta desconhecida, variável do link que a Helena não preencheu.
     for conta, status in (("", 400), ("-" * 36, 400), ("{{companyId}}", 400), (str(uuid.uuid4()), 404)):
         assert (await painel.pedir("abrir", {**a, "conta": conta})).status_code == status
@@ -420,6 +432,29 @@ async def test_desativar_e_ativar_a_ia(painel: Painel):
 
 
 @pg
+async def test_desativar_quem_ja_esta_parado_por_outro_motivo(painel: Painel):
+    """A IA sai da conversa sozinha (o lead pediu uma pessoa, robô...): desativar sem prazo não mudaria nada, e a tela diz."""
+    conta = await painel.conta()
+    await painel.equipe()
+    for motivo in ("pediu_humano", "sinal:analise_humana", "lead_suspeito", "desativada_pela_equipe"):
+        lead = await painel.lead(conta, estado="pausado", motivo_estado=motivo)
+        quadro = await painel.previa(lead, "desativar_ia")
+        assert not quadro["pode"] and "já está desligada" in quadro["impede"], motivo
+        assert (await painel.executar(lead, "desativar_ia")).status_code == 409 and not await painel.historico(lead["id"])
+        # Com prazo ela passa a voltar sozinha: isso muda, e a prévia avisa.
+        quadro = await painel.previa(lead, "desativar_ia", prazo="30")
+        assert quadro["pode"] and any("volta sozinha a responder" in a["texto"] for a in quadro["avisos"])
+        assert (await painel.executar(lead, "desativar_ia", prazo="30")).status_code == 200
+        assert (await painel.do_lead(lead["id"]))["pausado_ate"]
+    # A pausa da fala da equipe e o engano ainda voltam sozinhos: desligar de vez muda.
+    for campos in ({"motivo_estado": "humano_assumiu", "pausado_ate": agora() + timedelta(hours=2)}, {"motivo_estado": "engano"}):
+        lead = await painel.lead(conta, estado="pausado", **campos)
+        assert (await painel.previa(lead, "desativar_ia"))["pode"] and (await painel.executar(lead, "desativar_ia")).status_code == 200
+        atual = await painel.do_lead(lead["id"])
+        assert (atual["motivo_estado"], atual["pausado_ate"]) == ("desativada_pela_equipe", None)
+
+
+@pg
 async def test_ativar_ja_respondendo_o_que_chegou_com_a_ia_desligada(painel: Painel):
     """Desligada sem prazo, o motor dá a mensagem por tratada: ligar não basta para o lead ter resposta."""
     conta = await painel.conta()
@@ -520,6 +555,8 @@ async def test_ativar_conversa_encerrada_e_arquivada(painel: Painel):
     atual = await painel.do_lead(parou["id"])
     assert (atual["estado"], atual["motivo_estado"], atual["responder_apos"]) == ("ativo", "devolvido_pela_equipe", None)
     assert (await painel.historico(parou["id"]))[0]["antes"]["estado"] == "encerrado"
+    # O motor precisa saber que foi religada: senão uma fala recente da equipe deixa a IA calada na próxima mensagem do lead.
+    assert await painel.repo.religada_em(parou["id"])
     # Outro produto assumiu o número: este cadastro não volta.
     arquivado = await painel.lead(conta, estado="encerrado", motivo_estado="produto_trocado")
     quadro = await painel.previa(arquivado, "ativar_ia")
@@ -581,7 +618,9 @@ async def test_a_troca_de_etapa_pelo_painel_do_cliente_continua_com_nota(painel:
 async def test_etapa_terminal_e_assinatura_sem_contrato_avisam(painel: Painel):
     lead = await painel.lead(await painel.conta())
     await painel.equipe()
-    assert "não atende mais" in (await painel.previa(lead, "mudar_etapa", etapa="contrato_assinado"))["acontece"][0]
+    quadro = await painel.previa(lead, "mudar_etapa", etapa="contrato_assinado")
+    assert "não atende mais" in quadro["acontece"][0] and "Conta como contrato assinado no Placar" in quadro["avisos"][0]["texto"]
+    assert "A conversa não é encerrada" in (await painel.previa(lead, "mudar_etapa", etapa="desqualificado"))["acontece"][0]
     quadro = await painel.previa(lead, "mudar_etapa", etapa="assinatura")
     assert any("contrato" in a["texto"] for a in quadro["avisos"])
 
@@ -596,14 +635,16 @@ async def test_tirar_do_desqualificado_avisa_o_motivo_que_ficou_na_ficha(painel:
     async def avisos(etapa: str) -> list[str]:
         return [a["texto"] for a in (await painel.previa(lead, "mudar_etapa", etapa=etapa))["avisos"]]
 
-    assert await avisos("sdr") == []
+    # Direto para o Closer sem nenhuma resposta da triagem: ele pode perguntar antes de falar de honorários.
+    assert await avisos("sdr") == [] and "não tem nada da triagem" in (await avisos("closer"))[0]
     await painel.pool.execute(
         """insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, fonte, substituido_em)
            values ($1::uuid, $2::uuid, 'aposentado', '"sim"', 'extrator', now()),
                   ($1::uuid, $2::uuid, 'tem_advogado_no_caso', '"sim"', 'extrator', null)""", conta["id"], lead["id"])
     assert await avisos("sdr") == ["A ficha deste lead diz que já tem advogado cuidando deste caso. Se ele não corrigir isso na "
                                    "conversa, a IA pode desqualificar de novo."]
-    assert await avisos("contrato_assinado") == []                    # lá a IA não atende: não há o que desqualificar
+    assert not any("desqualificar" in a for a in await avisos("contrato_assinado"))               # lá a IA não atende
+    assert not any("triagem" in a for a in await avisos("closer"))                                # ele já respondeu parte dela
 
 
 # ============================================================================ reexecutar
@@ -662,11 +703,14 @@ async def test_reexecutar_nao_fala_por_cima_nem_contra_as_regras(painel: Painel)
         assert not quadro["pode"] and r.status_code == 409 and r.json()["erro"] == quadro["impede"], (quadro, r.text)
         assert (await painel.do_lead(lead["id"]))["responder_apos"] is None
         return quadro["impede"]
+
+    async def situacao(lead: dict[str, str]) -> str | None:
+        return next((i["valor"] for i in (await painel.previa(lead, "reexecutar"))["linhas"] if i["rotulo"] == "Situação"), None)
     # A equipe respondeu depois do lead.
     lead = await painel.lead(conta)
     await painel.mensagem(lead, "lead", "e aí?", 10)
     await painel.mensagem(lead, "humano", "Oi Maria, aqui é a Paula.", 5)
-    assert "equipe" in await impede(lead)
+    assert "equipe" in await impede(lead) and await situacao(lead) == "A equipe já respondeu"
     # IA desligada, com o botão para ligar.
     lead = await painel.lead(conta, estado="pausado", motivo_estado="desativada_pela_equipe")
     await painel.mensagem(lead, "lead", "e aí?", 10)
@@ -680,7 +724,8 @@ async def test_reexecutar_nao_fala_por_cima_nem_contra_as_regras(painel: Painel)
     lead = await painel.lead(conta, etapa="contrato_assinado")
     await painel.mensagem(lead, "lead", "e aí?", 10)
     assert "etapa" in await impede(lead)
-    assert "ainda não mandou mensagem" in await impede(await painel.lead(conta))
+    lead = await painel.lead(conta)
+    assert "ainda não mandou mensagem" in await impede(lead) and await situacao(lead) is None
     # Número oficial depois de 24 h: a Meta não entrega.
     oficial = await painel.lead(await painel.conta(tipo="oficial"))
     await painel.mensagem(oficial, "lead", "e aí?", 25 * 60)
@@ -737,6 +782,12 @@ async def test_o_que_mudou_no_meio_segura_o_comando(painel: Painel):
     assert (await painel.executar(lead, "mudar_etapa", etapa="contratos")).status_code == 200      # outra pessoa mexeu
     r = await painel.executar(lead, "mudar_etapa", visto=visto, etapa="closer")
     assert r.status_code == 409 and "a etapa mudou" in r.json()["erro"] and (await painel.do_lead(lead["id"]))["etapa"] == "contratos"
+    # O lead escreveu enquanto a pessoa lia o pop-up: a resposta seria para outra conversa.
+    visto = (await painel.previa(lead, "reexecutar"))["visto"]
+    await painel.mensagem(lead, "lead", "esquece, já resolvi", 0)
+    r = await painel.executar(lead, "reexecutar", visto=visto)
+    assert r.status_code == 409 and "o lead mandou outra mensagem" in r.json()["erro"]
+    assert (await painel.do_lead(lead["id"]))["responder_apos"] is None
 
 
 @pg

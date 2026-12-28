@@ -152,8 +152,7 @@ def montar_acoes(config_agente: dict[str, Any], config_crm: dict[str, Any] | Non
                         and g.split(":", 1)[1] not in SINAIS_SEM_AVISO]
 
     for gatilho in gatilhos:
-        chave = f"{id_lead}:{id_turno}:{gatilho}"
-        chave_crm = _chave_crm(id_lead, id_turno, gatilho)
+        chave = chave_crm = _chave_crm(id_lead, id_turno, gatilho)
         if gatilho in avisos and not aviso_repetido(gatilho, gatilhos, avisos):
             # Aviso por WhatsApp à equipe, configurado pelo escritório em "Avisos no WhatsApp". Vale em TODOS os agentes
             # (dono, 17/12): quem liga e desliga é a tela de avisos, não a função "Avisar a equipe" do agente.
@@ -314,8 +313,9 @@ def config_efetiva(config_agente: dict[str, Any], config_crm: dict[str, Any] | N
 
 
 def _chave_crm(id_lead: str, id_turno: str, gatilho: str) -> str:
-    """Card e etiquetas do lead novo têm uma chave só por lead: a chegada do lead e a primeira resposta da IA
-    disparam o mesmo gatilho, e a fila (on conflict) deixa passar só o primeiro. Um lead, um card."""
+    """O gatilho do lead novo tem uma chave só por lead: a chegada do lead e a primeira resposta da IA disparam o mesmo,
+    e a fila (on conflict) deixa passar só o primeiro. Um lead, um card, um aviso (também quando a primeira resposta
+    falha no envio e roda de novo)."""
     return f"{id_lead}:lead_novo" if gatilho == "lead_novo" else f"{id_lead}:{id_turno}:{gatilho}"
 
 

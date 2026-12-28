@@ -31,6 +31,7 @@ from app import tempos
 from app import consumo
 from app import memoria
 from app import midia as midias
+from app import responder_de_novo
 from app.cerebro import formatador
 from app.cerebro import turno as cerebro
 from app.cerebro import produto as produtos
@@ -3057,7 +3058,8 @@ class Atendimento:
                               etapa: str, pendentes: list[Any], lidos: dict[str, Any] | None = None) -> cerebro.Entrada:
         if lidos is None:
             lidos = await self._ler_para_o_turno(escritorio, agente, lead, None, consumo=False)
-        lido = self._valor(lidos["historico"]) or []
+        gravado = self._valor(lidos["historico"]) or []
+        lido = await responder_de_novo.conversa(self.repo, lead.id, pendentes, gravado)
         completo = _sem_eco_importado(lido)
         historico = _sem_eco_importado(lido[-memoria.JANELA:])
 
@@ -3083,7 +3085,7 @@ class Atendimento:
             fatos=self._valor(lidos["fatos"]),
             historico=falas(historico),
             conversa_inteira=falas(completo),
-            conversa_cortada=len(lido) >= memoria.CONVERSA_INTEIRA,
+            conversa_cortada=len(gravado) >= memoria.CONVERSA_INTEIRA,
             instrucoes={e.codigo: ajustes.instrucao(agente.config, e.codigo, e.instrucao) for e in agente.etapas},
             honorarios=agente.config.get("honorarios") or escritorio.config.get("honorarios"),
             midias={chave: m.get("descricao", "") for chave, m in agente.config.get("midias", {}).items()},

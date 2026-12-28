@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from app.cerebro.turno import LINHA_ANTES_DA_PERGUNTA
 from app.gestao import rotas
 from app.modelo import ErroModelo
 from tests.test_comandos import Painel, agora
@@ -109,6 +110,49 @@ async def test_deu_erro_na_ia_e_o_reexecutar_responde_uma_vez(e2e: Cenario, pain
     assert len(e2e.helena.textos()) == 2
 
 
+@pytest.mark.parametrize("quando", ["na hora", "minutos depois"])
+async def test_a_resposta_nao_chegou_e_a_ia_responde_do_comeco(e2e: Cenario, painel: Painel, quando: str):  # noqa: F811
+    """Para o lead, a resposta que falhou no envio não existiu. O motor lia a mensagem dele como "enviada antes da sua última
+    pergunta" e mandava a IA responder em uma frase, sem se apresentar nem perguntar."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Aqui é a Júlia.", "Em que ano foi o acidente?")
+    e2e.helena.falhar_envio = 99 if quando == "na hora" else 0
+    await o_lead_escreve(e2e, "oi, sofri um acidente de moto e quebrei a perna")
+    lead = await aberto(e2e)
+    if quando == "minutos depois":                      # a Helena aceitou e o WhatsApp não entregou
+        e2e.helena.status_mensagem = "FAILED"
+        await e2e.pool.execute("update agentesia_acoes set proxima_em = now() where id_lead = $1::uuid and tipo = 'conferir_entrega'", lead["id"])
+        await e2e.rodar_fila()
+    e2e.helena.falhar_envio, e2e.helena.status_mensagem, antes = 0, "DELIVERED", len(e2e.helena.textos())
+    quadro = await painel.previa(lead, "reexecutar")
+    assert quadro["pode"] and {i["rotulo"]: i["valor"] for i in quadro["linhas"]}["Situação"] == "Sem resposta" and not quadro["campos"]
+    assert (await painel.executar(lead, "reexecutar")).status_code == 200
+    await o_app_da_ia_passa(e2e)
+    lido = e2e.pedidos("etapa")[-1]["conteudo"]
+    assert LINHA_ANTES_DA_PERGUNTA not in lido and "NÃO ENTREGUE" not in lido and "você: " not in lido
+    assert e2e.helena.textos()[antes:] == ["Oi! Aqui é a Júlia.", "Em que ano foi o acidente?"]
+    # Continua sendo a primeira resposta do lead, mas o que ela dispara já tinha saído: nada em dobro.
+    assert len([n for n in e2e.helena.notas() if "iniciado" in n.lower()]) <= 1 and len(e2e.helena.cards) == 1
+
+
+async def test_outra_resposta_le_a_mensagem_pela_pergunta_que_ela_respondeu(e2e: Cenario, painel: Painel):  # noqa: F811
+    """O "sim" é da sequela. Se a IA lesse a própria pergunta de depois, ele viraria resposta dela."""
+    e2e.ia.etapa = lambda _s, _c: responde("Ficou com alguma sequela?")
+    await o_lead_escreve(e2e, "oi, caí da moto em 2021")
+    e2e.ia.etapa = lambda _s, _c: responde("Sinto muito por isso.", "Você já tem advogado neste caso?")
+    await o_lead_escreve(e2e, "sim")
+    lead = await aberto(e2e)
+    assert (await painel.executar(lead, "reexecutar", mesmo_assim=True)).status_code == 200
+    e2e.ia.etapa = lambda _s, _c: responde("Imagino como foi difícil.", "Qual era a sua profissão?")
+    await o_app_da_ia_passa(e2e)
+    lido = e2e.pedidos("etapa")[-1]["conteudo"]
+    conversa, novas = lido.split("MENSAGENS NOVAS DO LEAD:")
+    assert "Ficou com alguma sequela?" in conversa and "Sinto muito por isso." in conversa and "advogado neste caso?" not in conversa
+    assert novas.strip().startswith("- sim") and LINHA_ANTES_DA_PERGUNTA not in lido
+    assert e2e.helena.textos()[-2:] == ["Imagino como foi difícil.", "Qual era a sua profissão?"]
+    # A ordem vale para essa resposta só: a mensagem que cruzar com a próxima pergunta segue a regra de sempre.
+    assert not await e2e.repo.equipe_pediu_outra_resposta(lead["id"])
+
+
 async def test_desativar_cala_e_ativar_responde_o_que_esperava(e2e: Cenario, painel: Painel):  # noqa: F811
     e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await o_lead_escreve(e2e, "oi")
@@ -194,11 +238,13 @@ async def test_jogar_para_o_closer_e_ele_que_responde(e2e: Cenario, painel: Pain
     assert resposta.json()["atalho"]["funcao"] == "reexecutar"
     assert (await painel.executar(lead, "reexecutar", mesmo_assim=True)).status_code == 200
     await o_app_da_ia_passa(e2e)
-    assert e2e.helena.textos()[-1] == "Vou te explicar os honorários." and linha_closer in e2e.pedidos("etapa")[-1]["sistema"]
+    pedido = e2e.pedidos("etapa")[-1]
+    assert e2e.helena.textos()[-1] == "Vou te explicar os honorários." and linha_closer in pedido["sistema"]
+    assert LINHA_ANTES_DA_PERGUNTA not in pedido["conteudo"]                         # o Closer não entra amordaçado
 
 
-async def test_o_lead_escreveu_antes_do_dia_marcado(e2e: Cenario, painel: Painel):  # noqa: F811
-    """O que a prévia promete: a IA responde e a cadência normal recomeça no lugar do dia marcado."""
+async def com_dia_marcado(e2e: Cenario) -> tuple[dict[str, str], dict[str, Any]]:  # noqa: F811
+    """O lead respondido pela IA e com o follow-up que a equipe marcou para daqui a 3 dias."""
     from app.followup import servico
 
     e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
@@ -209,6 +255,29 @@ async def test_o_lead_escreveu_antes_do_dia_marcado(e2e: Cenario, painel: Painel
                            ' "passos": [{"apos_horas": 1, "modo": "ia"}, {"apos_horas": 24, "modo": "ia"}]}')
     marcado = await servico.agendar_pela_equipe(e2e.pool, lead["id"], agora() + timedelta(days=3))
     assert marcado["feito"]
+    return lead, marcado
+
+
+async def test_a_equipe_escreveu_antes_do_dia_marcado(e2e: Cenario, painel: Painel):  # noqa: F811
+    """O que a prévia promete: o dia marcado cai e, com o lead quieto, a IA chama 24 h depois da fala da equipe."""
+    from app import vigia
+
+    lead, _ = await com_dia_marcado(e2e)
+    await a_equipe_escreve(e2e, "Oi Carla, aqui é a Paula. Me manda o laudo?")
+    toque = (await painel.followups(lead["id"]))[-1]
+    assert (toque["situacao"], toque["motivo"]) == ("cancelado", "equipe_falou")
+    assert (await painel.executar(lead, "ativar_ia")).status_code == 200                    # ou o prazo da pausa acabou
+    assert await vigia.followup_depois_da_equipe(e2e.pool) == 1
+    novo = (await painel.followups(lead["id"]))[-1]
+    fala = await e2e.pool.fetchval("select max(enviada_em) from agentesia_mensagens where id_lead = $1::uuid and autor = 'humano'", lead["id"])
+    assert novo["situacao"] == "pendente" and abs(novo["agendado_para"] - fala - timedelta(hours=24)) < timedelta(minutes=1)
+
+
+async def test_o_lead_escreveu_antes_do_dia_marcado(e2e: Cenario, painel: Painel):  # noqa: F811
+    """O que a prévia promete: a IA responde e a cadência normal recomeça no lugar do dia marcado."""
+    from app.followup import servico
+
+    lead, marcado = await com_dia_marcado(e2e)
     await o_lead_escreve(e2e, "caí da moto em 2021 e quebrei o pé")
     toques = await painel.followups(lead["id"])
     vivos = [t for t in toques if t["situacao"] == "pendente"]

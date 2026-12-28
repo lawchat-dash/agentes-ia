@@ -5,7 +5,7 @@ função é uma bolinha; apertou, abre um pop-up que mostra o que vai acontecer 
 
 | Bolinha | O que faz de verdade | O lead recebe |
 |---|---|---|
-| Reexecutar | A última mensagem do lead volta para a fila e a IA responde (o "Responder agora" das Conversas). | A resposta da IA |
+| Reexecutar | A última mensagem do lead volta para a fila e a IA responde (o "Responder agora" das Conversas). Resposta que não chegou ao lead conta como não dita; pedindo outra, a IA não repete o que já explicou. | A resposta da IA |
 | Ativar a IA | Liga a IA deste lead. O que ele escreveu numa pausa com prazo é respondido na hora; com a IA desligada sem prazo, o pop-up oferece **Já responder** a mensagem parada. | A resposta, se havia mensagem esperando |
 | Desativar a IA | Desliga a IA deste lead, para sempre ou por 30 min, 2 h ou 24 h. Cancela o follow-up. | Nada |
 | Mudar a etapa | Troca o agente do lead, move o card e as etiquetas da etapa na Helena. | Nada (o pop-up oferece reexecutar em seguida) |
@@ -21,18 +21,20 @@ Ligar, desligar e mudar etapa por aqui **não deixam nota** no atendimento. Todo
 Só usuário da equipe LawChat (`dono_lawchat` ou `admin_lawchat`), com o e-mail e a senha que já usa no painel. O login do
 cliente é recusado, e a senha LawChat da conta também não serve aqui. A conta sai do botão (company ID): ela diz **qual**
 escritório está aberto, nunca **quem** é a pessoa. Quem é conferido no servidor em todo pedido, então desativar o usuário ou
-trocar a senha derruba o acesso na hora.
+trocar a senha derruba o acesso na hora. O acesso dura 12 h, ou 7 dias com "Manter conectado" marcado.
 
 ## 1. Subir no Easypanel
 
 Os apps **painel** e **ia** precisam estar na versão nova (Deploy nos dois) antes deste.
 
-1. No mesmo projeto: **+ Service > App**, nome `comandos`.
-2. **Source**: o mesmo repositório e branch dos outros.
-3. **Build**: **Dockerfile**, caminho `Dockerfile.comandos`. Sem mounts.
-4. **Environment**: nada. O app não tem banco, chave nem segredo.
-5. **Domains**: `comandos.lawchat.com.br` (ou outro), HTTPS ligado, **porta 8000**.
-6. **Deploy** e abra `https://comandos.lawchat.com.br/saude`. O certo é
+1. No **DNS** do lawchat.com.br (Cloudflare): registro **A**, nome `comandos`, o mesmo IP do `painel`, com a nuvem
+   **cinza** (só DNS), igual aos outros. Sem isso o endereço não abre.
+2. No mesmo projeto do Easypanel: **+ Service > App**, nome `comandos`.
+3. **Source**: o mesmo repositório e branch dos outros.
+4. **Build**: **Dockerfile**, caminho `Dockerfile.comandos`. Sem mounts.
+5. **Environment**: nada. O app não tem banco, chave nem segredo.
+6. **Domains**: `comandos.lawchat.com.br` (ou outro), HTTPS ligado, **porta 8000**.
+7. **Deploy** e abra `https://comandos.lawchat.com.br/saude`. O certo é
    `{"ok": true, "app": "comandos", "sistema": "ok"}`. Se `sistema` disser que o painel está na versão sem os comandos,
    falta o Deploy do app painel.
 
@@ -79,5 +81,6 @@ Tudo em `app/comandos/`. A tela não muda: ela desenha o que o servidor manda.
 existe na tela.
 
 Testes: `tests/test_comandos.py` (acesso e comandos), `tests/test_comandos_followup.py` (o painel e o disparador dizem o
-mesmo), `tests/test_comandos_e2e.py` (a IA respondendo de ponta a ponta) e `tests/test_entrada_comandos.py` (o app externo).
+mesmo), `tests/test_comandos_e2e.py` (a IA respondendo de ponta a ponta), `tests/test_responder_de_novo.py` (o que a IA lê
+quando responde de novo) e `tests/test_entrada_comandos.py` (o app externo).
 Os que usam banco precisam de `AGENTESIA_TESTE_PG_URL`.
