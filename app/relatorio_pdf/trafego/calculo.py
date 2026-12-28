@@ -558,7 +558,11 @@ def pontos_de_atencao(d: dict[str, Any]) -> list[dict[str, Any]]:
     t, total, saida = d["total"], na_triagem(d["total"]), []
     for c in d["criativos"]:
         n, k, fora = c["leads"], na_triagem(c), t["leads"] - c["leads"]
-        if n < MIN_VOLUME or fora < MIN_VOLUME or c["situacao"] == "resultado":
+        if n < MIN_VOLUME or c["situacao"] == "resultado":
+            continue
+        if fora < MIN_VOLUME:                         # anúncio sozinho, sem com quem comparar: só quando é claro
+            if n >= MIN_CONDENAR and k > 0.6 * n and (c["qualificacao_pct"] or 0) < 5:
+                saida.append({"chave": c["chave"], "nome": c["nome"], "leads": n, "parados": k, "pct": pct(k, n), "pct_outros": None, "qualificados": c["qualificados"]})
             continue
         q_fora = pct(t["qualificados"] - c["qualificados"], fora) or 0
         if k > n / 2 and chance_maior(k, n, total - k, fora) >= 0.8 and (c["qualificacao_pct"] or 0) < q_fora:

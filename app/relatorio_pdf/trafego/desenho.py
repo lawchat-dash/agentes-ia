@@ -353,7 +353,7 @@ def _atencao(x: _Ctx) -> str:
         return ""
     linhas = "".join(f'<tr><td>{e(curto(c["nome"], 46))}</td><td>{c["leads"]}</td><td>{c["parados"]} <small>({pc(c["pct"])})</small></td><td>{c["qualificados"]}</td></tr>' for c in ruins[:4])
     corpo = (f'<table class="at"><tr><th>Criativo</th><th>Leads</th><th>Pararam na triagem</th><th>Qualificados</th></tr>{linhas}</table>'
-             f'<p class="sub atn">{"Este anúncio chama" if len(ruins) == 1 else "Estes anúncios chamam"} a atenção, mas {"traz" if len(ruins) == 1 else "trazem"} pouca gente com o caso. O problema está mais no anúncio ou no público do que no atendimento: nos outros criativos a mesma triagem segura mais gente.</p>'
+             f'<p class="sub atn">{"Este anúncio chama" if len(ruins) == 1 else "Estes anúncios chamam"} a atenção, mas {"traz" if len(ruins) == 1 else "trazem"} pouca gente com o caso. O problema está mais no anúncio ou no público do que no atendimento{"." if ruins[0]["pct_outros"] is None else ": nos outros criativos a mesma triagem segura mais gente."}</p>'
              if ruins else '<p class="sub atn">Nenhum criativo perde bem mais gente que os outros nesta etapa.</p>')
     return (f'<div class="cx atx"><h3>Leads parados na triagem (SDR){" <span class='selo ruim'>Ponto de atenção</span>" if ruins else ""}</h3>'
             f'<p class="sub">{k} dos {n} leads ({pc(pct(k, n))}) mandaram só a primeira mensagem ou pararam no meio das perguntas</p>{corpo}</div>')

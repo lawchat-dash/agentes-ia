@@ -428,3 +428,5 @@ def test_ponto_de_atencao_e_o_criativo_que_perde_gente_na_triagem():
     pagina = desenho.desenhar(d, a, {}, False)
     assert "Leads parados na triagem (SDR)" in pagina and "Ponto de atenção" in pagina and conferencia.conferir(d, a)["problemas"] == []
     assert calculo.pontos_de_atencao(montar(bom)) == []
+    sozinho = montar(ruim)                                                          # um anúncio só na conta (Renata, 28/12)
+    assert calculo.pontos_de_atencao(sozinho)[0]["parados"] == 30 and "Ponto de atenção" in desenho.desenhar(sozinho, regras.analisar(sozinho), {}, False)
