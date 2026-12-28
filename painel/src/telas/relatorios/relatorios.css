@@ -195,4 +195,4 @@
   .rel-salvar { left: 12px; right: 12px; bottom: 12px; transform: none; max-width: none; flex-wrap: wrap; justify-content: flex-end; padding: 10px 12px; }
   .rel-salvar > span { flex: 1 1 100%; }
 }
-.rel-campo-conta .cfg-gatilho-txt.vazio { padding: 0; margin: 0; text-align: left; font-size: inherit; }
+.rel-campo-conta .cfg-gatilho-txt.vazio { display: block; padding: 0; margin: 0; text-align: left; font-size: inherit; }
