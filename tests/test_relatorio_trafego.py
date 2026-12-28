@@ -403,6 +403,7 @@ def test_pagina_do_inlead_so_para_quem_usa():
     assert [x["nome"] for x in quiz["anuncios"]] == ["betim", "Anúncio de número final 2210208", "<b>x</b>", "Sem identificação"]
     assert {x["nome"] for x in quiz["posicoes"]} == {"Instagram Reels", "Facebook Feed"}
     pagina = desenho.desenhar(d | {"inlead": quiz}, a, {}, False)
+    assert pagina.index('class="inl') < pagina.index("Inlead, à parte") < pagina.index("pg quizpg") < pagina.index("Por que o lead não virou")      # na capa e nas métricas do começo
     assert "Leads do Inlead" in pagina and "{{ad.name}}" in pagina and "Analisar primeiro “betim”" in pagina and "<b>x</b>" not in pagina
     assert conferencia.conferir(d | {"inlead": quiz}, regras.analisar(d | {"inlead": quiz}))["problemas"] == []
     assert any("Inlead" in x["acao"] for x in regras.analisar(d | {"inlead": quiz})["ajustes"])

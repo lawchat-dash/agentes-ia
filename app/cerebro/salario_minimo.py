@@ -45,6 +45,7 @@ def _derivados(minimo: Decimal) -> list[Decimal]:
     centavo = Decimal("0.01")
     return [minimo, minimo * 4, minimo / 2, minimo / 2 + centavo, minimo / 4, minimo / 4 + centavo,
             (minimo * Decimal("0.11")).quantize(centavo),        # a guia de contribuição: 11% do mínimo
+            (minimo * Decimal("0.30")).quantize(centavo),        # honorários de 30% sobre uma parcela de 1 mínimo (28/12)
             2500 - minimo]                                        # exemplo do excedente na base: 2.500 - o mínimo
 
 

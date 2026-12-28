@@ -27,7 +27,15 @@ NA_TABELA = 12
 _VIDEO = '<svg viewBox="0 0 10 12" width="9" height="11" aria-hidden="true"><path d="M0 0l10 6-10 6z" fill="currentColor"/></svg>'
 
 CSS = """
-.capa .kp .alvo { background:rgba(0,166,58,.30); border-color:rgba(127,224,155,.45) } .capa .ponte { font-size:13.5px; color:#C4D2C9; margin:-6px 0 18px }
+.capa .kp .alvo { background:rgba(0,166,58,.30); border-color:rgba(127,224,155,.45) } /* página do Inlead: clara como as outras, com a marca e os números grandes (o dono testou a preta e preferiu a branca, 28/12) */
+.quizcab { display:flex; gap:20px; align-items:center; margin-bottom:24px } .quizcab .inmarca { width:84px; height:84px; flex:none } .quizcab h2 { font-size:40px } .quizcab .lead { margin:6px 0 0 }
+.capa .inmarca rect { stroke:rgba(255,255,255,.55); stroke-width:2 }
+.qk { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:14px } .qk div { background:#fff; border:1px solid var(--linha); border-radius:18px; padding:17px 18px 16px } .qk small { display:block; font-size:14px; font-weight:600; color:var(--tinta2) } .qk b { display:block; font-size:52px; line-height:1.1; letter-spacing:-.045em; font-weight:740 } .qk em { font-style:normal; font-size:13px; color:var(--tinta3) }
+.qk i, .lado i { display:block; height:6px; border-radius:3px; background:var(--azul-claro) } .qk i { margin-top:12px } .qk u, .lado u { display:block; height:100%; border-radius:3px; background:var(--azul); min-width:3px } .qk .alvo { background:var(--verde-esc); border-color:var(--verde-esc); color:#fff } .qk .alvo small, .qk .alvo em { color:#D5EBDB } .qk .alvo i { background:rgba(255,255,255,.22) } .qk .alvo u { background:#7FE09B }
+.quizpg .miolo > .cx { padding:17px 22px 15px; margin-bottom:13px } .quizpg td { padding-top:6.5px; padding-bottom:6.5px } .quizpg .cx .sub { margin-bottom:11px }
+.lado { display:grid; grid-template-columns:1fr 1fr; gap:32px } .lado h4 { font-size:14px; font-weight:650; margin-bottom:8px } .lado p { display:grid; grid-template-columns:52px 1fr 54px; gap:10px; align-items:center; font-size:14px; color:var(--tinta3) } .lado p + p { margin-top:6px } .lado i { height:14px; background:#EDF1EE } .lado p:not(.q) u { background:#A9B8AF } .lado b { font-size:17px; text-align:right } .lado .q { color:var(--tinta); font-weight:650 }
+.capa .inl { display:flex; align-items:center; justify-content:space-between; gap:18px; margin:-8px 0 20px; padding:12px 16px; border-radius:16px; background:rgba(8,102,255,.24); border:1px solid rgba(130,175,255,.42); font-size:13.5px; color:#D3DED7 } .capa .inl b { font-size:16px; color:#fff; display:flex; align-items:center; gap:9px } .capa .inl .inmarca { width:30px; height:30px } .capa .inl strong { font-size:21px; color:#fff; letter-spacing:-.02em; margin-right:3px }
+.capa .ponte { font-size:13.5px; color:#C4D2C9; margin:-6px 0 18px }
 .capa .miolo { flex:1 1 0; min-height:0; display:flex; flex-direction:column } .capa .miolo > * { flex:none } .capa .per { margin-bottom:auto } .capa .kp b.men { font-size:31px; line-height:1.5; white-space:nowrap }
 .capa .miolo .vit { flex:1 1 216px; min-height:216px; max-height:330px } .vit { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:20px } .vit.n2 { grid-template-columns:repeat(2,1fr) } .vit figure { border-radius:16px; background:#101A14 center 14%/cover no-repeat; display:flex; align-items:flex-end; overflow:hidden; border:1px solid rgba(255,255,255,.18) }
 .so1 ~ .cli { padding-right:290px } .so1 { position:absolute; right:54px; top:118px; width:262px; height:398px; border-radius:20px; background:#101A14 center top/cover no-repeat; border:1px solid rgba(255,255,255,.22); box-shadow:0 30px 60px -22px rgba(0,0,0,.75); display:flex; align-items:flex-end; overflow:hidden }
@@ -38,7 +46,7 @@ CSS = """
 .col { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:10px; align-items:end } .col .c { text-align:center }
 .col .h { height:112px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; border-bottom:1px solid var(--linha2) } .col .h i { width:24px; background:var(--azul); border-radius:4px 4px 0 0; display:block; min-height:2px }
 .col b { font-size:14px; margin-bottom:4px } .col small { display:block; font-size:13px; color:var(--tinta3); margin-top:6px; line-height:1.3 } .col .k { font-size:13px; font-weight:600; margin-top:5px } .col .h i.ant { background:#A9C4EC }
-.pl { display:flex; gap:14px; align-items:center } .pl .ic { width:34px; height:34px; flex:none } .pl.facebook .ic { color:#0866FF } .pl.instagram .ic { color:#D6249F } .pl b { font-size:27px; letter-spacing:-.03em; line-height:1.15; display:block } .pl p { font-size:13.5px; color:var(--tinta3) }
+.pl { display:flex; gap:14px; align-items:center } .pl .ic { width:34px; height:34px; flex:none } .pl.facebook .ic { color:#0866FF } .pl.instagram .ic { color:#D6249F } .pl.quiz { margin-top:16px } .pl.quiz .inmarca { width:44px; height:44px; flex:none } .pl b { font-size:27px; letter-spacing:-.03em; line-height:1.15; display:block } .pl p { font-size:13.5px; color:var(--tinta3) }
 /* criativos */
 .im { position:relative; border-radius:12px; background:#101A14 center top/cover no-repeat; border:1px solid var(--linha); overflow:hidden }
 .im .dur { position:absolute; left:8px; bottom:8px; display:inline-flex; align-items:center; gap:6px; background:rgba(3,12,7,.78); color:#fff; font-size:12px; font-weight:600; padding:4px 9px; border-radius:99px }
@@ -203,11 +211,16 @@ def _capa(x: _Ctx) -> str:
     quadros = "".join(f'<div{" class=alvo" if nome == "Contratos" else ""}><small>{nome}</small><b{" class=men" if len(str(v)) > 6 else ""}>{v}</b><em>{nota}</em></div>' for nome, v, nota in (
         ("Leads de anúncio", t["leads"], leads_antes), ("Qualificados", t["qualificados"], f"{pc(t['qualificacao_pct'])} dos leads"),
         ("Contratos", t["contratos"], nota_k), ("Viraram contrato", conv, "dos leads de anúncio")))
+    faixa = ""
+    if q := (d.get("inlead") or {}).get("total"):          # quem usa o Inlead vê os números dele já na capa (dono, 28/12)
+        faixa = ('<div class="inl num"><b>' + visual.inlead() + 'Inlead</b>' + "".join(f"<span><strong>{v}</strong> {nome}</span>" for v, nome in (
+            (q["leads"], "lead" if q["leads"] == 1 else "leads"), (q["qualificados"], "qualificado" if q["qualificados"] == 1 else "qualificados"),
+            (q["contratos"], "contrato" if q["contratos"] == 1 else "contratos"), *([(pc(q["conversao"]), "viraram contrato")] if q["contratos"] else []))) + "</div>")
     fatos = "".join(f'<p class="ponte">{e(f)}</p>' for f in calculo.fatos(d)[:2])
     res = x.a["resumo"]
     resumo = "".join(f"<div><dt>{nome}</dt><dd>{e(res[campo])}</dd></div>" for nome, campo in (("O que funcionou", "funcionou"), ("O que travou", "travou"), ("Próximo passo", "proximo")))
     return ((fotos if len(vitrine) == 1 else "") + f'<p class="cli">{e(d["escritorio"])}</p><h1>Relatório de<br>tráfego pago</h1><p class="per">{"Semana de " if x.semana else "" if x.de == x.ate else "De "}{x.periodo}</p>'
-            f'<div class="kp num">{quadros}</div>{ponte}{fatos}<dl class="res">{resumo}</dl>' + (f'<div class="vit n{len(vitrine)}">{fotos}</div>' if len(vitrine) > 1 else ""))
+            f'<div class="kp num">{quadros}</div>{faixa}{ponte}{fatos}<dl class="res">{resumo}</dl>' + (f'<div class="vit n{len(vitrine)}">{fotos}</div>' if len(vitrine) > 1 else ""))
 
 
 def _combinado(x: _Ctx) -> list[str]:
@@ -260,6 +273,9 @@ def _caminho(x: _Ctx) -> list[str]:
         f'<div class="cx pl {p["codigo"]}">{visual.svg(p["codigo"])}<div><b class="num">{plural(p["contratos"], "contrato", "contratos")}</b>'
         f'<p>{p["nome"]}: {plural(p["leads"], "lead", "leads")}, {plural(p["qualificados"], "qualificado", "qualificados")}{_entre(p, "qualificacao_pct")}.</p></div></div>'
         for p in d["plataformas"] if p["codigo"] in ("facebook", "instagram")) + "</div>")
+    if q := (d.get("inlead") or {}).get("total"):
+        blocos.append(f'<div class="cx pl quiz">{visual.inlead()}<div><b class="num">{plural(q["contratos"], "contrato", "contratos")}</b>'
+                      f'<p>Inlead, à parte dos números acima: {plural(q["leads"], "lead", "leads")}, {plural(q["qualificados"], "qualificado", "qualificados")} ({pc(q["qualificacao_pct"])}). Os detalhes estão na página seguinte.</p></div></div>')
     return blocos
 
 
@@ -402,9 +418,16 @@ def _inlead(x: _Ctx) -> list[str]:
     if not q:
         return []
     t, n, d = q["total"], q["total"]["leads"], x.t
-    funil = "".join(f'<div class="l{" fim" if nome == "Assinaram" else ""}"><span>{nome}</span><div class="t"><div class="b cresce" style="width:{100 * v / n:.1f}%"></div></div>'
-                    f'<strong class="num">{v}<small>{pc(pct(v, n))}</small></strong></div>'
-                    for nome, v in (("Responderam", n), ("Conversaram", t["conversaram"]), ("Qualificados", t["qualificados"]), ("Assinaram", t["contratos"])))
+    quadros = "".join(f'<div{" class=alvo" if nome == "Contratos" else ""}><small>{nome}</small><b>{v}</b><em>{nota}</em><i><u class="cresce" style="width:{100 * v / n:.1f}%"></u></i></div>'
+                      for nome, v, nota in (("Responderam", n, "o quiz"), ("Conversaram", t["conversaram"], f"{pc(pct(t['conversaram'], n))} no WhatsApp"),
+                                            ("Qualificados", t["qualificados"], f"{pc(pct(t['qualificados'], n))} dos leads"), ("Contratos", t["contratos"], f"{pc(pct(t['contratos'], n))} dos leads")))
+    lado = ""
+    if n >= calculo.MIN_VOLUME and d["leads"] >= MIN_CONDENAR:          # com pouco lead de um dos lados a comparação engana
+        pares = [("Viram qualificado", pct(t["qualificados"], n) or 0, pct(d["qualificados"], d["leads"]) or 0), ("Viram contrato", pct(t["contratos"], n) or 0, pct(d["contratos"], d["leads"]) or 0)]
+        topo = max([v for _, a, b in pares for v in (a, b)] + [1])
+        lado = (f'<div class="cx"><h3>Inlead e anúncio direto no WhatsApp</h3><p class="sub">De cada 100 leads. São {n} do Inlead e {d["leads"]} do anúncio direto</p><div class="lado num">' + "".join(
+            f'<div><h4>{nome}</h4>' + "".join(f'<p{" class=q" if quem == "Inlead" else ""}><span>{quem}</span><i><u class="cresce" style="width:{100 * v / topo:.1f}%"></u></i><b>{pc(v)}</b></p>'
+                                              for quem, v in (("Inlead", a), ("Direto", b))) + "</div>" for nome, a, b in pares) + "</div></div>")
 
     def tabela(titulo: str, sub: str, coluna: str, itens: list[dict[str, Any]], cabem: int) -> str:
         if len(itens) > cabem:
@@ -419,18 +442,18 @@ def _inlead(x: _Ctx) -> list[str]:
                      f"{'tem' if parados == 1 else 'têm'} interesse: vale uma ligação da equipe.")
     if n >= calculo.MIN_VOLUME and d["leads"] >= MIN_CONDENAR and abs((t["qualificacao_pct"] or 0) - (d["qualificacao_pct"] or 0)) >= 5:
         melhor = (t["qualificacao_pct"] or 0) > (d["qualificacao_pct"] or 0)
-        fazer.append(f"O quiz traz {'mais' if melhor else 'menos'} lead qualificado que o anúncio direto no WhatsApp: {pc(t['qualificacao_pct'])} contra {pc(d['qualificacao_pct'])}. "
-                     + ("Comparar no Gerenciador o custo por lead dos dois; se o quiz compensar, passar mais verba para ele." if melhor else "Verificar as perguntas do quiz e o público da campanha dele."))
+        fazer.append(f"O quiz traz {'mais' if melhor else 'menos'} lead qualificado que o anúncio direto. "        # os números estão no quadro da comparação
+                     + ("Comparar o custo por lead dos dois; se compensar, passar mais verba para o quiz." if melhor else "Verificar as perguntas do quiz e o público da campanha dele."))
     nomeados = [a for a in q["anuncios"] if a["qualificados"] and a["nome"] != "Sem identificação"]
     if len(q["anuncios"]) > 1 and nomeados:
         b = max(nomeados, key=lambda a: (a["contratos"], a["qualificados"], -a["leads"]))
         fazer.append(f"Analisar primeiro “{curto(b['nome'], 44)}”: {plural(b['qualificados'], 'qualificado', 'qualificados')}" + (f" e {plural(b['contratos'], 'contrato', 'contratos')}" if b["contratos"] else "") + f" em {plural(b['leads'], 'lead', 'leads')}.")
     if q["so_numero"] >= 3:
         fazer.append(f"{q['so_numero']} leads chegaram só com o número do anúncio. No link do quiz, trocar {{{{ad.id}}}} por {{{{ad.name}}}} e {{{{campaign.id}}}} por {{{{campaign.name}}}} para o relatório mostrar o nome.")
-    return [visual.cab("Leads do Inlead", f"Quem respondeu o quiz {x.nesta} antes de ir para o WhatsApp. Conta à parte dos leads de anúncio das outras páginas."),
-            f'<div class="cx"><h3>Do quiz ao contrato</h3><p class="sub">Inclui quem já tinha conversa com o escritório e respondeu o quiz</p><div class="fun">{funil}</div></div>',
+    return [f'<div class="cab quizcab">{visual.inlead()}<div><h2>Leads do Inlead</h2><p class="lead">Quem respondeu o quiz {x.nesta} antes de ir para o WhatsApp. Conta à parte dos leads de anúncio das outras páginas.</p></div></div>',
+            f'<div class="qk num">{quadros}</div>', lado,
             f'<div class="cx"><h3 class="so">O que fazer no Inlead</h3>{_lista(fazer)}</div>' if fazer else "",
-            tabela("Quais anúncios trouxeram", "Pelo nome que vem no link do quiz", "Anúncio", q["anuncios"], 4 if tem_posicao else 9),
+            tabela("Quais anúncios trouxeram", "" if tem_posicao else "Pelo nome que vem no link do quiz", "Anúncio", q["anuncios"], 4 if tem_posicao else 9),
             tabela("Onde a pessoa viu", "", "Posição", q["posicoes"], 3) if tem_posicao else ""]
 
 
@@ -464,10 +487,12 @@ def desenhar(d: dict[str, Any], a: dict[str, Any], imagens: dict[str, dict[str, 
     x = _Ctx(d, a, imagens or {})
     folhas = visual.Folhas(d["escritorio"], x.periodo, TITULO, marca_direita=visual.meta(), rodape_capa="Meta, Facebook e Instagram são marcas da Meta Platforms, Inc.")
     folhas.capa(_capa(x))
-    for blocos in (_combinado(x), _caminho(x), *_criativos(x), _todos(x), _motivos(x)):
+    folhas.pagina(*_combinado(x))
+    folhas.pagina(*_caminho(x), aperta=0.86)
+    folhas.pagina(*_inlead(x), aperta=0.8, sozinha=True, classe="quizpg")
+    for blocos in (*_criativos(x), _todos(x), _motivos(x)):
         folhas.pagina(*blocos)
     folhas.pagina(*_publico(x), aperta=0.86)
-    folhas.pagina(*_inlead(x), aperta=0.8, sozinha=True)
     folhas.pagina(*_fortes(x), aperta=0.86)
     folhas.pagina(*_como_lemos(x), aperta=0.86)
     folhas.pagina(*_ajustes(x), aperta=0.86, sozinha=True)
