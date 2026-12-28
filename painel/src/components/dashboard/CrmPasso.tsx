@@ -10,7 +10,7 @@ import { Alerta, Carregando, Modal, useAcao } from "@/componentes/ui";
 interface Coluna { id: string; titulo: string }
 interface PainelCrm { id: string; titulo: string; etapas: Coluna[] }
 
-/** As 6 colunas fixas do CRM da IA (app/gestao/painel_crm_padrao.py), na ordem, com o momento de cada uma. */
+/** As 7 colunas fixas do CRM da IA (app/gestao/painel_crm_padrao.py), na ordem, com o momento de cada uma. */
 export const ETAPAS_DA_IA: { tipo: string; titulo: string; momento: string; faz: string; sinonimos: string[] }[] = [
   { tipo: "SDR", titulo: "📞 SDR", momento: "Quando o lead chega (primeiro contato)",
     faz: "A IA coloca aqui todo lead novo enquanto faz as perguntas iniciais.",
@@ -18,6 +18,9 @@ export const ETAPAS_DA_IA: { tipo: string; titulo: string; momento: string; faz:
   { tipo: "COMERCIAL", titulo: "🛒 Comercial", momento: "Quando o lead é qualificado",
     faz: "A IA move para cá quem tem direito e está pronto para fechar.",
     sinonimos: ["comercial", "qualificado", "qualificacao", "negociacao", "closer", "vendas"] },
+  { tipo: "ANALISE_MANUAL", titulo: "Análise Manual", momento: "Quando a IA passa o caso para a sua equipe",
+    faz: "A IA move para cá quem precisa de uma pessoa. Quando a IA volta a atender, o card volta para onde estava.",
+    sinonimos: ["analisemanual"] },
   { tipo: "CONTRATO", titulo: "📄 Contrato em Elaboração", momento: "Quando o contrato está sendo preparado",
     faz: "A IA move para cá enquanto junta os dados e gera o contrato.",
     sinonimos: ["contratoemelaboracao", "elaboracao", "documentacao", "coletadedados", "contrato"] },
@@ -151,13 +154,13 @@ export function ModalCrmPasso({ aoFechar, aoSalvar, inicial = "criar", aoAbrirCr
           <div><b>Como fazer, em 4 passos</b>
             <ol style={{ margin: "4px 0 0", paddingLeft: 18, listStyle: "decimal" }}>
               <li>Clique em <strong>Abrir o CRM</strong> (abre na mesma tela).</li>
-              <li>Crie um painel novo (por exemplo, “Atendimento IA”) e adicione as 6 colunas abaixo, nesta ordem.</li>
+              <li>Crie um painel novo (por exemplo, “Atendimento IA”) e adicione as 7 colunas abaixo, nesta ordem.</li>
               <li>Volte ao Painel inicial, abra este passo de novo e clique em <strong>Já criei o CRM</strong>.</li>
               <li>Confira qual coluna é cada momento e clique em <strong>Salvar etapas</strong>.</li>
             </ol>
           </div>
         </div>
-        <p className="crm-passo-dica">Sugestão da LawChat: as 6 colunas abaixo, nesta ordem. Pode usar outros nomes; no próximo passo você marca qual coluna é cada momento. “SDR” é a coluna do primeiro contato, onde todo lead novo entra.</p>
+        <p className="crm-passo-dica">Sugestão da LawChat: as 7 colunas abaixo, nesta ordem. Pode usar outros nomes; no próximo passo você marca qual coluna é cada momento. “SDR” é a coluna do primeiro contato, onde todo lead novo entra.</p>
         <div className="crm-passo-etapas">
           {ETAPAS_DA_IA.map((e, i) => (
             <div key={e.tipo} className="crm-passo-etapa">
@@ -177,7 +180,7 @@ export function ModalCrmPasso({ aoFechar, aoSalvar, inicial = "criar", aoAbrirCr
         <button type="button" className="btn pri" disabled={ocupado || !painel || !completo || repetida} onClick={salvar}><Save />Salvar etapas</button></>}>
       <style>{ESTILO}</style>
       {erro ? <Alerta tipo="bad">{erro}</Alerta> : paineis === null ? <Carregando /> : paineis.length === 0 ? (
-        <Alerta tipo="warn">Ainda não achamos nenhum painel no seu CRM. Volte, clique em “Abrir o CRM”, crie o painel com as 6 colunas e depois clique em “Já criei o CRM” de novo.</Alerta>
+        <Alerta tipo="warn">Ainda não achamos nenhum painel no seu CRM. Volte, clique em “Abrir o CRM”, crie o painel com as 7 colunas e depois clique em “Já criei o CRM” de novo.</Alerta>
       ) : (
         <div className="form">
           <div className="crm-passo-aviso">

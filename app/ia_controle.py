@@ -169,6 +169,8 @@ async def mudar_ia(pool: asyncpg.Pool, id_escritorio: str, *, ligar: bool, orige
                 await conexao.execute(
                     "update agentesia_leads set estado = 'ativo', motivo_estado = null, pausado_ate = null where id = $1",
                     lead["id"])
+                from app import analise_manual           # dono, 27/12: o card sai de "Análise Manual" junto
+                await analise_manual.tirar_ao_religar(conexao, lead["id"])
                 if lead["motivo_estado"] == MOTIVO_SUSPEITO:
                     descartadas = await _descartar_guardadas(conexao, lead["id"], id_escritorio)
                     alterados.append({**dict(lead), "esperando": False, "descartadas": descartadas})

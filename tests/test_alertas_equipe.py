@@ -259,6 +259,11 @@ async def test_nao_sabe_ler_no_atendimento_pausa_sem_mensagem_anota_e_avisa():
     atendimento, repo, helena = montar({"extrator": extrai(sinais=["nao_sabe_ler"]), "etapa": fala("Certo!")})
     repo.agentes["canal-1"].config.update({"funcoes": {"avisos": True}})
     repo.avisos = {"esc-1": {"sinal:nao_sabe_ler"}}
+    para_analise = []
+
+    async def card_para_analise_manual(id_lead):                      # 27/12: o card vai para "Análise Manual", por último
+        para_analise.append((id_lead, any("🙋 Análise Humana" in str(a["dados"]) for a in repo.acoes)))
+    repo.card_para_analise_manual = card_para_analise_manual
     await atendimento.receber(webhook("manda em áudio porque eu não sei ler"))
     await atendimento.aguardar_esperas()
     lead = next(iter(repo.leads.values()))
@@ -267,3 +272,4 @@ async def test_nao_sabe_ler_no_atendimento_pausa_sem_mensagem_anota_e_avisa():
     notas = [a["dados"]["texto"] for a in repo.acoes if a["tipo"] == "nota"]
     assert any("Lead não sabe ler" in n and "não enviou" in n for n in notas), notas
     assert any(a["tipo"] == "etiquetar" and "🙋 Análise Humana" in str(a["dados"]) for a in repo.acoes)
+    assert para_analise == [(lead.id, True)]

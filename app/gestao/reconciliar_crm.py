@@ -30,7 +30,10 @@ from app.gestao.rotas_relatorios import fase_do_titulo
 
 # Tipo da coluna do painel de colunas fixas (onboarding, config do CRM "etapas_por_tipo") -> fase do Dashboard.
 FASE_DO_TIPO = {"SDR": "sdr", "COMERCIAL": "closer", "CONTRATO": "contratos", "AGUARDANDO_ASSINATURA": "assinatura",
-                "CONTRATO_ASSINADO": "assinado", "DESQUALIFICADO": "desqualificado"}
+                "CONTRATO_ASSINADO": "assinado", "DESQUALIFICADO": "desqualificado",
+                # 27/12: a etapa de quem está com a equipe não é fase do funil. No espelho fica a fase da coluna de onde o
+                # card veio (_GRAVAR), para nenhum número do Placar mudar por causa dela.
+                "ANALISE_MANUAL": "analise_manual"}
 
 
 def fase_do_card(id_etapa: str | None, titulo: str | None, etapas_por_tipo: dict[str, str] | None = None) -> str:
@@ -115,7 +118,18 @@ async def listar_cards(helena: Any, id_painel: str, pagina: int, por_pagina: int
     return [c for c in itens if isinstance(c, dict)], bool(mais) and bool(itens)
 
 
-_GRAVAR = """
+# Etapa "Análise Manual" (dono, 27/12): o card está com a equipe, mas o lead continua onde estava no funil. O espelho guarda
+# a coluna e o nome de verdade, com a fase e a data da coluna ANTERIOR: a ida e a volta não sobem, não descem e não mudam
+# de dia nenhum número. Card visto pela primeira vez já nela conta como SDR (nível 1, o de todo lead).
+_FASE_NOVA = "case when $6::text = 'analise_manual' then 'sdr' else $6::text end"
+_FASE_MANTIDA = "case when $6::text = 'analise_manual' then agentesia_crm_espelho.fase else $6::text end"
+_DATA_MANTIDA = """case when $6::text = 'analise_manual' or ($6::text = agentesia_crm_espelho.fase and exists (
+      select 1 from agentesia_acoes a where a.id_lead = agentesia_crm_espelho.id_lead and a.tipo = 'mover_card'
+         and a.dados->>'gatilho' = 'analise_manual_saida' and a.situacao in ('executando', 'feita')
+         and excluded.atualizado_em_helena between a.criado_em - interval '1 minute' and a.criado_em + interval '1 hour'))
+    then agentesia_crm_espelho.atualizado_em_helena else excluded.atualizado_em_helena end"""
+
+_GRAVAR = f"""
 with alvo as (
   select coalesce((select cc.id_lead from agentesia_crm_cards cc where cc.id_escritorio = $1::uuid and cc.id_card_helena = $2),
                   (select l.id from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
@@ -126,16 +140,16 @@ insert into agentesia_crm_espelho (id_escritorio, id_card_helena, id_painel_hele
                                    id_contato_helena, id_lead, titulo, valor, arquivado, criado_em_helena,
                                    atualizado_em_helena, visto_em, titulo_painel, fase_helena, situacao_helena,
                                    id_responsavel, responsavel_nome, ids_etiquetas, etiquetas, id_sessao_helena, numero_canal)
-select $1::uuid, $2, $3, $4, $5, $6, $7, alvo.id_lead, $8, $9, $10, $11, $12, now(), $13, $14, $15, $16, $17,
-       coalesce($18::text[], '{}'), coalesce($19::text[], '{}'), $20,
+select $1::uuid, $2, $3, $4, $5, {_FASE_NOVA}, $7, alvo.id_lead, $8, $9, $10, $11, $12, now(), $13, $14, $15, $16, $17,
+       coalesce($18::text[], '{{}}'), coalesce($19::text[], '{{}}'), $20,
        (select k.numero_normalizado from agentesia_leads l join agentesia_canais k on k.id = l.id_canal where l.id = alvo.id_lead)
   from alvo
 on conflict (id_escritorio, id_card_helena) do update set
   id_painel_helena = excluded.id_painel_helena, id_etapa_helena = excluded.id_etapa_helena,
-  etapa_titulo = excluded.etapa_titulo, fase = excluded.fase, id_contato_helena = excluded.id_contato_helena,
+  etapa_titulo = excluded.etapa_titulo, fase = {_FASE_MANTIDA}, id_contato_helena = excluded.id_contato_helena,
   id_lead = coalesce(excluded.id_lead, agentesia_crm_espelho.id_lead), titulo = excluded.titulo, valor = excluded.valor,
   arquivado = excluded.arquivado, criado_em_helena = coalesce(excluded.criado_em_helena, agentesia_crm_espelho.criado_em_helena),
-  atualizado_em_helena = excluded.atualizado_em_helena, visto_em = now(),
+  atualizado_em_helena = {_DATA_MANTIDA}, visto_em = now(),
   titulo_painel = coalesce(excluded.titulo_painel, agentesia_crm_espelho.titulo_painel),
   fase_helena = excluded.fase_helena, situacao_helena = excluded.situacao_helena,
   id_responsavel = excluded.id_responsavel, responsavel_nome = excluded.responsavel_nome,
@@ -148,8 +162,8 @@ where (agentesia_crm_espelho.id_etapa_helena, agentesia_crm_espelho.etapa_titulo
        agentesia_crm_espelho.id_responsavel, agentesia_crm_espelho.responsavel_nome, agentesia_crm_espelho.ids_etiquetas,
        agentesia_crm_espelho.etiquetas, agentesia_crm_espelho.situacao_helena, agentesia_crm_espelho.numero_canal)
       is distinct from
-      (excluded.id_etapa_helena, excluded.etapa_titulo, excluded.fase, excluded.arquivado, excluded.titulo, excluded.valor,
-       excluded.atualizado_em_helena, coalesce(excluded.id_lead, agentesia_crm_espelho.id_lead),
+      (excluded.id_etapa_helena, excluded.etapa_titulo, {_FASE_MANTIDA}, excluded.arquivado, excluded.titulo, excluded.valor,
+       {_DATA_MANTIDA}, coalesce(excluded.id_lead, agentesia_crm_espelho.id_lead),
        coalesce(excluded.titulo_painel, agentesia_crm_espelho.titulo_painel), excluded.id_responsavel,
        excluded.responsavel_nome, excluded.ids_etiquetas, excluded.etiquetas, excluded.situacao_helena,
        coalesce(excluded.numero_canal, agentesia_crm_espelho.numero_canal))
@@ -158,11 +172,11 @@ returning id
 
 
 # Banco ainda sem a migração 013: grava só as colunas da 012 (o resto chega quando a 013 for aplicada).
-_GRAVAR_012 = """
+_GRAVAR_012 = f"""
 insert into agentesia_crm_espelho (id_escritorio, id_card_helena, id_painel_helena, id_etapa_helena, etapa_titulo, fase,
                                    id_contato_helena, id_lead, titulo, valor, arquivado, criado_em_helena,
                                    atualizado_em_helena, visto_em)
-select $1::uuid, $2, $3, $4, $5, $6, $7,
+select $1::uuid, $2, $3, $4, $5, {_FASE_NOVA}, $7,
        coalesce((select cc.id_lead from agentesia_crm_cards cc where cc.id_escritorio = $1::uuid and cc.id_card_helena = $2),
                 (select l.id from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
                   where l.id_escritorio = $1::uuid and $7::text is not null and c.id_contato_helena = $7
@@ -170,7 +184,7 @@ select $1::uuid, $2, $3, $4, $5, $6, $7,
        $8, $9, $10, $11, $12, now()
 on conflict (id_escritorio, id_card_helena) do update set
   id_painel_helena = excluded.id_painel_helena, id_etapa_helena = excluded.id_etapa_helena,
-  etapa_titulo = excluded.etapa_titulo, fase = excluded.fase, id_contato_helena = excluded.id_contato_helena,
+  etapa_titulo = excluded.etapa_titulo, fase = {_FASE_MANTIDA}, id_contato_helena = excluded.id_contato_helena,
   id_lead = coalesce(excluded.id_lead, agentesia_crm_espelho.id_lead), titulo = excluded.titulo, valor = excluded.valor,
   arquivado = excluded.arquivado, criado_em_helena = coalesce(excluded.criado_em_helena, agentesia_crm_espelho.criado_em_helena),
   atualizado_em_helena = excluded.atualizado_em_helena, visto_em = now()

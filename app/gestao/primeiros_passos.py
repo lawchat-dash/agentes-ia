@@ -61,8 +61,8 @@ GUIA: dict[str, dict[str, Any]] = {
     "crm": {
         "porque": "O CRM é o quadro onde cada lead vira um cartão. A IA move o cartão sozinha de coluna em coluna, "
                   "do primeiro contato ao contrato assinado.",
-        "como": ["Clique em “Criar o CRM” e veja as 6 colunas sugeridas.",
-                 "Clique em “Abrir o CRM”, crie um painel novo e adicione as 6 colunas, nesta ordem.",
+        "como": ["Clique em “Criar o CRM” e veja as 7 colunas sugeridas.",
+                 "Clique em “Abrir o CRM”, crie um painel novo e adicione as 7 colunas, nesta ordem.",
                  "Volte ao Painel inicial, abra o passo de novo e clique em “Já criei o CRM”.",
                  "Confira qual coluna é cada momento do atendimento (já vem sugerido pelo nome) e clique em “Salvar etapas”."],
         "ganho": "Você vê em que fase está cada lead, sem anotar nada: a IA organiza o quadro sozinha.",
@@ -108,7 +108,7 @@ GUIA: dict[str, dict[str, Any]] = {
 FEITOS = ("feito", "nao_se_aplica")
 INTEGRACOES = "/integracoes"
 CANAIS = "/minha-conta/canais"
-# As 6 colunas fixas do CRM da IA (app/gestao/painel_crm_padrao.TIPOS_NA_ORDEM).
+# As 6 colunas que o CRM da IA exige (sincronizar_conta.TIPOS_DE_ETAPA; "Análise Manual" é opcional).
 TIPOS_CRM = ("SDR", "COMERCIAL", "CONTRATO", "AGUARDANDO_ASSINATURA", "CONTRATO_ASSINADO", "DESQUALIFICADO")
 
 

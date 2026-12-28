@@ -11,7 +11,7 @@ Travas (todas antes de qualquer chamada à Helena):
      tenantId == companyId. Divergência para tudo.
   5  token do impersonate só para o POST do painel (painel_crm.Fluxo.criar_painel); nunca em banco/log/resposta.
   6  sem repetição; timeout 15 s; timeout no POST do painel = "incerto", bloqueado até um admin marcar "conferido".
-  7  retorno conferido (id + 6 etapas com os títulos esperados); senão "divergente" + aviso na central (agentesia_eventos).
+  7  retorno conferido (id + 7 etapas com os títulos esperados); senão "divergente" + aviso na central (agentesia_eventos).
   8  ?simular=1 faz login, empresas e usuários e mostra o que seria criado (sem impersonate e sem POST). Criar de verdade
      exige uma simulação ok nos últimos 30 min.
   9  auditoria em agentesia_alteracoes (quem, quando, IP, passos com situação e erro, sem token).
@@ -242,9 +242,9 @@ async def criar(id_escritorio: str, dados: Codigo, pedido: Request, simular: boo
                 id_escritorio, "Painel padrão do CRM criado com divergência: " + "; ".join(divergencias)
                 + ". Confira o painel na LawChat.", json.dumps({"id_painel": painel["id"], "etapas_por_tipo": mapa}))
         else:
-            fluxo.marcar("conferencia", "ok", "6 etapas com os títulos esperados")
+            fluxo.marcar("conferencia", "ok", f"{len(painel_crm.painel_crm_padrao.TITULOS_DAS_ETAPAS)} etapas com os títulos esperados")
             estado_final = "criado"
-        fluxo.marcar("gravar", "ok", f"{len(mapa)}/6 etapas gravadas por tipo")
+        fluxo.marcar("gravar", "ok", f"{len(mapa)}/{len(painel_crm.painel_crm_padrao.TIPOS_NA_ORDEM)} etapas gravadas por tipo")
         await _gravar_estado(repo.pool, id_escritorio, {"estado": estado_final, "passos": fluxo.andamento,
                                                         "id_painel": painel["id"], "erro": "; ".join(divergencias) or None})
         await _auditar(repo, ctx, pedido, id_escritorio, acao,

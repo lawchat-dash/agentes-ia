@@ -216,6 +216,8 @@ def _sql_tarefas() -> str:
                  select a.tipo, a.criado_em from agentesia_acoes a
                   where a.id_escritorio = $1::uuid and a.situacao = 'feita' and a.criado_em >= $3
                     and a.tipo in ('gerar_contrato', 'mover_card', 'resumir_conversa', 'resumir_qualificacao', 'resumir_contrato')
+                    -- a etapa "Análise Manual" (27/12) não conta: é a passagem para a equipe, não trabalho poupado
+                    and not (a.tipo = 'mover_card' and coalesce(a.dados->>'gatilho', '') like 'analise_manual%')
                     and a.id_lead is not null and a.id_lead not in (select id from fora))
                select t.codigo, t.agora, t.antes from (
                  select 'resposta' as codigo, {par('t.iniciado_em')} from agentesia_turnos t
