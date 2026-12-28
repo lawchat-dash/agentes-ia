@@ -11,7 +11,9 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bell, BotOff, Check, ChevronDown, Clock3, Headset, Lock, MessageCircle, MessagesSquare, Radio, Repeat, Search, TrendingUp, UserCheck, X } from "lucide-react";
 import { api } from "../api";
+import { useSessao } from "../sessao";
 import { pedirConversaNaCentral } from "./camadaLawChat";
+import { prepararConversas } from "./conversasProntas";
 import {
   ETAPAS, FASES, Numero, haQuanto, useNovidades, useVisivel,
   type Fase, type Lead, type Resposta,
@@ -24,7 +26,7 @@ const ETIQUETA: Record<Fase, string> = {
   sdr: "SDR", closer: "Comercial", contratos: "Contrato", assinatura: "Assinatura", analise: "Análise humana",
 };
 // Na versão nova da lateral (27/12) as etapas têm o nome do resto do painel: quem abre pela primeira vez não sabe o que é SDR.
-const POR_EXTENSO: Record<Fase, string> = { ...ETIQUETA, sdr: "Qualificação", closer: "Proposta" };
+export const POR_EXTENSO: Record<Fase, string> = { ...ETIQUETA, sdr: "Qualificação", closer: "Proposta" };
 const naVersaoNova = (l: Lead) => ({ etapa: POR_EXTENSO[l.fase], botao: "Abrir conversa" });
 const PROXIMA: Record<Fase, string> = { sdr: "a Proposta", closer: "o Contrato", contratos: "a Assinatura", assinatura: "o contrato assinado", analise: "a próxima etapa" };
 
@@ -50,14 +52,14 @@ function recadoDoLead(l: Lead, agora: number): { texto: string; tom: "pronto" | 
 
 /** Cartão do lead (Ao vivo e Follow-up). O anel em volta do emoji é o % da etapa, na cor da etiqueta dela.
  * 19/12 (dono): cartões arredondados no lugar da lista corrida. */
-export function CartaoLead({ l, ordem, botao = "Ver chat", etapa = ETIQUETA[l.fase], aberto = false, novo = false, alerta = false, etiquetas, children, rodape, aoAbrir }: {
-  l: Lead; ordem: number; botao?: string; etapa?: string; aberto?: boolean; novo?: boolean; alerta?: boolean; etiquetas?: ReactNode; children?: ReactNode; rodape: ReactNode; aoAbrir: () => void;
+export function CartaoLead({ l, ordem, botao = "Ver chat", etapa = ETIQUETA[l.fase], aberto = false, novo = false, alerta = false, classe = "", etiquetas, direita, children, acoes, rodape, aoAbrir }: {
+  l: Pick<Lead, "nome" | "fase" | "pct" | "faltam">; classe?: string; direita?: ReactNode; acoes?: ReactNode; ordem: number; botao?: string; etapa?: string; aberto?: boolean; novo?: boolean; alerta?: boolean; etiquetas?: ReactNode; children?: ReactNode; rodape: ReactNode; aoAbrir: () => void;
 }) {
   const pct = l.pct ?? 0;
   return (
     <motion.article initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: .24, delay: Math.min(ordem, 10) * .03, ease: [.22, 1, .36, 1] }}
-      className={`aov-cartao e-${l.fase}${aberto ? " on" : ""}${novo ? " novo" : ""}${alerta ? " sem-resposta" : ""}`}>
+      className={`aov-cartao e-${l.fase}${aberto ? " on" : ""}${novo ? " novo" : ""}${alerta ? " sem-resposta" : ""}${classe ? ` ${classe}` : ""}`}>
       <div className="aov-cartao-topo">
         <span className="aov-cartao-anel" title={`${ETAPAS[l.fase].nome}: ${pct}% da etapa`}>
           <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" />
@@ -69,7 +71,7 @@ export function CartaoLead({ l, ordem, botao = "Ver chat", etapa = ETIQUETA[l.fa
           <b title={l.nome}>{l.nome}</b>
           <span className="aov-tags"><span className={`aov-tag e-${l.fase}`}>{etapa}</span>{etiquetas}</span>
         </div>
-        {l.pct !== null && <strong className={pct >= 100 ? "completo" : ""}><Numero valor={pct} />%</strong>}
+        {direita ?? (l.pct !== null && <strong className={pct >= 100 ? "completo" : ""}><Numero valor={pct} />%</strong>)}
       </div>
       {children}
       {l.faltam.length > 0 && (
@@ -78,7 +80,7 @@ export function CartaoLead({ l, ordem, botao = "Ver chat", etapa = ETIQUETA[l.fa
           {l.faltam.length > 3 && <span title={l.faltam.slice(3).join(", ")}>+{l.faltam.length - 3}</span>}
         </div>
       )}
-      <footer><small>{rodape}</small><button type="button" onClick={aoAbrir}><MessageCircle size={14} /> {botao}</button></footer>
+      <footer><small>{rodape}</small>{acoes}<button type="button" onClick={aoAbrir}><MessageCircle size={14} /> {botao}</button></footer>
     </motion.article>
   );
 }
@@ -339,6 +341,8 @@ export function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixa
   const [avisosAbertos, setAvisosAbertos] = useState(() => localStorage.getItem(CHAVE_AVISOS) === "1");
   const alternarAvisos = () => setAvisosAbertos((v) => { localStorage.setItem(CHAVE_AVISOS, v ? "0" : "1"); return !v; });
 
+  const { escritorio } = useSessao();
+  useEffect(() => { if (nova) prepararConversas(escritorio, leads.slice(0, mostrar)); }, [nova, escritorio, leads, mostrar]);
   const abrirChat = (id: string, nome: string) => {
     pedirConversaNaCentral(id, nome);
     navegar(`/atendimento?lead=${encodeURIComponent(id)}`);
@@ -347,7 +351,7 @@ export function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixa
   const verChat = (l: Lead) => abrirChat(l.id, l.nome);
 
   return (
-    <motion.div ref={caixa} className={`aov-pop-lado${encaixado ? " encaixado" : ""}`} role="dialog" aria-label={TITULO[filtro]} style={lugar}
+    <motion.div ref={caixa} className={`aov-pop-lado${nova ? " compacto" : ""}${encaixado ? " encaixado" : ""}`} role="dialog" aria-label={TITULO[filtro]} style={lugar}
       initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>
       <header className="aov-pop-lado-topo">
         <span className="aov-vivo-forte" aria-hidden><i /><i /><i /></span>

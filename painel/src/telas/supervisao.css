@@ -12,6 +12,9 @@
 .sup-i.on::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); }
 .sup-i-ic { position: relative; display: grid; place-items: center; }
 .sup-i-t { display: none; }
+/* cada aba com a sua cor no ícone (dono, 28/12) */
+.a-agora svg { color: #ff8a80; } .a-contratos svg { color: #f5c451; } .a-equipe svg { color: #8fb4ff; } .a-todos svg { color: #4ade80; }
+.a-potencial svg { color: #5fd4c4; } .a-analise svg { color: #ffb066; } .a-desativada svg { color: #f49ab0; } .a-tempo svg { color: #c6a4f7; }
 .sup-i b { position: absolute; right: -13px; top: -11px; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
   font-size: 10.5px; font-weight: 700; line-height: 1; color: #fff; background: #3a4a40; box-shadow: 0 0 0 2px #101a14; animation: sup-chega .35s ease-out; }
 .sup-i b.urgente { background: #d92d20; }
@@ -42,7 +45,9 @@
   .a-potencial:is(.mexe, :hover) svg :nth-child(1) { stroke-dasharray: 30; animation: sup-sobe .8s ease-out; }
   .a-analise:is(.mexe, :hover) svg polyline { stroke-dasharray: 10; animation: sup-traca .7s ease-out; }
   .a-desativada:is(.mexe, :hover) svg { animation: sup-nega .6s ease-in-out; }
-  .a-followup:is(.mexe, :hover) svg, .a-gira:is(.mexe, :hover) svg { animation: sup-gira .8s cubic-bezier(.4, 0, .2, 1); }
+  .a-equipe:is(.mexe, :hover) svg { animation: sup-pula .5s ease-in-out; }
+  .a-minimiza:is(.mexe, :hover) svg path:last-child { animation: sup-nega .6s ease-in-out; }
+  .a-gira:is(.mexe, :hover) svg { animation: sup-gira .8s cubic-bezier(.4, 0, .2, 1); }
   .a-tempo:is(.mexe, :hover) svg path { animation: sup-onda .8s ease-in-out; }
 }
 @keyframes sup-balanca { 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
@@ -55,94 +60,114 @@
 @keyframes sup-gira { to { transform: rotate(360deg); } }
 @keyframes sup-onda { 30% { opacity: .15; } }
 
+/* minimizada: só a alça na beirada, com quem está para falar agora */
+.sup-alca { flex: none; align-self: center; position: relative; display: grid; place-items: center; width: 22px; height: 84px; margin-right: 6px; border: 0; border-radius: 0 12px 12px 0;
+  background: #101a14; color: #c3d1c8; z-index: 2; transition: width .15s, color .15s; }
+.sup-alca:hover { width: 28px; color: #fff; }
+.sup-alca b { position: absolute; top: -8px; left: 6px; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center; font-size: 10.5px; font-weight: 700;
+  color: #fff; background: #d92d20; box-shadow: 0 0 0 2px var(--surface); }
+
+/* a coluna dos leads é estreita e com texto pequeno: quem manda na tela é a conversa ao lado (dono, 28/12) */
+.aov-pop-lado.compacto { width: min(312px, calc(100vw - 100px)); }
+.aov-encaixe.compacto.aberto { width: 327px; }
+.compacto .aov-pop-lado-topo { padding: 9px 8px 7px 12px; }
+.compacto .aov-pop-lado-topo b { font-size: 14px; }
+.compacto .aov-score { margin: 0 10px 8px; padding: 6px 9px; gap: 2px 8px; border-radius: 10px; }
+.compacto .aov-score-anel { width: 32px; height: 32px; }
+.compacto .aov-score-anel::before { inset: 4px; }
+.compacto .aov-score-anel b { font-size: 11.5px; }
+.compacto .aov-score-txt b { font-size: 12px; }
+.compacto .aov-score-txt small { font-size: 11px; }
+.compacto .aov-score-barra { height: 3px; }
+.compacto .aov-funil2 { gap: 6px; padding: 0 10px 8px; }
+.compacto .aov-funil2-barra { height: 4px; }
+.compacto .aov-pilula-etapa { height: 22px; padding: 0 7px; gap: 3px; font-size: 11.5px; }
+.compacto .aov-pilula-etapa small { font-size: 10.5px; }
+.compacto .aov-busca { margin: 0 10px 8px; height: 30px; font-size: 12.5px; }
+.compacto .aov-busca input { font-size: 12.5px; }
+.compacto .aov-mon-lista { gap: 6px; padding: 8px; }
+.compacto .aov-cartao { gap: 6px; padding: 8px 9px; border-radius: 11px; contain-intrinsic-size: auto 96px; }
+.compacto .aov-cartao-topo { gap: 8px; }
+.compacto .aov-cartao-anel { width: 32px; height: 32px; font-size: 13px; }
+.compacto .aov-cartao-quem { gap: 2px; }
+.compacto .aov-cartao-quem > b { font-size: 13px; }
+.compacto .aov-cartao .aov-tag { height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; }
+.compacto .aov-cartao-topo > strong { font-size: 12.5px; }
+.compacto .aov-cartao-recado { gap: 5px; font-size: 11.5px; }
+.compacto .aov-cartao-recado.tom-alerta { padding: 4px 8px; border-radius: 7px; }
+.compacto .aov-cartao-falta { gap: 3px; }
+.compacto .aov-cartao-falta small { font-size: 11px; }
+.compacto .aov-cartao-falta span { padding: 0 6px; border-radius: 5px; font-size: 10.5px; line-height: 1.6; }
+.compacto .aov-cartao footer { gap: 4px; padding-top: 6px; }
+.compacto .aov-cartao footer small { font-size: 11px; }
+.compacto .aov-cartao footer button { height: 25px; padding: 0 8px; gap: 4px; border-radius: 7px; font-size: 11.5px; }
+.compacto .aov-cartao footer svg { width: 13px; height: 13px; }
+.compacto .aov-avisos-topo { padding-block: 7px; }
+
 /* painel */
 .sup-painel:focus { outline: 0; }          /* recebe o teclado ao abrir; quem navega por Tab vê o contorno em cada botão */
-.sup-topo { display: flex; align-items: flex-start; gap: 8px; padding: 14px 10px 2px 16px; }
-.sup-topo h2 { flex: 1; font-size: 18px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; color: var(--ink); }
-.sup-resumo { margin: 0; padding: 0 16px 12px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
-.sup-busca { margin: 0 12px 12px; }
-.sup-topo + .sup-busca { margin-top: 8px; }
+.sup-topo { display: flex; align-items: center; gap: 8px; padding: 9px 8px 7px 12px; }
+.sup-topo h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; color: var(--ink); }
+.sup-resumo { margin: 0; padding: 0 12px 8px; font-size: 11.5px; line-height: 1.4; color: var(--ink-2); }
 .sup-busca input:focus-visible { box-shadow: none; }          /* o contorno já é o da caixa toda */
-.aov-mon-lista.sup-lista { gap: 0; padding: 0 10px 12px; }
-.sup-lista > :is(.aov-erro, .aov-mon-esqueleto) { margin-top: 10px; }
+.compacto .aov-mon-lista.sup-lista { gap: 0; padding: 0 8px 8px; }
+.sup-lista > :is(.aov-erro, .aov-mon-esqueleto) { margin-top: 8px; }
 
 /* grupos: o título acompanha a rolagem, para a pessoa saber onde está */
-.sup-grupo { display: flex; flex-direction: column; gap: 8px; }
-.sup-grupo-topo { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 12px 4px 4px; border: 0;
-  background: var(--surface-2); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.3; letter-spacing: 0; text-align: left; }
-.sup-grupo-topo small { font-size: 12px; font-weight: 600; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sup-grupo { display: flex; flex-direction: column; gap: 6px; }
+.sup-grupo-topo { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 9px 3px 2px; border: 0;
+  background: var(--surface-2); color: var(--ink-2); font-size: 11.5px; font-weight: 600; line-height: 1.3; letter-spacing: 0; text-align: left; }
+.sup-grupo-topo small { font-size: 11px; font-weight: 600; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .sup-grupo-topo svg { margin-left: auto; color: var(--ink-3); transition: transform .2s; }
 .sup-grupo-topo svg.aberto { transform: rotate(180deg); }
 button.sup-grupo-topo { padding-bottom: 8px; }
 button.sup-grupo-topo:hover span { text-decoration: underline; text-underline-offset: 3px; }
-.sup-grupo-dica { margin: -4px 4px 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
-
-/* cartão: quem, o que fazer, por quê e o que a pessoa disse */
-.sup-cartao { flex: none; display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
-  transition: border-color .15s, box-shadow .15s; }
-.sup-cartao:hover { border-color: var(--line-2); }
-.sup-cartao.vez { border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave); }
-.sup-cartao.on { border-color: var(--info); box-shadow: 0 0 0 3px var(--info-soft); }
-.sup-cartao-marca { font-size: 13px; font-weight: 600; line-height: 1.1; color: var(--brand-700); }
-.sup-cartao.on .sup-cartao-marca { color: var(--info); }
-.sup-cartao-topo { display: flex; align-items: baseline; gap: 10px; }
-.sup-cartao-topo b { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sup-espera { flex: none; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.sup-fazer { display: flex; align-items: center; gap: 10px; }
-.sup-fazer-ic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--acento-suave); color: var(--brand-700); }
-.sup-fazer b { display: block; font-size: 14.5px; font-weight: 650; line-height: 1.3; color: var(--ink); }
-.sup-fazer small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
-.g-risco .sup-fazer-ic { background: var(--bad-soft); color: var(--bad); }
-.sup-fazer.calmo .sup-fazer-ic { background: var(--surface-3); color: var(--ink-3); }
-.sup-fazer.calmo b { font-weight: 600; color: var(--ink-2); }
-.sup-fala { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
-.sup-fala small { display: block; margin-top: 3px; font-size: 12px; color: var(--ink-3); }
-.sup-nota { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
-.sup-nota svg { flex: none; margin-top: 2px; }
-.sup-nota.fechando { padding: 7px 10px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-weight: 500; }
-.sup-nota.equipe { color: var(--info); }
-.sup-telefone { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
-  font-size: 13.5px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; text-align: left; text-decoration: none; white-space: nowrap; }
+/* cartão: o do Ao vivo, com o que fazer agora e há quanto tempo a pessoa espera */
+.aov-cartao.vez { border-color: var(--acento); box-shadow: 0 0 0 2px var(--acento-suave); }
+.aov-cartao.vez footer button:last-child { background: var(--acento-suave); color: var(--acento-texto); }
+.g-risco .aov-cartao { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.sup-espera { align-self: flex-start; flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 600; line-height: 1.5; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sup-espera.muita { color: var(--bad); }
+.compacto .aov-cartao .aov-tag.t-prazo { background: var(--warn); }
+.compacto .aov-cartao .aov-tag.t-modelo { background: var(--surface-3); color: var(--ink-2); }
+.sup-acao { display: flex; align-items: flex-start; gap: 7px; margin: 0; padding: 5px 8px; border-radius: 7px; background: color-mix(in srgb, var(--e) 9%, var(--surface)); color: var(--ink); }
+.sup-acao svg { flex: none; margin-top: 1px; color: var(--e); }
+.sup-acao span { min-width: 0; }
+.sup-acao b { display: block; font-size: 12px; font-weight: 600; line-height: 1.35; }
+.sup-acao small { display: block; font-size: 11px; line-height: 1.35; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sup-acao.risco { background: var(--bad-soft); } .sup-acao.risco :is(svg, b) { color: var(--bad); }
+.sup-acao.calmo { background: var(--surface-2); } .sup-acao.calmo :is(svg, b) { color: var(--ink-2); }
+.compacto .aov-cartao footer .sup-mais-bt { padding: 0 6px; background: transparent; color: var(--ink-3); }
+.sup-telefone { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  font-size: 12px; font-weight: 600; color: var(--ink); text-align: left; white-space: nowrap; }
 .sup-telefone:hover { background: var(--surface-2); }
 .sup-telefone > svg { color: var(--ink-3); }
 .sup-telefone span { flex: 1; }
-.sup-telefone em { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-style: normal; font-weight: 500; color: var(--ink-3); }
-.sup-faltam { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
-.sup-cartao footer { display: flex; align-items: center; gap: 6px; }
-.sup-resolvi { flex: none; white-space: nowrap; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
-.sup-resolvi:hover { background: var(--surface-2); color: var(--ink); }
-.sup-cartao footer .btn { flex: none; margin-left: auto; }
-.sup-resolvi:first-child { margin-left: -8px; }
-.sup-resolvi svg { display: inline; vertical-align: -2px; transition: transform .15s; }
-.sup-resolvi svg.aberto { transform: rotate(180deg); }
+.sup-telefone em { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-style: normal; font-weight: 500; color: var(--ink-3); }
+/* quem está atendendo: uma cor por pessoa na barra e nas pílulas */
+.sup-p0 { --e: #2457c5; } .sup-p1 { --e: #0e7c86; } .sup-p2 { --e: #8e44ad; } .sup-p3 { --e: #d9731a; } .sup-p4 { --e: #067a2b; } .sup-p5 { --e: #b98a0c; }
+.sup-painel .sup-recado > span { white-space: normal; font-size: 12px; line-height: 1.35; }
+.sup-topo + .aov-funil2 { padding-top: 1px; }
+
 /* "Mais": lembrar depois ou devolver para a IA */
-.sup-mais { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.sup-mais { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11.5px; line-height: 1.4; color: var(--ink-2); }
+.sup-mais .btn { height: 26px; padding: 0 8px; font-size: 11.5px; }
 .sup-mais > div { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* uma pessoa em uma linha: busca em outras conversas e quem já foi resolvido */
-.sup-linha { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.sup-linha { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .sup-linha > span { flex: 1; min-width: 0; }
 .sup-linha b, .sup-linha small { display: block; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sup-linha b { font-size: 13.5px; font-weight: 600; color: var(--ink); }
-.sup-linha small { font-size: 12.5px; color: var(--ink-2); }
+.sup-linha b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.sup-linha small { font-size: 11.5px; color: var(--ink-2); }
 .sup-linha .btn { flex: none; }
 
 /* leva aos contratos parados, entre quem é de agora e quem ficou para trás */
-.sup-atalho { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
-  font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--ink-2); text-align: left; }
+.sup-atalho { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--ink-2); text-align: left; }
 .sup-atalho:hover { border-color: var(--line-2); color: var(--ink); }
 .sup-atalho span { flex: 1; }
 .sup-atalho svg { flex: none; color: var(--ink-3); }
-
-/* o que já sabemos do caso (só no cartão da conversa aberta) */
-.sup-caso { display: flex; flex-direction: column; gap: 5px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; line-height: 1.4; }
-.sup-caso > b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
-.sup-caso > b:not(:first-child) { margin-top: 5px; }
-.sup-caso small, .sup-caso p { margin: 0; color: var(--ink-2); }
-.sup-caso dl { display: flex; flex-direction: column; gap: 3px; margin: 0; }
-.sup-caso dl div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; }
-.sup-caso dt { color: var(--ink-3); }
-.sup-caso dd { margin: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
 
 /* nada para fazer */
 .sup-em-dia { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 44px 24px 28px; text-align: center; }
@@ -157,16 +182,39 @@ button.sup-grupo-topo:hover span { text-decoration: underline; text-underline-of
 .sup-faixa-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sup-faixa-t b { margin-left: 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .sup-faixa .btn { flex: none; }
-.sup-faixa .sup-telefone { flex: none; width: auto; padding: 5px 10px; }
 .sup-faixa.saiu { border-color: transparent; background: var(--acento-suave); color: var(--acento-texto); }
 
 /* pé: como a lista funciona, ou o recado de quem acabou de sair */
-.sup-pe { flex: none; margin: 0; padding: 9px 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); }
+.sup-pe { flex: none; margin: 0; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.4; color: var(--ink-3); }
 .sup-recado { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-top: 1px solid var(--line); background: var(--acento-suave); color: var(--acento-texto); font-size: 13px; }
 :is(.sup-recado, .sup-faixa.saiu) > svg { flex: none; }
 :is(.sup-recado, .sup-faixa.saiu) > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :is(.sup-recado, .sup-faixa.saiu) > button:not(.btn) { flex: none; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 :is(.sup-recado, .sup-faixa.saiu) > button:not(.btn):hover { background: rgb(0 0 0 / .05); }
+
+/* a conversa na hora do clique, enquanto a tela da plataforma abre por trás (componentes/ConversaAbrindo.tsx) */
+.sup-abrindo { position: absolute; inset: 0; z-index: 10; display: flex; background: var(--surface); overflow: hidden; }
+.sup-abrindo-barra { position: absolute; z-index: 3; left: 0; right: 0; top: 0; height: 3px; overflow: hidden; background: var(--acento-suave); }
+.sup-abrindo-barra::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: 99px; background: var(--brand); animation: sup-corre 1.1s ease-in-out infinite; }
+@keyframes sup-corre { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.sup-abrindo-lista { flex: none; width: 400px; padding: 104px 14px 0; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 24px; overflow: hidden; }
+.sup-abrindo-lista span { display: grid; grid-template-columns: 40px 1fr; gap: 8px 12px; }
+.sup-abrindo-lista i { grid-row: span 2; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-3); }
+.sup-abrindo-lista b { height: 10px; border-radius: 6px; background: var(--surface-3); width: 60%; align-self: center; } .sup-abrindo-lista b:last-child { width: 85%; background: var(--surface-2); }
+.sup-abrindo section { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface-2); }
+.sup-abrindo header { flex: none; display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 15px; }
+.sup-abrindo header span { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--surface-3); color: var(--ink-2); font-weight: 600; }
+.sup-abrindo header b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sup-abrindo-falas { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 18px 28px; }
+.sup-abrindo-falas p { align-self: flex-end; max-width: min(560px, 74%); margin: 0; padding: 9px 13px; border-radius: 12px; background: #e3f7e9; font-size: 14px; line-height: 1.45; color: var(--ink);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.sup-abrindo-falas p:first-child { margin-top: auto; }
+.sup-abrindo-falas p.do-lead { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); }
+.sup-abrindo-falas small { display: block; margin-top: 3px; font-size: 11px; color: var(--ink-3); text-align: right; }
+.sup-abrindo footer { flex: none; margin: 12px 24px 16px; padding: 12px 18px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); font-size: 13.5px; color: var(--ink-3); }
+@media (max-width: 1100px) { .sup-abrindo-lista { display: none; } }
+/* tela que costuma abrir na hora: o carregamento só aparece se demorar */
+.lc-espera-curta { animation: sup-dica .2s .35s both; }
 
 /* celular: o trilho vira uma faixa em cima da conversa, com os mesmos nomes */
 @media (max-width: 700px) {
@@ -179,9 +227,10 @@ button.sup-grupo-topo:hover span { text-decoration: underline; text-underline-of
   .sup-i.on .sup-i-t { font-weight: 600; }
   .sup-sep, .sup-resto, .sup-i.on::before, .lc-tela-lawchat-cheia.aov-central:has(> .sup-trilho) > .aov-encaixe { display: none; }
   /* dedo no lugar do mouse: nada menor que 40 px */
-  .sup-painel :is(.btn, .sup-telefone, .sup-resolvi), .sup-faixa :is(.btn, .sup-telefone, .sup-resolvi), .sup-recado button { min-height: 40px; }
+  .sup-painel :is(.btn, .sup-telefone, footer button), .sup-faixa .btn, .sup-recado button { min-height: 40px; }
   .sup-topo .btn { min-width: 40px; justify-content: center; }
-  .sup-busca { height: 42px; }
+  .compacto .sup-busca { height: 42px; }
+  .aov-pop-lado.compacto { width: calc(100vw - 16px); }
   .sup-busca button { width: 34px; height: 40px; }
   .sup-faixa { position: static; flex-wrap: wrap; height: auto; margin: 8px 8px 0; padding: 8px 10px; }
   .sup-faixa-t { flex-basis: 100%; }

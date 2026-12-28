@@ -226,6 +226,21 @@ class HelenaConta:
             "tipo_canal_helena": canal.get("type") or None, "provedor": canal.get("provider") or None,
         }
 
+    async def em_atendimento(self, max_paginas: int = 10) -> tuple[dict[str, str], bool]:
+        """As conversas que alguém da equipe pegou (o "Meus" e o "Outros" da plataforma): {atendimento: id de quem atende}.
+        O segundo valor diz se a lista veio inteira. O filtro é conferido aqui também: se vier outra situação, não conta."""
+        pegas: dict[str, str] = {}
+        for pagina in range(1, max_paginas + 1):
+            dados = await self._pedir("GET", "chat/v2/session", params={"Status": "IN_PROGRESS", "PageNumber": pagina, "PageSize": 100}) or {}
+            if not isinstance(dados, dict) or not isinstance(dados.get("items"), list):
+                raise ErroHelenaApi("erro_helena", "a lista de atendimentos veio em outro formato")
+            for s in dados["items"]:
+                if s.get("id") and s.get("userId") and str(s.get("status") or "").upper() == "IN_PROGRESS":
+                    pegas[str(s["id"])] = str(s["userId"])
+            if not dados.get("hasMorePages") or not dados["items"]:
+                return pegas, True
+        return pegas, False
+
     async def ultima_do_contato(self, id_sessao: str) -> Any:
         """Hora da última mensagem que o CONTATO mandou neste atendimento (direção FROM_HUB), ou None. Mensagem Agendada:
         no número oficial a janela de 24 h fecha 24 h depois dela."""

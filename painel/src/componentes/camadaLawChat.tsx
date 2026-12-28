@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { Alerta } from "./ui";
 import { MENSAGEM_POPUP_ABERTO } from "./ControleIA";
 import { TelaEntrando, linkDaHelena } from "../telas/Atendimento";
+import { ConversaAbrindo } from "./ConversaAbrindo";
+import { buscarConversa } from "./conversasProntas";
 
 /**
  * Telas da LawChat (CRM, ajustes da conta) abertas dentro do painel, que FICAM MONTADAS depois da 1ª abertura.
@@ -28,9 +30,10 @@ const lerRecarga = () => pedidoDeRecarga;
 /**
  * Abrir a conversa de um lead direto na Central (sino do topo: "Assumir conversa"). Quem pede guarda aqui o nome do
  * lead (só para o aviso, não vai na URL) e navega para /atendimento?lead=<id_lead>. A camada, ao ver o parâmetro,
- * espera o quadro da Central estar pronto e pede um link de entrada novo com id_lead (POST /atendimento/entrar, que
- * já leva direto à conversa); o quadro troca para esse link. Sem atendimento aberto (404) ou erro: fica a Central
- * normal e um aviso para abrir a conversa na lista.
+ * espera o quadro da Central estar pronto e abre a conversa pelo endereço dela, aproveitando o login que já existe (28/12:
+ * um login novo por conversa levava alguns segundos). Enquanto abre, a tela já mostra as últimas mensagens (ConversaAbrindo).
+ * Login antigo, conversa sem endereço ou "Abrir de novo": pede um link de entrada novo (POST /atendimento/entrar com id_lead).
+ * Sem atendimento aberto (404) ou erro: fica a Central normal e um aviso para abrir a conversa na lista.
  */
 let conversaPedida: { idLead: string; nome: string } | null = null;
 export function pedirConversaNaCentral(idLead: string, nome: string) { conversaPedida = { idLead, nome }; }
@@ -95,6 +98,12 @@ const CAMINHOS: Record<string, string> = {
 let origemLawChat: string | null = null;
 let ultimaCaixa: { width: number; height: number } | null = null;
 let loginPronto = false;
+let loginEm = 0;
+/** A Central já terminou de entrar uma vez: dali em diante, clicar em outra conversa não espera a anterior acabar de abrir. */
+let centralEntrou = false;
+const LOGIN_VALE_MS = 4 * 3_600_000;
+/** A última conversa aberta pelo endereço. Pediram a mesma de novo: pode não ter aberto direito, então vai com login novo. */
+let ultimaDireta: string | null = null;
 // 12/12: a conta não tem login integrado na plataforma (a 1ª tela respondeu isso): as outras não são abertas por trás.
 let semLoginIntegrado = false;
 
@@ -141,26 +150,43 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   const leadPedido = naCentral ? new URLSearchParams(local.search).get("lead") : null;
   const central = quadros.atendimento;
   const pedidoFeito = useRef<string | null>(null);
+  const [abrindo, setAbrindo] = useState<{ id: string; nome: string } | null>(null);      // a conversa que está abrindo por trás
   useEffect(() => {
     if (!naCentral || !leadPedido || pedidoFeito.current === local.key) return;
-    if (!central || (!central.erro && !central.pronto)) return;   // espera a Central terminar de entrar
-    pedidoFeito.current = local.key;
-    const nome = conversaPedida?.idLead === leadPedido ? conversaPedida.nome : "o lead";
+    const nomePedido = conversaPedida?.idLead === leadPedido ? conversaPedida.nome : null;
+    if (LEAD_VALIDO.test(leadPedido)) setAbrindo((a) => (a?.id === leadPedido ? a : { id: leadPedido, nome: nomePedido ?? "Lead" }));
+    if (!central || (!central.erro && !central.pronto && !centralEntrou)) return;   // espera a Central terminar de entrar
+    const meu = pedidoFeito.current = local.key;
+    const nome = nomePedido ?? "o lead";
     conversaPedida = null;
     navegar("/atendimento", { replace: true });
-    const semConversa = () => toast.info(`Abra a conversa de ${nome} na lista.`);
+    const semConversa = () => { setAbrindo(null); toast.info(`Abra a conversa de ${nome} na lista.`); };
     if (!LEAD_VALIDO.test(leadPedido)) { semConversa(); return; }
     const conta = escritorio;
-    linkDaHelena(leadPedido)
-      .then((url) => setQuadros((q) => (conta === contaAtual.current && q.atendimento ? { ...q, atendimento: { ...q.atendimento, url, erro: null, pronto: false } } : q)))
-      .catch(() => { if (conta === contaAtual.current) semConversa(); });
+    setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, pronto: false } } : q));      // a conversa aparece já
+    const voltar = () => setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, pronto: true } } : q));
+    const deNovo = ultimaDireta === leadPedido;
+    ultimaDireta = null;
+    buscarConversa(conta, leadPedido)
+      .then((c) => {
+        if (!c?.sessao || deNovo || central.erro || !loginPronto || !origemLawChat || Date.now() - loginEm > LOGIN_VALE_MS) return linkDaHelena(leadPedido);
+        ultimaDireta = leadPedido;
+        return `${origemLawChat}${CAMINHOS.atendimento}/${encodeURIComponent(c.sessao)}`;
+      })
+      .then((url) => setQuadros((q) => {
+        if (conta !== contaAtual.current || !q.atendimento || pedidoFeito.current !== meu) return q;      // clicou em outra no meio: vale a última
+        const a = q.atendimento;
+        return { ...q, atendimento: { ...a, url, erro: null, pronto: false, vez: a.url === url ? a.vez + 1 : a.vez } };      // mesmo endereço: só recarrega se o quadro for outro
+      }))
+      .catch(() => { if (conta === contaAtual.current && pedidoFeito.current === meu) { voltar(); semConversa(); } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [naCentral, leadPedido, local.key, central?.pronto, central?.erro]);
 
   // Trocou de escritório: começa do zero (as telas eram da outra conta).
-  useEffect(() => { setQuadros({}); preabrir = []; origemLawChat = null; loginPronto = false; semLoginIntegrado = false; }, [escritorio]);
+  useEffect(() => { setQuadros({}); preabrir = []; origemLawChat = null; loginPronto = false; centralEntrou = false; semLoginIntegrado = false; ultimaDireta = null; setAbrindo(null); }, [escritorio]);
 
   const abrir = (codigo: string, titulo: string, estilo: CSSProperties, comLogin = false, deNovo = false) => {
+    if (codigo === "atendimento") { centralEntrou = false; if (!leadPedido) setAbrindo(null); }
     setQuadros((q) => ({ ...q, [codigo]: { codigo, titulo, estilo, url: null, erro: null, pronto: false, vez: (q[codigo]?.vez ?? 0) + 1 } }));
     if (!comLogin && loginPronto && origemLawChat && CAMINHOS[codigo]) {
       const url = origemLawChat + CAMINHOS[codigo];
@@ -181,7 +207,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     const conta = escritorio;
     pedirLink()
       .then((url) => { if (conta !== contaAtual.current) throw new OutraConta(); return url; })
-      .then((url) => { semLoginIntegrado = false; try { origemLawChat = new URL(url).origin; } catch { /* fica sem */ } return url; })
+      .then((url) => { semLoginIntegrado = false; loginEm = Date.now(); try { origemLawChat = new URL(url).origin; } catch { /* fica sem */ } return url; })
       .then((url) => setQuadros((q) => (q[codigo] ? { ...q, [codigo]: { ...q[codigo], url } } : q)))
       .catch((e) => {
         if (e instanceof OutraConta || conta !== contaAtual.current) return;
@@ -238,13 +264,14 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
               <iframe key={`${q.vez}`} title={q.titulo} src={q.url} className="border-0" style={q.estilo}
                 onLoad={(e) => {
                   loginPronto = true;
+                  const aberta = q.url;
                   const quadro = e.currentTarget;
                   // Conferência dupla do corte: reaplica o recorte ao carregar e de novo 2 s depois (a LawChat às vezes
                   // monta a tela em duas etapas); o tamanho também se reajusta sozinho com zoom e janela (vaga).
                   const reaplicar = () => { if (quadro.isConnected) Object.assign(quadro.style, q.estilo); };
                   reaplicar();
                   window.setTimeout(reaplicar, 2000);
-                  window.setTimeout(() => setQuadros((s) => (s[q.codigo] ? { ...s, [q.codigo]: { ...s[q.codigo], pronto: true } } : s)), 1200);
+                  window.setTimeout(() => { if (q.codigo === "atendimento") centralEntrou = true; setQuadros((s) => (s[q.codigo]?.url === aberta ? { ...s, [q.codigo]: { ...s[q.codigo], pronto: true } } : s)); }, 1200);
                 }}
                 allow="clipboard-read; clipboard-write; microphone; camera" referrerPolicy="no-referrer" />
             )}
@@ -253,7 +280,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
             {q.codigo === "atendimento" && q.pronto && !q.erro && !popupIA && (
               <div aria-hidden className="lc-central-cobre" style={{ width: 400, height: 38 }} />
             )}
-            {!q.pronto && <TelaEntrando titulo={`Abrindo ${q.titulo}`} />}
+            {!q.pronto && (q.codigo === "atendimento" && abrindo ? <ConversaAbrindo key={abrindo.id} escritorio={escritorio} {...abrindo} /> : <TelaEntrando titulo={`Abrindo ${q.titulo}`} />)}
             {q.pronto && ajustando && visivel && <div aria-hidden className="lc-quadro-ajustando" />}
             {q.erro && (
               <div className="absolute inset-0 grid place-items-center p-6 bg-[var(--lc-fundo-lawchat)]">

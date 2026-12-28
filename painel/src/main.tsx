@@ -25,7 +25,7 @@ const TelaAdminPlacar = lazy(() => import("./telas/AdminPlacar").then((m) => ({ 
 /** A tela Tempo real ocupa a área toda: enquanto o arquivo dela baixa, o carregamento da plataforma em vez do esqueleto. */
 function AbrindoTela() {
   if (!/\/tempo-real$/.test(window.location.pathname)) return <Carregando />;
-  return <div style={{ position: "relative", height: "calc(100dvh - 110px)" }}><TelaEntrando titulo="Abrindo o Tempo real" texto="Buscando com quem a IA está falando agora…" /></div>;
+  return <div className="lc-espera-curta" style={{ position: "relative", height: "calc(100dvh - 110px)" }}><TelaEntrando titulo="Abrindo o Tempo real" texto="Buscando com quem a IA está falando agora…" /></div>;
 }
 const TelaTempoRealDaConta = lazy(() => import("./telas/TempoRealDaConta").then((m) => ({ default: m.TelaTempoRealDaConta })));
 const TelaAdminTempoReal = lazy(() => import("./telas/AdminTempoReal").then((m) => ({ default: m.TelaAdminTempoReal })));

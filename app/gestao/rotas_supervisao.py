@@ -21,6 +21,7 @@ Não entra: caso já assinado, desqualificado ou resolvido no CRM; "ok, obrigado
 como resolvido; conversa em andamento (a equipe falou agora há pouco), por 10 minutos; quem pediu um tempo, com a IA
 desligada, até a hora que combinou; número sem agente, com o agente ainda em teste, bloqueado no filtro, da LawChat ou do
 próprio escritório.
+"Com a equipe" (28/12): quem uma pessoa assumiu na plataforma ou respondeu por último. Sai sozinho das outras abas.
 
 Só leitura do banco; as escritas são as marcas de "Já resolvi" e "Lembrar depois", no histórico (agentesia_alteracoes), sem
 tabela nova. Devolver para a IA passa pelo mesmo serviço do botão da conversa (app/ia_controle.mudar_ia).
@@ -237,6 +238,34 @@ select l.id, l.id_escritorio, l.id_agente, (l.estado = 'ativo' and {_IA_LIGADA})
    and not {lead_de_teste('l')}
  limit {LIMITE}"""
 
+# "Com a equipe": quem uma pessoa assumiu na plataforma ($3) ou quem a equipe respondeu por último.
+EQUIPE_DIAS = 3
+_SQL_EQUIPE = f"""
+with base as materialized (
+  select l.id, l.id_sessao_helena = any($3::text[]) as pega
+    from agentesia_leads l
+   where l.id_escritorio = $1::uuid and l.estado in ('ativo', 'pausado') and l.id_agente is not null
+     and (l.id_sessao_helena = any($3::text[]) or l.estado = 'pausado')
+     and greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em) >= $2::timestamptz - interval '{regra.FILA_DIAS} days'
+)
+select l.id, l.id_escritorio, l.id_agente, et.codigo as etapa, cd.fase as card, nullif(btrim(ct.nome), '') as nome,
+       ct.telefone_normalizado as telefone, l.id_sessao_helena, um.autor as ult_autor, um.enviada_em as ult_em
+  from base b
+  join agentesia_leads l on l.id = b.id
+  join agentesia_contatos ct on ct.id = l.id_contato
+  left join agentesia_agente_etapas et on et.id = l.id_etapa
+  join lateral (select m.autor, m.enviada_em from agentesia_mensagens m
+                 where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano') order by m.enviada_em desc limit 1) um on true
+  {_CARD.format(l='l')}
+ where ((b.pega and um.enviada_em >= $2::timestamptz - interval '{EQUIPE_DIAS} days')
+        or (um.autor = 'humano' and um.enviada_em >= $2::timestamptz - interval '{regra.VEZ_DO_LEAD_H} hours'))
+   and {_CHAVE_ETAPA} not in ({_codigos('desqualificado')}, {_codigos('assinado')})
+   and coalesce(cd.fase, '') not in ({_lista_sql(_CARD_RESOLVIDO)})
+   and {_SEM_ASSINADO.format(l='l')}
+   and not {lead_da_lawchat('l')}
+ order by um.enviada_em desc
+ limit {LIMITE}"""
+
 _SQL_IA_DA_CONTA = f"""select exists (select 1 from agentesia_agentes ag join agentesia_escritorios es on es.id = ag.id_escritorio
                                 where es.id = $1::uuid and {_IA_LIGADA})"""
 
@@ -305,7 +334,7 @@ def item_da_fila(r: Any, momento: datetime, esperar_ate: datetime | None = None)
     return {
         "id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"],
         "fase": fase, "grupo": grupo, "fazer": fazer, "porque": porque, "icone": regra.icone(motivo), "ligar": regra.vale_ligar(motivo),
-        "espera_desde": _iso(desde),
+        "espera_desde": _iso(desde), "ultima_em": _iso(r["ult_em"]), "ultimo_autor": r["ult_autor"],
         "ultimo_texto": regra.previa(r["fala_tipo"], r["fala_texto"], r["fala_extraida"]) if r["fala_tipo"] else None,
         "sem_resposta": r["quantas"] if r["ult_autor"] == "lead" else 0,          # mensagens do lead que ninguém respondeu
         # Número oficial do WhatsApp: depois de 24 h, a conversa só recomeça com mensagem modelo.
@@ -315,7 +344,7 @@ def item_da_fila(r: Any, momento: datetime, esperar_ate: datetime | None = None)
         "lembrete": _lembrete(r) is not None,                     # a hora que a pessoa marcou chegou
         "ia_pode": r["estado"] == "pausado" and r["ia_ligada"] and situacao_janela != "fechada" and not contato_salvo_como_cliente(r["nome"])
                    and regra.ia_pode_retomar(motivo, r["lead_em"], momento),
-        "_sessao": r["id_sessao_helena"], "_lead_em": r["lead_em"], "_concluiu_sozinha": r["concluiu_sozinha"],
+        "_sessao": r["id_sessao_helena"], "_equipe_em": r["equipe_em"], "_lead_em": r["lead_em"], "_concluiu_sozinha": r["concluiu_sozinha"],
         "_ordem": regra.ordem(grupo, fase, espera, situacao_janela == "fechando"),
     }
 
@@ -344,10 +373,23 @@ def item_do_contrato(r: Any, prog: dict[str, Any], momento: datetime, disse_que_
         parado = True
     return {
         "id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"],
+        "fase": "assinatura" if falta_assinar else "contratos", "pct": prog["pct"] if fase == prog["fase"] else None,
         "situacao": situacao, "desde": _iso(desde), "com_link": bool(r["com_link"]), "link_contrato": r["contrato_link"],
         "parado": parado, "fazer": fazer, **({"porque": porque} if porque else {}),
         "faltam": faltam, "ia_ligada": ia_ligada, "ultimo_autor": r["ult_autor"], "ultima_em": _iso(r["ult_em"]), "_horas": horas,
     }
+
+
+def item_da_equipe(r: Any, prog: dict[str, Any]) -> dict[str, Any]:
+    """Quem já está com uma pessoa e não espera resposta (quem espera vem da fila, com o "espera_desde")."""
+    fase = regra.fase_de_verdade(prog["fase"], r["card"])
+    return {"id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"], "fase": fase, **_andamento(fase, prog),
+            "espera_desde": None, "ultimo_autor": r["ult_autor"], "ultima_em": _iso(r["ult_em"]), "_sessao": r["id_sessao_helena"]}
+
+
+def _andamento(fase: str, prog: dict[str, Any]) -> dict[str, Any]:
+    """O % e o que falta na etapa. A equipe já passou da etapa da IA: o que a IA não sabe não quer dizer que falta."""
+    return {"pct": prog["pct"], "faltam": prog["faltam"]} if fase == prog["fase"] else {"pct": None, "faltam": []}
 
 
 def _no_placar(id_lead: Any) -> str | None:
@@ -403,26 +445,56 @@ async def _ler(pool: Any, id_escritorio: str) -> dict[str, Any]:
     fila.sort(key=lambda i: i["_ordem"])
     resolvidos.sort(key=lambda i: i["resolvido_em"], reverse=True)
     lembrados.sort(key=lambda i: i["lembrar_ate"])
-    fatos, agentes, zapsign = await _contexto_dos_leads(pool, [r for r, _ in linhas_k]) if linhas_k else ({}, {}, {})
+    pegas = _pegas(id_escritorio, momento)
+    fora = {i["id"] for i in (*resolvidos, *lembrados)}
+    linhas_e = [r for r in await pool.fetch(_SQL_EQUIPE, id_escritorio, momento, list(pegas))
+                if str(r["id"]) not in fora and _no_placar(r["id"]) != "fechado" and not contato_salvo_como_cliente(r["nome"])]
+    da_fila = {str(r["id"]): r for r in linhas_f}
+    na_lista = [da_fila[i["id"]] for i in fila if i["grupo"] != "antigo"]
+    todas = [r for r, _ in linhas_k] + na_lista + linhas_e
+    fatos, agentes, zapsign = await _contexto_dos_leads(pool, todas) if todas else ({}, {}, {})
+    for i in fila:
+        i.update(_andamento(i["fase"], _progresso(da_fila[i["id"]], fatos, agentes, zapsign)) if i["grupo"] != "antigo" else {"pct": None, "faltam": []})
+    ja = {i["id"] for i in fila}
+    equipe = [item_da_equipe(r, _progresso(r, fatos, agentes, zapsign)) for r in linhas_e if str(r["id"]) not in ja]
     contratos = [item_do_contrato(r, _progresso(r, fatos, agentes, zapsign), momento, placar == "conversa", esperar.get(r["id"]), r["id"] in recusou)
                  for r, placar in linhas_k]
     # Falta assinar primeiro. Em cada parte: quem já passou das 4 h, do mais recente para o mais antigo; depois os de agora.
     contratos.sort(key=lambda c: (c["situacao"] != "falta_assinar", not c["parado"], c["_horas"]))
-    return {"fila": fila, "resolvidos": resolvidos, "lembrados": lembrados, "contratos": contratos, "momento": momento,
+    return {"fila": fila, "resolvidos": resolvidos, "lembrados": lembrados, "contratos": contratos, "equipe": equipe, "momento": momento,
             "ia_ligada": bool(await pool.fetchval(_SQL_IA_DA_CONTA, id_escritorio))}
 
 
 # ------------------------------------------------------------------ a conversa na plataforma (já encerrada? com quem está?)
-# A equipe encerra a conversa por lá e o nosso banco não fica sabendo. Uma leitura por conversa da fila, em segundo plano:
-# até 25 por vez, 3 ao mesmo tempo, no máximo uma rodada por minuto por conta (a plataforma permite 1.000 a cada 5 min, e
-# quem responde o lead usa a mesma cota). Erro ou limite: espera 10 min e a lista segue só com o banco.
-POR_RODADA, JUNTOS, ENTRE_RODADAS_S, VALE_S, DESCANSO_S = 25, 3, 60.0, 600.0, 600.0
+# A equipe assume, transfere e encerra a conversa por lá, e o nosso banco não fica sabendo. Em segundo plano, enquanto alguém
+# está com a tela aberta, a cada 30 s por conta: a lista de quem está em atendimento (o "Meus" e o "Outros" de lá, 100 por
+# página) e, das conversas da fila, 12 por vez para saber quais foram encerradas. A plataforma permite 1.000 leituras a cada
+# 5 min, e quem responde o lead usa a mesma cota. Erro ou limite: espera 10 min e a lista segue só com o banco.
+POR_RODADA, JUNTOS, ENTRE_RODADAS_S, VALE_S, DESCANSO_S = 12, 3, 30.0, 600.0, 600.0
+PEGAS_VALE_S = 300.0             # ninguém olhou a tela nesse tempo: a lista de antes não vale mais
+ABERTA_VALE_S = 8.0              # a conversa que a pessoa abriu por aqui é conferida na hora
 _ENCERRADA = ("COMPLETED", "CLOSED", "FINISHED", "CANCELED", "CANCELLED")
 _NUNCA = datetime.min.replace(tzinfo=timezone.utc)
 _conversas: dict[str, tuple[datetime, bool, str | None]] = {}       # atendimento -> (lida em, encerrada, id de quem atende)
+_atendendo: dict[str, tuple[datetime, dict[str, str], bool]] = {}    # conta -> (lida em, {atendimento: quem atende}, veio inteira)
 _proxima_rodada: dict[str, float] = {}
+_sem_lista: dict[str, float] = {}
 _tarefas: set[Any] = set()
 _nomes_da_equipe = CacheCurto(300)
+
+
+def _pegas(id_escritorio: str, momento: datetime) -> dict[str, str]:
+    lida = _atendendo.get(id_escritorio)
+    return lida[1] if lida and (momento - lida[0]).total_seconds() < PEGAS_VALE_S else {}
+
+
+def _com_quem(id_escritorio: str, id_sessao: str, momento: datetime) -> str | None:
+    """Quem está com a conversa na plataforma, pela leitura mais nova (a da lista ou a da própria conversa)."""
+    lida, lista = _conversas.get(id_sessao), _atendendo.get(id_escritorio)
+    if lista and (momento - lista[0]).total_seconds() < PEGAS_VALE_S and (lida is None or lista[0] >= lida[0]):
+        if id_sessao in lista[1] or lista[2]:
+            return lista[1].get(id_sessao)
+    return lida[2] if lida else None
 
 
 def _a_conferir(fila: list[dict[str, Any]], momento: datetime) -> list[str]:
@@ -436,7 +508,7 @@ def _a_conferir(fila: list[dict[str, Any]], momento: datetime) -> list[str]:
     return sorted(saida, key=saida.__getitem__)[:POR_RODADA]
 
 
-async def _conferir(pedido: Request, id_escritorio: str, sessoes: list[str]) -> None:
+async def _conferir(pedido: Request, id_escritorio: str, sessoes: list[str], com_lista: bool = True) -> None:
     from app.canal.helena_conta import ErroHelenaApi, HelenaConta
 
     def descansar() -> None:
@@ -444,7 +516,7 @@ async def _conferir(pedido: Request, id_escritorio: str, sessoes: list[str]) -> 
 
     async def uma(helena: Any, vez: asyncio.Semaphore, id_sessao: str) -> None:
         async with vez:
-            if _proxima_rodada[id_escritorio] > time.monotonic() + ENTRE_RODADAS_S:
+            if _proxima_rodada.get(id_escritorio, 0.0) > time.monotonic() + ENTRE_RODADAS_S:
                 return                                           # outra leitura desta rodada já pediu descanso
             try:
                 dados = await helena.sessao_completa(id_sessao)
@@ -453,7 +525,21 @@ async def _conferir(pedido: Request, id_escritorio: str, sessoes: list[str]) -> 
                     descansar()
                     return
                 dados = {}                                       # conversa apagada por lá: não há o que mostrar dela
-            _conversas[id_sessao] = (agora(), str(dados.get("status") or "").upper() in _ENCERRADA, dados.get("id_usuario"))
+            situacao = str(dados.get("status") or "").upper()
+            # Pendente com nome de alguém ainda é "Novos" na plataforma: só conta quem começou a atender.
+            _conversas[id_sessao] = (agora(), situacao in _ENCERRADA, dados.get("id_usuario") if situacao == "IN_PROGRESS" else None)
+
+    async def lista(helena: Any) -> None:
+        try:
+            pegas, inteira = await helena.em_atendimento()
+        except ErroHelenaApi as erro:
+            # Sem a lista, vale a leitura de cada conversa. Fica no log (Superadmin › Logs), uma vez por descanso.
+            _sem_lista[id_escritorio] = time.monotonic() + DESCANSO_S
+            from app.gestao import log_plataforma
+            await log_plataforma.registrar(pedido, funcao="supervisao.em_atendimento", ctx=None, id_escritorio=id_escritorio, status="erro",
+                                           rotulo="Não deu para ler quem está atendendo na plataforma", erro=erro.motivo)
+            return
+        _atendendo[id_escritorio] = (agora(), pegas, inteira)
 
     try:
         repo = _repo(pedido)
@@ -466,6 +552,8 @@ async def _conferir(pedido: Request, id_escritorio: str, sessoes: list[str]) -> 
                 del _conversas[velha]
         async with httpx.AsyncClient(timeout=8) as http:
             helena, vez = HelenaConta(token, pedido.app.state.cfg.helena_url, http=http), asyncio.Semaphore(JUNTOS)
+            if com_lista and _sem_lista.get(id_escritorio, 0.0) <= time.monotonic():
+                await lista(helena)
             await asyncio.gather(*(uma(helena, vez, s) for s in sessoes))
     except Exception:  # noqa: BLE001 - é um complemento: a lista continua valendo só com o banco
         descansar()
@@ -476,12 +564,24 @@ def _conferir_em_fundo(pedido: Request, id_escritorio: str, fila: list[dict[str,
     if _proxima_rodada.get(id_escritorio, 0.0) > time.monotonic():
         return
     sessoes = _a_conferir(fila, momento)
-    if not sessoes:
-        return
     _proxima_rodada[id_escritorio] = time.monotonic() + ENTRE_RODADAS_S
     tarefa = asyncio.ensure_future(_conferir(pedido, id_escritorio, sessoes))
     _tarefas.add(tarefa)                                         # sem isto o coletor de lixo pode matar a tarefa no meio
     tarefa.add_done_callback(_tarefas.discard)
+
+
+async def _conferir_aberta(pedido: Request, pool: Any, id_escritorio: str, id_lead: str, momento: datetime) -> None:
+    """A pessoa abriu esta conversa por aqui: confere na hora se ela assumiu ou encerrou, para a lista andar junto."""
+    if not _UUID.fullmatch(id_lead) or _proxima_rodada.get(id_escritorio, 0.0) > time.monotonic() + ENTRE_RODADAS_S:
+        return
+    sessao = await pool.fetchval("select id_sessao_helena from agentesia_leads where id = $1::uuid and id_escritorio = $2::uuid", id_lead, id_escritorio)
+    lida = _conversas.get(sessao or "")
+    if not sessao or (lida and (momento - lida[0]).total_seconds() < ABERTA_VALE_S):
+        return
+    try:
+        await asyncio.wait_for(_conferir(pedido, id_escritorio, [sessao], com_lista=False), 3)
+    except asyncio.TimeoutError:
+        pass
 
 
 async def _nomes(pool: Any, id_escritorio: str) -> dict[str, tuple[str, str]]:
@@ -494,22 +594,30 @@ async def _nomes(pool: Any, id_escritorio: str) -> dict[str, tuple[str, str]]:
 
 async def _com_a_plataforma(pool: Any, id_escritorio: str, fila: list[dict[str, Any]], id_usuario: Any) -> list[dict[str, Any]]:
     """Junta o que já foi lido por lá: conversa encerrada sai da conta (grupo próprio, recolhido) e o nome de quem atende."""
-    if not any(i["_sessao"] in _conversas for i in fila):
+    momento = agora()
+    if not any(i["_sessao"] in _conversas for i in fila) and not _pegas(id_escritorio, momento):
         return fila
     nomes = await _nomes(pool, id_escritorio)
     saida = []
     for i in fila:
+        if i["_sessao"]:
+            pegou = _com_quem(id_escritorio, i["_sessao"], momento)
+            quem, nome = nomes.get(pegou or "", (None, None))
+            i = {**i, "atendente": nome, "alguem_pegou": bool(pegou), "com_voce": quem is not None and quem == str(id_usuario)}
         lida = _conversas.get(i["_sessao"] or "")
-        if lida:
+        if lida and i.get("grupo") not in (None, "risco", "antigo") and lida[1] and not i["alguem_pegou"]:
             # O lead escreveu depois da leitura: a plataforma reabre a conversa sozinha, então ela não vale mais como encerrada.
             # E a que o próprio sistema concluiu (24 h sem o lead falar) não foi ninguém que encerrou.
-            encerrada = lida[1] and not i["_concluiu_sozinha"] and not (i["_lead_em"] and i["_lead_em"] > lida[0])
-            quem, nome = nomes.get(lida[2] or "", (None, None))
-            i = {**i, "atendente": nome, "alguem_pegou": bool(lida[2]), "com_voce": quem is not None and quem == str(id_usuario)}
-            if encerrada and i["grupo"] not in ("risco", "antigo"):
+            if not i["_concluiu_sozinha"] and not (i["_lead_em"] and i["_lead_em"] > lida[0]):
                 i["grupo"] = "encerrada"
         saida.append(i)
     return saida
+
+
+def _foi_para_a_equipe(i: dict[str, Any]) -> bool:
+    """Alguém assumiu a conversa: sai de "Fale agora" e vai para "Com a equipe" (dono, 28/12). Quem deu sinal de risco à vida
+    só sai depois que uma pessoa falar com ele."""
+    return bool(i.get("alguem_pegou")) and i["grupo"] not in ("antigo", "encerrada") and (i["grupo"] != "risco" or i["_equipe_em"] is not None)
 
 
 # ------------------------------------------------------------------ rotas
@@ -552,27 +660,68 @@ def _publico(item: dict[str, Any]) -> dict[str, Any]:
 
 
 @api.get("")
-async def supervisao(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+async def supervisao(pedido: Request, aberto: str = "", ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """`aberto`: o lead que a pessoa abriu por aqui."""
     pool = await _so_se_disponivel(pedido, ctx)
     esc = ctx.escritorio()
+    if aberto:
+        await _conferir_aberta(pedido, pool, esc, aberto, agora())
     lido = await _CACHE.obter(esc, lambda: _ler(pool, esc))
     _conferir_em_fundo(pedido, esc, lido["fila"], lido["momento"])
     fila = await _com_a_plataforma(pool, esc, lido["fila"], ctx.id_usuario)
+    # Cada lead fica numa aba só: quem está com uma pessoa sai das outras.
+    esperando = [i for i in fila if _foi_para_a_equipe(i)]
+    fila = [i for i in fila if not _foi_para_a_equipe(i)]
+    equipe = sorted(esperando, key=lambda i: i["espera_desde"] or "") + await _com_a_plataforma(pool, esc, lido["equipe"], ctx.id_usuario)
+    com_pessoa = {i["id"] for i in equipe}
     na_fila = {i["id"]: i for i in fila if i["grupo"] not in ("antigo", "encerrada")}
     conta = {g: sum(1 for i in fila if i["grupo"] == g) for g in (*regra.GRUPOS, "encerrada")}
     antigos = [i for i in fila if i["grupo"] == "antigo"][:MAX_ANTIGOS]
     # Quem também está em "Fale agora" diz a mesma coisa nas duas listas.
     contratos = [{**_publico(c), "na_fila": c["id"] in na_fila,
                   **({"fazer": na_fila[c["id"]]["fazer"], "porque": na_fila[c["id"]]["porque"], "parado": True} if c["id"] in na_fila else {})}
-                 for c in lido["contratos"]]
+                 for c in lido["contratos"] if c["id"] not in com_pessoa]
     return {
         "ia_ligada": lido["ia_ligada"],
         "fila": [_publico(i) for i in fila if i["grupo"] != "antigo"], "antigos": [_publico(i) for i in antigos],
+        "equipe": [_publico(i) for i in equipe],
         "resolvidos": lido["resolvidos"], "lembrados": lido["lembrados"], "contratos": contratos,
-        "numeros": {**conta, "agora": sum(conta[g] for g in regra.DE_AGORA), "esperando": len(na_fila),
+        "numeros": {**conta, "agora": sum(conta[g] for g in regra.DE_AGORA), "esperando": len(na_fila), "equipe": len(equipe),
                     "falta_assinar": sum(1 for c in contratos if c["situacao"] == "falta_assinar"),
                     "faltam_dados": sum(1 for c in contratos if c["situacao"] == "faltam_dados")},
     }
+
+
+# ------------------------------------------------------------------ as últimas mensagens, para a conversa aparecer na hora do clique
+# A tela da plataforma leva alguns segundos para abrir. O navegador guarda (só em memória) as últimas mensagens dos primeiros
+# leads de cada aba e mostra na hora, enquanto a conversa abre por trás. Abrir a conversa de verdade por antecipação não dá:
+# a plataforma marcaria tudo como lido.
+CONVERSAS_POR_VEZ, MENSAGENS_POR_CONVERSA = 15, 20
+_SQL_ULTIMAS = f"""
+select l.id, l.id_sessao_helena, m.autor, m.tipo, m.texto, m.texto_extraido, m.enviada_em
+  from agentesia_leads l
+  left join lateral (select x.autor, x.tipo, x.texto, x.texto_extraido, x.enviada_em from agentesia_mensagens x
+                      where x.id_lead = l.id and x.autor in ('lead', 'ia', 'humano') order by x.enviada_em desc limit {MENSAGENS_POR_CONVERSA}) m on true
+ where l.id = any($1::uuid[]) and l.id_escritorio = $2::uuid
+ order by l.id, m.enviada_em"""
+
+
+class Conversas(BaseModel):
+    ids: list[str]
+
+
+@api.post("/conversas")
+async def conversas(dados: Conversas, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    pool = await _so_se_disponivel(pedido, ctx)
+    ids = [i for i in dict.fromkeys(dados.ids) if _UUID.fullmatch(i)][:CONVERSAS_POR_VEZ]
+    saida: dict[str, Any] = {}
+    for r in await pool.fetch(_SQL_ULTIMAS, ids, ctx.escritorio()) if ids else []:
+        sessao = str(r["id_sessao_helena"] or "")
+        c = saida.setdefault(str(r["id"]), {"sessao": sessao if re.fullmatch(r"[0-9A-Za-z-]{1,64}", sessao) else None, "mensagens": []})
+        if r["autor"]:
+            texto = (r["texto"] or "").strip()[:1500] if (r["tipo"] or "texto") == "texto" else regra.previa(r["tipo"], r["texto"], r["texto_extraido"], 600)
+            c["mensagens"].append({"autor": r["autor"], "texto": texto, "em": _iso(r["enviada_em"])})
+    return {"conversas": saida}
 
 
 # ------------------------------------------------------------------ busca: qualquer lead da conta e onde ele está

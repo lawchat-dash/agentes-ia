@@ -280,6 +280,8 @@ def _sem_restos(monkeypatch):
     monkeypatch.setenv("AGENTESIA_SUPERVISAO_NOVA", "0")
     monkeypatch.setattr(rotas_supervisao, "_conversas", {})
     monkeypatch.setattr(rotas_supervisao, "_proxima_rodada", {})
+    monkeypatch.setattr(rotas_supervisao, "_atendendo", {})
+    monkeypatch.setattr(rotas_supervisao, "_sem_lista", {})
 
 
 async def _preparar(ambiente, **kwargs):  # noqa: F811
@@ -331,7 +333,8 @@ async def test_quem_entra_na_lista_e_em_que_ordem(ambiente):  # noqa: F811
     d = r.json()
     assert [i["id"] for i in d["fila"]] == [contrato, ligacao, desligada, proposta, ia_quieta, atrasado], [(i["nome"], i["grupo"]) for i in d["fila"]]
     assert [i["id"] for i in d["antigos"]] == [antigo]
-    assert d["numeros"] == {"risco": 0, "perto": 1, "hoje": 4, "atrasado": 1, "antigo": 1, "encerrada": 0, "agora": 5, "esperando": 6,
+    assert [i["nome"] for i in d["equipe"]] == ["Equipe respondeu"] and d["equipe"][0]["espera_desde"] is None      # respondeu: muda de aba sozinho
+    assert d["numeros"] == {"risco": 0, "perto": 1, "hoje": 4, "atrasado": 1, "antigo": 1, "encerrada": 0, "agora": 5, "esperando": 6, "equipe": 1,
                             "falta_assinar": 1, "faltam_dados": 0}
     por = {i["id"]: i for i in d["fila"]}
     assert por[ligacao]["fazer"] == "Ligue para o lead" and por[ligacao]["sem_resposta"] == 0       # a última fala foi da IA
@@ -576,10 +579,10 @@ async def test_contratos_que_ainda_nao_fecharam(ambiente):  # noqa: F811
     d = (await cliente.get("/api/supervisao", headers=h)).json()
     por = {k["id"]: k for k in d["contratos"]}
     assert [i["id"] for i in d["fila"]] == [travado]
-    assert por[falado]["fazer"] == "Espere a resposta" and not por[falado]["parado"] and por[falado]["ultimo_autor"] == "humano"
+    assert falado not in por and [i["id"] for i in d["equipe"]] == [falado]
     assert por[travado]["na_fila"] and por[travado]["parado"] and por[travado]["fazer"] == d["fila"][0]["fazer"] == "Ajude a assinar o contrato"
     assert por[travado]["porque"] == d["fila"][0]["porque"] and "porque" not in por[recente]
-    assert [k["id"] for k in d["contratos"]] == [travado, parado, morto, recente, falado, dados]
+    assert [k["id"] for k in d["contratos"]] == [travado, parado, morto, recente, dados]
     assert (por[morto]["fazer"], por[morto]["porque"]) == ("Faça outro contrato e envie", "O contrato enviado não vale mais")
     assert por[parado]["parado"] and "ajuda para assinar" in por[parado]["fazer"] and por[parado]["com_link"]
     assert not por[recente]["parado"] and por[recente]["fazer"] == "A IA está acompanhando"
@@ -587,7 +590,7 @@ async def test_contratos_que_ainda_nao_fecharam(ambiente):  # noqa: F811
     assert por[parado]["link_contrato"] == d["fila"][0]["link_contrato"] == "https://exemplo/c"
     assert por[morto]["link_contrato"] is None and por[dados]["link_contrato"] is None
     assert por[dados]["situacao"] == "faltam_dados" and por[dados]["faltam"] and por[dados]["na_fila"] is False
-    assert (d["numeros"]["falta_assinar"], d["numeros"]["faltam_dados"]) == (5, 1)
+    assert (d["numeros"]["falta_assinar"], d["numeros"]["faltam_dados"]) == (4, 1)
 
 
 @pg
@@ -830,7 +833,13 @@ async def test_conversa_encerrada_na_plataforma_e_quem_esta_atendendo(ambiente, 
     k = await c.lead("Contrato não saiu", [(27 * H, "lead", "pode fazer"), (26 * H, "ia", "vou preparar")], etapa="coleta_dados", sessao=do_sistema)
     await c.contrato(k, "erro", 26 * H, causa="modelo")
     await c.evento(k, conclusao.EVENTO, 2 * H)
-    lidas = []
+    k_ia = await c.lead("IA e a Paula", [(50, "lead", "oi"), (49, "ia", "olá")], sessao="sessao-da-ia")
+    lidas, pegas = [], {com_paula: paula, "sessao-da-ia": paula, "de-um-cliente-antigo": paula}
+
+    async def em_atendimento(self):
+        return dict(pegas), True
+
+    monkeypatch.setattr(helena_conta.HelenaConta, "em_atendimento", em_atendimento)
 
     async def sessao_completa(self, id_sessao):
         lidas.append(id_sessao)
@@ -844,12 +853,17 @@ async def test_conversa_encerrada_na_plataforma_e_quem_esta_atendendo(ambiente, 
     assert [i["id"] for i in d["fila"]] == [k, a, b, s] and d["numeros"]["encerrada"] == 0
     await _esperar_conferencia()
     assert sorted(lidas) == sorted([encerrada, com_paula, sem_ninguem, do_sistema])
+    rotas_supervisao._CACHE.limpar()
     d = await _ver(cliente, h)
     por = {i["id"]: i for i in d["fila"]}
-    assert por[a]["grupo"] == "encerrada" and por[b]["atendente"] == "Paula" and por[b]["alguem_pegou"] and not por[b]["com_voce"]
+    # Quem a Paula assumiu saiu de "Fale agora" e foi para "Com a equipe": primeiro quem espera resposta dela.
+    assert [i["id"] for i in d["equipe"]] == [b, k_ia] and b not in por
+    com = {i["id"]: i for i in d["equipe"]}
+    assert com[b]["atendente"] == "Paula" and com[b]["espera_desde"] and not com[b]["com_voce"] and com[k_ia]["espera_desde"] is None
+    assert por[a]["grupo"] == "encerrada"
     assert por[s]["atendente"] is None and not por[s]["alguem_pegou"]
     assert por[k]["grupo"] == "perto" and por[k]["fazer"] == "Faça o contrato e envie"
-    assert (d["numeros"]["encerrada"], d["numeros"]["esperando"], d["numeros"]["agora"]) == (1, 3, 3)
+    assert (d["numeros"]["encerrada"], d["numeros"]["esperando"], d["numeros"]["agora"]) == (1, 2, 2)
     # Não lê de novo a cada atualização da tela.
     rotas_supervisao._proxima_rodada.clear()
     await cliente.get("/api/supervisao", headers=h)
@@ -865,8 +879,18 @@ async def test_conversa_encerrada_na_plataforma_e_quem_esta_atendendo(ambiente, 
     # A própria Paula abre a tela: a conversa dela aparece como dela.
     monkeypatch.setenv("AGENTESIA_SUPERVISAO_NOVA", "1")
     await _entrar(cliente, email_paula, "senha-paula-123")
-    por = {i["id"]: i for i in (await _ver(cliente, {}))["fila"]}
-    assert por[b]["com_voce"] and not por[s].get("com_voce")
+    d = await _ver(cliente, {})
+    assert {i["id"]: i["com_voce"] for i in d["equipe"]} == {b: True, k_ia: True} and all(not i.get("com_voce") for i in d["fila"])
+
+    # A Paula abre outra conversa por aqui e assume: a lista anda na hora, sem esperar a próxima rodada.
+    pegas[sem_ninguem] = paula
+    async def assumiu(self, id_sessao):  # noqa: E306
+        return {"id": id_sessao, "status": "IN_PROGRESS", "id_usuario": paula}
+    monkeypatch.setattr(helena_conta.HelenaConta, "sessao_completa", assumiu)
+    rotas_supervisao._conversas.pop(sem_ninguem)
+    d = (await cliente.get(f"/api/supervisao?aberto={s}")).json()
+    assert s in [i["id"] for i in d["equipe"]] and s not in [i["id"] for i in d["fila"]]
+    await _esperar_conferencia()
 
 
 def test_conferencia_le_primeiro_quem_nunca_foi_lido(monkeypatch):
@@ -1061,3 +1085,33 @@ async def test_consulta_do_tempo_da_equipe(ambiente):  # noqa: F811
     linhas = {str(r["id_lead"]): r for r in await c.pool.fetch(_SQL, agora - timedelta(days=1), agora, str(c.id))}
     assert set(linhas) == {lead, mudo} and linhas[mudo]["respondeu"] is None
     assert timedelta(minutes=59) < linhas[lead]["respondeu"] - linhas[lead]["em"] < timedelta(minutes=61)
+
+
+@pg
+async def test_ultimas_mensagens_para_abrir_na_hora(ambiente):  # noqa: F811
+    cliente, c, h = await _preparar(ambiente)
+    a = await c.lead("Com conversa", [(30 - n, "lead" if n % 2 else "ia", f"fala {n}") for n in range(25)], sessao="sessao-1")
+    outra = await Conta(c.pool).criar(nome="Outra")
+    de_fora = await outra.lead("De fora", [(5, "lead", "segredo")])
+    r = await cliente.post("/api/supervisao/conversas", headers=h, json={"ids": [a, de_fora, "nao-e-id"]})
+    assert r.status_code == 200, r.text
+    d = r.json()["conversas"]
+    assert list(d) == [a] and d[a]["sessao"] == "sessao-1"                       # lead de outra conta nunca vem
+    assert [m["texto"] for m in d[a]["mensagens"]] == [f"fala {n}" for n in range(5, 25)]
+
+
+async def test_lista_de_quem_esta_atendendo_confere_a_situacao():
+    """Pendente com nome de alguém ainda é "Novos" na plataforma: não conta, mesmo se o filtro de lá for ignorado."""
+    from app.canal.helena_conta import HelenaConta
+    paginas = {1: {"items": [{"id": "a", "userId": "u1", "status": "IN_PROGRESS"}, {"id": "b", "userId": "u1", "status": "PENDING"},
+                             {"id": "c", "userId": None, "status": "IN_PROGRESS"}], "hasMorePages": True},
+               2: {"items": [{"id": "d", "userId": "u2", "status": "IN_PROGRESS"}], "hasMorePages": False}}
+
+    class Falsa(HelenaConta):
+        def __init__(self):
+            pass
+
+        async def _pedir(self, metodo, caminho, **kw):
+            return paginas[kw["params"]["PageNumber"]]
+    assert await Falsa().em_atendimento() == ({"a": "u1", "d": "u2"}, True)
+    assert await Falsa().em_atendimento(max_paginas=1) == ({"a": "u1"}, False)
