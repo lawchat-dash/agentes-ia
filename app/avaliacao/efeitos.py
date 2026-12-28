@@ -211,7 +211,20 @@ class EfeitosFalsos:
         lead = self._lead(acao)
         dados = acao.get("dados") or {}
         chave_base = f"{lead.id}:contrato:{(dados.get('hash') or '')[:16]}"
-        valido, erros = cdados.validar_dados(dados.get("dados") or {}, lead.telefone, cdados.OBRIGATORIOS_PADRAO)
+        from app.cerebro.catalogo import contrato_por_caso
+        from app.contrato import escolha
+
+        agente = self.repo.agentes.get(lead.id_canal)
+        casos = escolha.modelos_por_caso(await self.repo.config_zapsign(lead.id_escritorio), str(getattr(agente, "id", "") or ""),
+                                         contrato_por_caso(getattr(agente, "config", None))) if agente else {}
+        if casos:
+            pedido = escolha.do_pedido(casos, dados.get("dados") or {}, await self.repo.fatos_vigentes(lead.id), lead.telefone)
+            valido, erros = pedido.dados, pedido.erros
+            if not erros and pedido.caso not in casos:
+                await self._mensagem_ao_lead(lead, f"{chave_base}:equipe", cdados.texto({}, "equipe_envia"))
+                return {"situacao": "sem_modelo_do_caso", "caso": pedido.caso}
+        else:
+            valido, erros = cdados.validar_dados(dados.get("dados") or {}, lead.telefone, cdados.OBRIGATORIOS_PADRAO)
         if erros:
             await self._mensagem_ao_lead(lead, f"{chave_base}:corrigir", cdados.pedir_correcao(erros))
             return {"situacao": "dado_invalido", "campos": [e.campo for e in erros]}

@@ -109,9 +109,40 @@ async def _ligar(repo: Any, ctx: Contexto, qual: str) -> None:
                                    resumo=f"Assinador dos contratos: {assinador.NOMES[antes]} → {assinador.NOMES[qual]}")
 
 
+async def _so_no_outro(repo: Any, ctx: Contexto, para: str) -> str:
+    """Produtos com contrato de criança, adulto e a rogo no assinador em uso e sem isso no outro: trocar mandaria, calado, um
+    contrato só em todos os casos."""
+    linhas = await repo.integracoes(ctx.escritorio())
+    configs = {t: (l or {}).get("config") or {} for t, l in linhas.items()}
+    de = assinador.do_escritorio(configs)
+    if de == para:
+        return ""
+    la = configs.get(para, {}).get("modelos")
+    faltam = [m.get("id_ativado") for m in cmodelos.validos(configs.get(de, {}).get("modelos")) if m.get("casos")
+              and not (cmodelos.modelo_do_produto(la, m.get("id_ativado"), m.get("id_agente")) or {}).get("casos")]
+    if not faltam:
+        return ""
+    nomes = await repo.pool.fetch("select nome from agentesia_produtos_ativados where id = any($1::uuid[]) and excluido_em is null",
+                                  [f for f in faltam if f])
+    return ", ".join(n["nome"] for n in nomes)
+
+
+async def _ligar_ao_salvar(repo: Any, ctx: Contexto) -> str | None:
+    """Salvar o contrato no TramitaSign passa o escritório para ele, a não ser que outro produto ficasse sem os contratos de cada
+    caso. Aí o contrato fica salvo, nada troca, e a tela diz o que falta."""
+    if nomes := await _so_no_outro(repo, ctx, TIPO):
+        return f"Os contratos continuam saindo pela ZapSign: escolha também no TramitaSign os contratos de {nomes}."
+    await _ligar(repo, ctx, TIPO)
+    return None
+
+
 @api.put("/integracoes/assinador")
 async def escolher(dados: Escolha, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
-    await _ligar(_repo(pedido), ctx, dados.assinador)
+    repo = _repo(pedido)
+    if nomes := await _so_no_outro(repo, ctx, dados.assinador):
+        raise HTTPException(409, f"{nomes} tem um contrato para cada caso e no {assinador.NOMES[dados.assinador]} ainda não. "
+                                 "Abra o contrato do produto e escolha os modelos lá antes de trocar.")
+    await _ligar(repo, ctx, dados.assinador)
     return {"assinador": dados.assinador}
 
 
@@ -232,6 +263,8 @@ async def salvar_contrato(dados: ContratoTramita, pedido: Request, id_ativado: s
     def mudar(atual: dict[str, Any]) -> dict[str, Any]:
         novos = cmodelos.salvar_do_produto(atual.get("modelos"), item, produto["id"], produto["id_agente"]) if produto \
             else cmodelos.juntar_da_tela(atual.get("modelos"), [{**item, "padrao": True}], False)
+        if cmodelos.perde_casos(atual.get("modelos"), novos):
+            raise HTTPException(409, cmodelos.PERDERIA_CASOS)
         return {**atual, "modelos": novos, "id_usuario": dados.id_usuario}
 
     async def reler(conexao: Any) -> None:
@@ -247,9 +280,9 @@ async def salvar_contrato(dados: ContratoTramita, pedido: Request, id_ativado: s
                                    id_registro=integracao["id"], acao="alterou",
                                    resumo=f"Contrato (TramitaSign) {('do produto ' + produto['nome']) if produto else 'padrão do escritório'}: {item['nome']}",
                                    antes={"modelos": antes.get("modelos")}, depois={"modelos": integracao["config"].get("modelos")})
-    await _ligar(repo, ctx, TIPO)
+    faltam = await _ligar_ao_salvar(repo, ctx)
     aviso = await _ligar_aviso(repo, ctx, c)
-    return {"modelo": item, "assinador": TIPO, "aviso_de_assinatura": aviso}
+    return {"modelo": item, "assinador": TIPO, "aviso_de_assinatura": aviso, "nao_trocou": faltam}
 
 
 async def _ligar_aviso(repo: Any, ctx: Contexto, c: TramitaSign) -> str | None:

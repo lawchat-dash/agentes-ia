@@ -15,6 +15,7 @@ from typing import Any
 import asyncpg
 
 from app.canal.zapsign import DocumentoZapSign
+from app.contrato import escolha
 from app.contrato.assinatura import assinante_do_lead_na_geracao
 
 # Eventos que pedem a releitura do documento. A decisão é sempre da releitura (nunca do aviso).
@@ -81,7 +82,7 @@ async def gravar_gerado(pool: asyncpg.Pool, *, id_contrato: str, documento: Docu
             id_lead, id_contrato)
         # O signatário do lead é o que criamos (nome e telefone do create-doc), não o primeiro da lista: no modelo com
         # o advogado como signatário fixo, o [0] pode ser o escritório (o lead recebia o link do advogado).
-        lead = assinante_do_lead_na_geracao(documento, nome=dados.get("nome"), telefone=dados.get("telefone"),
+        lead = assinante_do_lead_na_geracao(documento, nome=escolha.quem_assina(dados), telefone=dados.get("telefone"),
                                             id_externo=id_contrato)
         await conexao.execute(
             """update agentesia_contratos set situacao = 'gerado', id_documento_externo = $2, link = $3,
@@ -98,6 +99,20 @@ async def versoes_para_cancelar(pool: asyncpg.Pool, *, id_lead: str, id_contrato
            where id_lead = $1::uuid and id <> $2::uuid and situacao = 'substituido' and id_documento_externo is not null""",
         id_lead, id_contrato_novo)
     return [dict(x) for x in linhas]
+
+
+async def substituir_de_outro_caso(pool: asyncpg.Pool, *, id_lead: str, caso: str) -> list[dict[str, Any]]:
+    """O contrato vigente foi feito para outro caso (o lead corrigiu a idade) e o certo não sai por aqui: deixa de valer.
+    O contrato de antes de haver mais de um modelo não tem o caso gravado: vale o dos campos que ele levou. `caso` vazio = ainda
+    não se sabe qual é o certo, só que o vigente não serve. Devolve os que faltam cancelar no assinador."""
+    vigentes = await pool.fetch(
+        "select id, dados from agentesia_contratos where id_lead = $1::uuid and situacao = 'gerado'", id_lead)
+    de_outro = [x["id"] for x in vigentes if escolha.caso_dos_dados(
+        x["dados"] if isinstance(x["dados"], dict) else json.loads(x["dados"] or "{}")) != caso]
+    linhas = await pool.fetch(
+        """update agentesia_contratos set situacao = 'substituido' where id = any($1::uuid[]) and situacao = 'gerado'
+           returning id, versao, id_documento_externo""", de_outro)
+    return [dict(x) for x in linhas if x["id_documento_externo"]]
 
 
 async def gerado_por(pool: asyncpg.Pool, id_contrato: str | None, id_acao: Any) -> bool:

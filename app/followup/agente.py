@@ -493,10 +493,14 @@ def disse_que_nao_teve_acidente(historico: list[dict[str, Any]]) -> bool:
     return any(_SEM_ACIDENTE.search(f) for f in falas) and not any(_LESAO_DO_TRABALHO.search(f) for f in falas)
 
 
-def nao_sabe_ler(historico: list[dict[str, Any]]) -> bool:
+def nao_sabe_ler(historico: list[dict[str, Any]], de_outra_pessoa: bool = False) -> bool:
     """O próprio lead disse que não sabe ler (até na conversa do n8n): lembrete escrito não serve (DR PREV 2597c24d)."""
     from app.cerebro import turno
 
+    if de_outra_pessoa:
+        # Conta com mais de um modelo de contrato: "ela é analfabeta" é de quem vai receber (contrato a rogo), não de quem escreve.
+        eu = re.compile(r"\b(?:eu|sou|sei|leio|consigo)\b")
+        historico = [m for m in historico or [] if eu.search(_normal(m.get("texto")))]
     # "Não sei escrever direito" (7e706c98, b6a3af9e) escreve mal, mas lê: só a leitura conta.
     return any((trecho := turno._nao_le_de_quem_fala(_normal(m.get("texto")))) and re.search(r"\bler\b|\ble\b|\bleio\b|a[nm]al?fab|letra|entendo|assinar", trecho)
                for m in historico or [] if m.get("autor") == "lead" and not str(m.get("texto") or "").startswith(("[O lead enviou", "Usuário enviou")))

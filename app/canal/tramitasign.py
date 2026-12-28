@@ -22,6 +22,7 @@ import io
 import json
 import logging
 import re
+import uuid
 from dataclasses import replace
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -153,6 +154,12 @@ def com_o_telefone_certo(texto: str, telefone: Any) -> str:
     return re.sub(r"\(55\)\s?\d{4,5}-\d{4}(?!\d)", trocar, texto)
 
 
+def _igual(a: Any, b: Any) -> bool:
+    from app.contrato import dados as cdados
+
+    return bool(b) and cdados._sem_acento(a) == cdados._sem_acento(b)
+
+
 def _informado(valor: Any) -> str:
     texto = str(valor or "").strip()
     return "" if texto.lower() == _NAO_INFORMADO else texto
@@ -244,6 +251,20 @@ class TramitaSign:
         except (KeyError, TypeError, ValueError) as erro:
             raise ErroZapSign("fora_do_ar", "o TramitaSign não devolveu o cliente criado") from erro
 
+    async def _contato(self, pessoa: dict[str, Any], acao: str) -> int:
+        """Quem assina a rogo, no cadastro do escritório (achado pelo CPF ou criado como contato, não como cliente). Cadastro
+        que já existe não é mexido: a filha que assina pela mãe pode ser cliente deles em outro processo."""
+        cpf = re.sub(r"\D", "", str(pessoa.get("cpf") or ""))
+        achados = (await self._pedir("GET", "v1/clientes", tentativas=2, params={"cpf_cnpj": cpf}) or {}).get("customers") or []
+        try:
+            if achados:
+                return int(achados[0]["id"])
+            corpo = {"name": pessoa["nome"], "cpf_cnpj": cpf, "customer_type": "contato"}
+            novo = await self._pedir("POST", "v1/clientes", tentativas=2, acao=acao, json={"customer": corpo}) or {}
+            return int((novo.get("customer") or novo)["id"])
+        except (KeyError, TypeError, ValueError) as erro:
+            raise ErroZapSign("fora_do_ar", "o TramitaSign não devolveu o contato criado") from erro
+
     async def _corrigir_telefone(self, documento: dict[str, Any], telefone: Any) -> None:
         """Nunca impede o contrato: se não der para corrigir, ele segue como o TramitaSign escreveu."""
         for leitura in range(2):
@@ -267,11 +288,13 @@ class TramitaSign:
     async def criar_de_modelo(self, *, id_modelo: str, id_externo: str, nome: str, telefone: str | None, email: str | None,
                               variaveis: list[tuple[str, str]], pais: str = "55", dados: dict[str, Any] | None = None,
                               acao: str | None = None, envelope: str | None = None,
-                              obrigatorios: list[str] | tuple[str, ...] = ()) -> DocumentoZapSign:
+                              obrigatorios: list[str] | tuple[str, ...] = (), assinante: dict[str, Any] | None = None,
+                              testemunhas: list[str] | tuple[str, ...] = ()) -> DocumentoZapSign:
         """Cadastro do cliente -> um documento por modelo -> envelope -> envio -> link. `envelope`: já enviado antes, só
-        falta o link. Sem link ainda: LinkPendente."""
+        falta o link. Sem link ainda: LinkPendente. Contrato a rogo: `assinante` é quem assina no lugar do titular (o cliente
+        continua sendo o titular) e `testemunhas` são os usuários da conta que assinam junto."""
         if envelope:
-            return await self._com_link(envelope)
+            return await self._com_link(envelope, nome)
         modelos = ids_dos_modelos(id_modelo)
         if not modelos:
             raise ErroZapSign("modelo", "nenhum modelo de documento escolhido")
@@ -280,6 +303,7 @@ class TramitaSign:
         acao = acao or id_externo
         dados = dados or {"nome": nome, "telefone": telefone, "email": email}
         cliente = await self._cliente(dados, acao)
+        quem_assina = await self._contato(assinante, acao) if assinante else cliente
         valores = {k: _valor(v) for k, v in variaveis}
         criados = await asyncio.gather(*(self._pedir("POST", "v1/documentos", tentativas=2, acao=acao, json={"document": {
             "user_id": self.id_usuario, "template_id": m, "customer_id": cliente, "values": valores}}) for m in modelos))
@@ -298,20 +322,21 @@ class TramitaSign:
         await asyncio.gather(*(self._corrigir_telefone(r["document"], dados.get("telefone") or telefone) for r in criados))
         rascunho = await self._pedir("POST", "v2/assinaturas", tentativas=2, acao=acao, json={"envelope": {
             "user_id": self.id_usuario, "name": f"Documentos para assinatura - {nome}"[:200], "block_id": blocos[0],
-            "signers": [{"signer_type": "customer", "customer_id": cliente}]}}) or {}
+            "signers": [{"signer_type": "customer", "customer_id": quem_assina},
+                        *({"signer_type": "user", "user_id": t, "signature_type": "testemunha"} for t in testemunhas)]}}) or {}
         ident = str((rascunho.get("envelope") or rascunho).get("id") or "")
         if not ident:
             raise ErroZapSign("fora_do_ar", "o TramitaSign não devolveu o envelope criado")
         for bloco in blocos[1:]:                             # em sequência: é a ordem que o lead vê
             await self._pedir("POST", f"v2/assinaturas/{ident}/documentos", tentativas=2, acao=acao, json={"document": {"block_id": bloco}})
         await self._pedir("POST", f"v2/assinaturas/{ident}/envio", tentativas=2, acao=acao)
-        return await self._com_link(ident)
+        return await self._com_link(ident, nome)
 
     async def _envelope(self, ident: str) -> dict[str, Any]:
         dados = await self._pedir("GET", f"v2/assinaturas/{ident}", tentativas=3) or {}
         return dados.get("envelope") or dados
 
-    async def _com_link(self, ident: str) -> DocumentoZapSign:
+    async def _com_link(self, ident: str, nome: str = "") -> DocumentoZapSign:
         try:
             envelope = await self._envelope(ident)
         except ErroZapSign as erro:
@@ -321,7 +346,10 @@ class TramitaSign:
         documento = _documento(envelope)
         if documento.status != "pending":
             raise ErroZapSign("modelo", documento.motivo_recusa or f"o envelope ficou como {envelope.get('status')}")
-        if envelope.get("status") not in _COM_LINK or not str(documento.link or "").startswith("http"):
+        link = documento.link
+        if len(documento.assinantes) > 1:                    # com testemunhas: o link que importa é o de quem é do lead
+            link = next((a.link for a in documento.assinantes if _igual(a.nome, nome)), link)
+        if envelope.get("status") not in _COM_LINK or not str(link or "").startswith("http"):
             raise LinkPendente(ident)
         return documento
 
@@ -394,8 +422,10 @@ class TramitaSign:
     # ------------------------------------------------------------------ mudanças
     async def cancelar(self, token_documento: str, motivo: str) -> None:
         """Só cancela envelope sem nenhuma assinatura; o resto volta 422 (como na ZapSign: nada a repetir)."""
+        # Chave nova a cada pedido: com a mesma, a recusa de antes ("ainda em preparação") voltaria repetida por 48 h.
         try:
-            await self._pedir("POST", f"v2/assinaturas/{token_documento}/cancelamento", tentativas=2, acao=f"cancelar-{token_documento}")
+            await self._pedir("POST", f"v2/assinaturas/{token_documento}/cancelamento", tentativas=2,
+                              acao=f"cancelar-{token_documento}-{uuid.uuid4().hex[:8]}")
         except ErroZapSign as erro:
             if erro.status == 422:
                 raise ErroZapSign("nao_encontrado", erro.detalhe, 422) from erro

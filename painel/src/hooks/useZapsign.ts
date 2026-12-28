@@ -40,7 +40,7 @@ export interface ZapsignAccountConfig {
   webhook_modelo?: string;
   synced_at?: string;
   ambiente?: string;
-  modelos?: { id_modelo: string; nome: string; padrao: boolean; id_agente?: string | null; id_ativado?: string | null; mapeamento: { variavel: string; campo: string; valor?: string }[]; obrigatorios?: string[] }[];
+  modelos?: { id_modelo: string; nome: string; padrao: boolean; casos?: Record<string, unknown>; id_agente?: string | null; id_ativado?: string | null; mapeamento: { variavel: string; campo: string; valor?: string }[]; obrigatorios?: string[] }[];
 }
 
 /** Vínculo Produto ↔ Modelo de Contrato (o item DESTE produto na lista de modelos da ZapSign do escritório). */
@@ -48,6 +48,8 @@ export interface ProdutoContrato {
   id?: string;
   modelo_token?: string | null;
   modelo_nome?: string | null;
+  /** BPC com contrato de criança, adulto e a rogo (a tela é a ContratosPorCaso). */
+  varios?: boolean;
   variaveis?: ZapsignInput[];
   mapeamento?: Record<string, { origem: string; valor?: string; campo?: string }>;
   webhook_id?: number | null;
@@ -241,7 +243,8 @@ interface LeituraContratoProduto { modelo: ModeloSalvo | null; padrao?: ModeloSa
 const linhaDoModelo = (m: ModeloSalvo): ProdutoContrato => ({
   id: m.id_modelo,
   modelo_token: m.id_modelo,
-  modelo_nome: m.nome,
+  modelo_nome: m.casos ? `${Object.keys(m.casos).length} contratos, um para cada caso` : m.nome,
+  varios: !!m.casos,
   mapeamento: Object.fromEntries((m.mapeamento ?? []).map((l) => [`{{${l.variavel}}}`, { origem: "sistema", campo: l.campo }])),
 });
 

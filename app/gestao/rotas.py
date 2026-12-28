@@ -1604,6 +1604,8 @@ async def configurar_zapsign(dados: ConfigZapSign, pedido: Request, ctx: Context
         novo = {**atual, **config}
         if enviados is not None:
             novo["modelos"] = cmodelos.juntar_da_tela(atual.get("modelos"), enviados, dados.lista_completa)
+            if cmodelos.perde_casos(atual.get("modelos"), novo["modelos"]):
+                raise HTTPException(409, cmodelos.PERDERIA_CASOS)
         return novo
 
     antes, integracao = await _mudar_config_zapsign(repo, ctx.escritorio(), mudar)
@@ -1715,7 +1717,10 @@ async def salvar_contrato_do_produto(id_ativado: str, dados: ContratoDoProduto, 
         produto["id_agente"] = str(linha["id_agente"]) if linha["id_agente"] else None
 
     def mudar(atual: dict[str, Any]) -> dict[str, Any]:
-        return {**atual, "modelos": cmodelos.salvar_do_produto(atual.get("modelos"), novo, produto["id"], produto["id_agente"])}
+        novos = cmodelos.salvar_do_produto(atual.get("modelos"), novo, produto["id"], produto["id_agente"])
+        if cmodelos.perde_casos(atual.get("modelos"), novos):          # três contratos se salvam em contrato-por-caso
+            raise HTTPException(409, cmodelos.PERDERIA_CASOS)
+        return {**atual, "modelos": novos}
 
     antes, integracao = await _mudar_config_zapsign(repo, ctx.escritorio(), mudar, ao_travar=reler_produto)
     modelos = (integracao.get("config") or {}).get("modelos")

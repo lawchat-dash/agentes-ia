@@ -112,6 +112,8 @@ async def ambiente(monkeypatch):
     app.include_router(api_produtos)
     from app.gestao.rotas_tramitasign import api as api_tramitasign
     app.include_router(api_tramitasign)
+    from app.gestao.rotas_contrato_caso import api as api_contrato_caso
+    app.include_router(api_contrato_caso)
     from app.gestao.rotas_filtro import api as api_filtro
     app.include_router(api_filtro)
     from app.gestao.rotas_tutoriais import api as api_tutoriais

@@ -5,6 +5,10 @@ Cada item: id_modelo, nome, padrao, id_agente, id_ativado, mapeamento, obrigator
   leads daquele agente. Gravado pela tela de contrato do produto, que mexe SÓ no item dele.
 - Item "geral": sem id_ativado nem id_agente. É o da tela Integrações > ZapSign.
 - padrao: o que vale para o agente que não tem modelo próprio. O primeiro modelo da conta vira padrão.
+- uso: para que caso é este modelo (crianca | adulto | a_rogo). Só nos produtos de BPC, gravado pela tela dos três campos.
+- casos: {uso: modelo}, só quando o produto tem 2 ou 3 modelos (dono, 27/12: um BPC de adulto fechava no modelo de
+  criança). O item continua sendo UM por produto e, por fora, é o modelo principal: tudo o que lê "o modelo do produto"
+  segue igual. Quem escolhe entre os casos é app/contrato/escolha.py.
 
 O motor (Executor._modelo_do_contrato) acha o modelo pelo id_agente do lead. Produto salvo antes de
 ser ativado fica só com id_ativado; a ativação copia o id_agente para o item (vincular_agente).
@@ -18,7 +22,8 @@ from typing import Any
 
 from app.contrato import dados as cdados
 
-CAMPOS_VALIDOS = set(cdados.CAMPOS) | {"@data_geracao", "@fixo"}
+CAMPOS_VALIDOS = set(cdados.CAMPOS) | set(cdados.CAMPOS_A_ROGO) | set(cdados.CAMPOS_DAS_TESTEMUNHAS) | {"@data_geracao", "@fixo"}
+USOS = ("crianca", "adulto", "a_rogo")
 
 
 class ModeloInvalido(ValueError):
@@ -41,11 +46,63 @@ def normalizar(m: dict[str, Any]) -> dict[str, Any] | None:
                   for x in ligacoes if str(x.get("variavel") or "").strip()]
     if any(x["campo"] not in CAMPOS_VALIDOS for x in mapeamento):
         raise ModeloInvalido("Há variável ligada a um campo desconhecido.")
-    return {"id_modelo": id_modelo, "nome": str(m.get("nome") or id_modelo)[:120], "padrao": bool(m.get("padrao")),
+    item = {"id_modelo": id_modelo, "nome": str(m.get("nome") or id_modelo)[:120], "padrao": bool(m.get("padrao")),
             "id_agente": str(m["id_agente"]) if m.get("id_agente") else None,
             "id_ativado": str(m["id_ativado"]) if m.get("id_ativado") else None,
             "mapeamento": mapeamento,
             "obrigatorios": [c for c in m.get("obrigatorios") or cdados.OBRIGATORIOS_PADRAO if c in cdados.CAMPOS]}
+    if m.get("uso") in USOS:
+        item["uso"] = m["uso"]
+    if casos := _casos_normalizados(m.get("casos")):
+        item["casos"] = casos
+    return item
+
+
+_DO_CASO = ("id_modelo", "nome", "mapeamento", "obrigatorios")
+
+
+def _casos_normalizados(casos: Any) -> dict[str, dict[str, Any]]:
+    """{uso: modelo} limpo. Menos de dois casos = vazio: com um modelo só não há o que escolher."""
+    if not isinstance(casos, dict):
+        return {}
+    limpos: dict[str, dict[str, Any]] = {}
+    for uso in USOS:
+        modelo = normalizar({k: v for k, v in casos[uso].items() if k in _DO_CASO}) if isinstance(casos.get(uso), dict) else None
+        if modelo:
+            limpos[uso] = {k: modelo[k] for k in _DO_CASO}
+    return limpos if len(limpos) > 1 else {}
+
+
+def casos_do_item(m: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Os modelos deste produto por caso, como a tela dos três campos mostra. Modelo único: o caso é o que a tela gravou
+    (uso) ou, no item antigo, o que os campos dele dizem (tem dado da criança = criança)."""
+    if not m or not m.get("id_modelo"):
+        return {}
+    if casos := _casos_normalizados(m.get("casos")):
+        return casos
+    uso = m.get("uso") if m.get("uso") in USOS else uso_pelos_campos(m.get("mapeamento"))
+    return {uso: {k: m[k] for k in _DO_CASO if k in m}}
+
+
+def uso_pelos_campos(mapeamento: list[dict[str, Any]] | None) -> str:
+    campos = {str(x.get("campo") or "") for x in mapeamento or [] if isinstance(x, dict)}
+    if campos & set(cdados.CAMPOS_A_ROGO):
+        return "a_rogo"
+    return "crianca" if campos & {"nomecompletomenor", "cpfdomenor"} else "adulto"
+
+
+def item_dos_casos(casos: dict[str, dict[str, Any]], atual: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """O item do produto a partir dos campos preenchidos na tela. Um só preenchido: item simples, que vale para todos os
+    casos, como sempre foi. O principal (o que aparece por fora) continua o mesmo enquanto ele estiver entre os casos:
+    trocar de principal mudaria, calado, o contrato dos produtos que usam o padrão do escritório."""
+    limpos = {uso: casos[uso] for uso in USOS if casos.get(uso)}
+    if not limpos:
+        return None
+    mantido = next((m for m in limpos.values() if atual and m.get("id_modelo") == atual.get("id_modelo")), None)
+    principal = mantido or limpos.get("adulto") or next(iter(limpos.values()))
+    if len(limpos) == 1:
+        return normalizar({**principal, "uso": next(iter(limpos))})
+    return normalizar({**principal, "casos": limpos})
 
 
 def validos(modelos: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -142,6 +199,15 @@ def juntar_da_tela(modelos: list[dict[str, Any]] | None, enviados: list[dict[str
             if m is not preferido:
                 m["padrao"] = False
     return _garantir_um_padrao(lista, preferido)
+
+
+PERDERIA_CASOS = "Este produto tem mais de um contrato. Recarregue a página para mudar."
+
+
+def perde_casos(antes: list[dict[str, Any]] | None, depois: list[dict[str, Any]] | None) -> bool:
+    """Um salvamento de tela antiga (que só conhece um modelo por produto) apagaria os contratos por caso de alguém?"""
+    return any(m.get("casos") and not (modelo_do_produto(depois, m.get("id_ativado"), m.get("id_agente")) or {}).get("casos")
+               for m in validos(antes) if do_produto(m))
 
 
 def vincular_agente(modelos: list[dict[str, Any]] | None, id_ativado: str, id_agente: str) -> list[dict[str, Any]] | None:

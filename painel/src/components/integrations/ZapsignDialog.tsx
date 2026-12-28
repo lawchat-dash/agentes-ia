@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useZapsign, useZapsignAccount, useProdutoContrato, campoDoServidorPadrao, ZapsignConfig, ZapsignModel } from "@/hooks/useZapsign";
+import { ContratosPorCaso } from "@/components/agent/ContratosPorCaso";
 import zapsignLogo from "@/assets/zapsign-logo.png";
 
 interface Props {
@@ -176,6 +177,14 @@ export function ZapsignDialog({ open, onOpenChange, value, onSave, saving, produ
     }
   };
 
+  /** BPC: a tela dos três campos já gravou os modelos; aqui só o aviso de assinatura e o resumo do produto. */
+  const salvouPorCaso = async (_nome: string, idPrincipal: string) => {
+    const { error } = await registrarWebhook(token, idPrincipal);
+    if (error) toast.warning(`Contrato salvo, mas o aviso de assinatura não foi conectado: ${error}`);
+    await onSave({ enabled: true, template_id: idPrincipal, templates: value.templates, pos_assinatura: { etapa: "concluido" } });
+    onOpenChange(false);
+  };
+
   const busy = !!saving || syncing || savingToken;
 
   return (
@@ -214,6 +223,8 @@ export function ZapsignDialog({ open, onOpenChange, value, onSave, saving, produ
             />
           ) : (
             /* ---------- Estado: conectado (3 abas) ---------- */
+            <ContratosPorCaso solta provedor="zapsign" idAtivado={open ? produtoId : null} aoSalvo={salvouPorCaso}
+              rodape={<button type="button" className="cc-link" onClick={desconectar}>Não usar contrato neste agente</button>}>
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList className="grid w-full grid-cols-3 bg-[#eef1f5] p-1 h-auto">
                 <TabsTrigger value="modelos" className="text-xs gap-1.5 text-[#667085] data-[state=active]:bg-white data-[state=active]:text-[#101828] data-[state=active]:shadow-sm data-[state=active]:font-semibold"><RefreshCw className="size-3.5" />Sincronizar modelos</TabsTrigger>
@@ -370,6 +381,7 @@ export function ZapsignDialog({ open, onOpenChange, value, onSave, saving, produ
                 </div>
               </TabsContent>
             </Tabs>
+            </ContratosPorCaso>
           )}
         </div>
       </DialogContent>

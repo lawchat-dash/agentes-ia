@@ -636,6 +636,8 @@ async def modelos_de_contrato(pool: Any, *, horas: float | None = None, zapsign_
     _modelos_conferidos_em[0] = time.monotonic()
     from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ErroZapSign, ZapSign
     from app.contrato import assinador
+    from app.contrato.escolha import NOMES
+    from app.contrato.modelos import casos_do_item
     linhas = await pool.fetch(
         """select i.id_escritorio, i.tipo, i.config, s.decrypted_secret as token
            from agentesia_integracoes i join agentesia_escritorios e on e.id = i.id_escritorio
@@ -657,9 +659,9 @@ async def modelos_de_contrato(pool: Any, *, horas: float | None = None, zapsign_
             zapsign = (zapsign_por_token or ZapSign)(linha["token"], URL_SANDBOX if config.get("ambiente") == "sandbox" else URL_PRODUCAO)
         sumiram = []
         try:
-            for modelo in config.get("modelos") or []:
-                if not modelo.get("id_modelo"):
-                    continue
+            todos = {m["id_modelo"]: m for item in config.get("modelos") or [] if isinstance(item, dict)
+                     for m in [item, *({"nome": NOMES[u], **c} for u, c in casos_do_item(item).items())] if m.get("id_modelo")}
+            for modelo in todos.values():                 # os três do BPC (criança, adulto, a rogo) também
                 try:
                     await zapsign.variaveis_do_modelo(modelo["id_modelo"])
                 except ErroZapSign as erro:

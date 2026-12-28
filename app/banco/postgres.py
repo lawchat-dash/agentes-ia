@@ -930,6 +930,24 @@ class RepositorioPostgres:
                                              "dele não são do lead; só vale o que o lead disser)")
         return fatos
 
+    async def contrato_do_lead(self, id_lead) -> dict | None:
+        """O contrato que vale para o lead (assinado, senão o que está com ele): caso, quem assina e parentesco."""
+        from app.contrato import escolha
+        linha = await self._pool.fetchrow(
+            """select situacao, dados from agentesia_contratos where id_lead = $1::uuid and situacao in ('gerado', 'assinado')
+               order by (situacao = 'assinado') desc, versao desc limit 1""", id_lead)
+        if not linha:
+            return None
+        dados = linha["dados"] if isinstance(linha["dados"], dict) else json.loads(linha["dados"] or "{}")
+        return {"situacao": linha["situacao"], "caso": escolha.caso_dos_dados(dados), "com_caso": bool(dados.get("caso")),
+                "assina": escolha.quem_assina(dados), "parentesco": dados.get("rogo_parentesco") or ""}
+
+    async def contrato_largado(self, id_lead, hash_dados: str) -> bool:
+        """Já houve um contrato com estes mesmos dados e ele deixou de valer (o lead corrigiu a idade e depois voltou atrás)."""
+        return bool(await self._pool.fetchval(
+            """select exists (select 1 from agentesia_contratos where id_lead = $1::uuid and dados_hash = $2
+                              and situacao in ('substituido', 'cancelado'))""", id_lead, hash_dados))
+
     async def assinou_pela_equipe(self, id_lead) -> bool:
         """Contrato assinado fora da IA: última conferência do link da equipe diz "assinou" ou o card está em "assinado"."""
         return bool(await self._pool.fetchval(

@@ -1275,8 +1275,9 @@ class Executor:
         """Valida, reserva a versão, cria na ZapSign, grava, manda o link e move o lead para 'assinatura'."""
         from datetime import datetime
 
+        from app.cerebro.catalogo import contrato_por_caso
         from app.contrato import dados as cdados
-        from app.contrato import servico
+        from app.contrato import escolha, servico
         from app.notificacoes import fuso
 
         lead = await self._lead_completo(contexto["lead"]["id"])
@@ -1291,8 +1292,30 @@ class Executor:
         if zapsign is None or modelo is None:
             await self._contrato_falhou(contexto, lead, chave_base, "sem_integracao")
             return {"situacao": "sem_integracao"}
-        valido, erros = cdados.validar_dados(dados.get("dados") or {}, lead.get("telefone_normalizado"),
-                                             modelo.get("obrigatorios") or cdados.OBRIGATORIOS_PADRAO)
+        casos, nota_do_modelo = escolha.modelos_por_caso(config, str(lead.get("id_agente") or ""),
+                                                         contrato_por_caso(lead.get("config_agente"))), ""
+        if casos:
+            # Agente com 2 ou 3 modelos (criança, adulto, a rogo): o caso do lead escolhe qual (app/contrato/escolha.py).
+            pedido = escolha.do_pedido(casos, dados.get("dados") or {}, await self._fatos_do_lead(lead["id"]),
+                                       lead.get("telefone_normalizado"))
+            valido, erros, modelo = pedido.dados, pedido.erros, casos.get(pedido.caso)
+            if dados.get("envelope") and pedido.caso != (dados.get("dados") or {}).get("caso"):
+                # O lead corrigiu um dado enquanto o TramitaSign preparava o link: aquele envelope é do contrato errado.
+                # Em preparação ele ainda não aceita cancelar: espera ficar pronto, como se espera o link.
+                esperas = int(dados.get("esperas_link") or 0) + 1
+                if not await self._largar_envelope(contexto, dados) and esperas <= VEZES_LINK:
+                    raise EsperarDeNovo(ESPERA_LINK_S, {"esperas_link": esperas})
+                await self._pool.execute("update agentesia_acoes set dados = dados - 'envelope' - 'esperas_link' where id = $1",
+                                         dados["_id_acao"])
+                dados = {c: v for c, v in dados.items() if c not in ("envelope", "esperas_link")}
+            if not erros and modelo is None:
+                return await self._sem_modelo_do_caso(contexto, lead, chave_base, casos, pedido)
+            if not erros and pedido.caso == escolha.A_ROGO and (sem := escolha.motivo_sem_testemunhas(config)):
+                return await self._sem_modelo_do_caso(contexto, lead, chave_base, casos, pedido, motivo=sem)
+            nota_do_modelo = escolha.nota_da_escolha(modelo, valido, pedido.motivo)
+        else:
+            valido, erros = cdados.validar_dados(dados.get("dados") or {}, lead.get("telefone_normalizado"),
+                                                 modelo.get("obrigatorios") or cdados.OBRIGATORIOS_PADRAO)
         if erros:
             await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:corrigir", cdados.pedir_correcao(erros))
             await self._nota_unica(contexto, lead, f"{chave_base}:nota_corrigir",
@@ -1304,12 +1327,21 @@ class Executor:
         reserva = await servico.reservar(self._pool, id_escritorio=contexto["id_escritorio"], id_lead=str(lead["id"]),
                                          dados=valido, hash_dados=hash_dados, limite=int(config.get("limite_versoes") or 3),
                                          id_acao=str(dados["_id_acao"]))
-        if reserva.decisao == "mesmo" and await servico.gerado_por(self._pool, reserva.id_contrato, dados.get("_id_acao")):
+        # Com mais de um modelo, contrato pronto e lead ainda fora de "assinatura": a geração caiu no meio (faltam testemunhas, link).
+        if reserva.decisao == "mesmo" and ((casos and lead.get("etapa") != "assinatura") or await servico.gerado_por(
+                self._pool, reserva.id_contrato, dados.get("_id_acao"))):
             # Foi esta mesma ação que gerou e ela caiu antes de mandar o link e mover o lead: termina daqui.
-            return await self._depois_de_gerar(contexto, lead, config, reserva, reserva.link_atual, dados, retomando=True)
+            return await self._depois_de_gerar(contexto, lead, config, reserva, reserva.link_atual, dados, retomando=True,
+                                               nota_do_modelo=nota_do_modelo)
         if reserva.decisao == "mesmo":
             await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:mesmo", cdados.texto(config, "mesmo_link", link=reserva.link_atual))
             return {"situacao": "mesmo_link", "versao": reserva.versao}
+        if reserva.decisao == "ja_assinado" and casos and await self._assinado_de_outro_caso(lead, valido.get("caso") or ""):
+            await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:outro_caso", cdados.texto(config, "equipe_envia"))
+            await self._nota_unica(contexto, lead, f"{chave_base}:nota_outro_caso",
+                                   f"⚠️ O lead já assinou um contrato, mas pelo que ele contou agora o certo é o de "
+                                   f"{escolha.NOMES[valido['caso']]} ({pedido.motivo}). A IA não fez outro: confira e refaça à mão.")
+            return {"situacao": "assinado_de_outro_caso"}
         if reserva.decisao == "ja_assinado":
             await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:ja", cdados.texto(config, "ja_assinado"))
             return {"situacao": "ja_assinado"}
@@ -1329,18 +1361,25 @@ class Executor:
         agora = datetime.now(fuso(config.get("fuso") or "America/Sao_Paulo"))
         tramita = config.get("provedor") == "tramitasign"
         extras: dict[str, Any] = {}
+        a_rogo = valido.get("caso") == escolha.A_ROGO
+        no_modelo = {**valido, **escolha.dados_das_testemunhas(config)} if a_rogo else valido
         if tramita:
             # Só os campos livres do modelo; o resto sai do cadastro do cliente. A data é a do pedido: na nova tentativa o
             # corpo tem de ser o mesmo, senão a chave de repetição não reconhece e sairiam documentos em dobro.
             pedido_em = await self._pool.fetchval("select criado_em from agentesia_acoes where id = $1", dados["_id_acao"]) or agora
-            variaveis = cdados.montar_variaveis(valido, modelo["mapeamento"], pedido_em.astimezone(agora.tzinfo)) if modelo.get("mapeamento") else []
+            variaveis = cdados.montar_variaveis(no_modelo, modelo["mapeamento"], pedido_em.astimezone(agora.tzinfo)) if modelo.get("mapeamento") else []
             extras = {"dados": valido, "acao": str(dados["_id_acao"]), "envelope": dados.get("envelope"),
                       "obrigatorios": modelo.get("obrigatorios") or cdados.OBRIGATORIOS_PADRAO}
+            if a_rogo:
+                # Quem assina é outra pessoa, não o titular; as testemunhas (usuários da conta) entram já na criação: depois
+                # do envio o TramitaSign não aceita mais ninguém.
+                extras["assinante"] = {"nome": valido["rogo_nome"], "cpf": valido["rogo_cpf"], "telefone": valido.get("telefone")}
+                extras["testemunhas"] = [t["id_usuario"] for t in escolha.testemunhas(config) if t.get("id_usuario")]
         else:
-            variaveis = cdados.montar_variaveis(valido, modelo.get("mapeamento") or cdados.MAPEAMENTO_PADRAO, agora)
+            variaveis = cdados.montar_variaveis(no_modelo, modelo.get("mapeamento") or cdados.MAPEAMENTO_PADRAO, agora)
         try:
             documento = await zapsign.criar_de_modelo(
-                id_modelo=modelo["id_modelo"], id_externo=reserva.id_contrato or "", nome=valido["nome"],
+                id_modelo=modelo["id_modelo"], id_externo=reserva.id_contrato or "", nome=escolha.quem_assina(valido),
                 telefone=valido.get("telefone"), email=valido.get("email"), variaveis=variaveis, **extras)
         except LinkPendente as pendente:
             esperas = int(dados.get("esperas_link") or 0) + 1
@@ -1368,13 +1407,69 @@ class Executor:
                                     id_modelo=modelo["id_modelo"], provedor="tramitasign" if tramita else "zapsign")
         link = await self._pool.fetchval("select link from agentesia_contratos where id = $1::uuid", reserva.id_contrato) \
             or documento.link
-        return await self._depois_de_gerar(contexto, lead, config, reserva, link, dados)
+        return await self._depois_de_gerar(contexto, lead, config, reserva, link, dados, nota_do_modelo=nota_do_modelo)
 
-    async def _largar_envelope(self, contexto: dict[str, Any], dados: dict[str, Any]) -> None:
+    async def _sem_modelo_do_caso(self, contexto: dict[str, Any], lead: dict[str, Any], chave_base: str,
+                                  casos: dict[str, dict[str, Any]], pedido: Any, motivo: str = "") -> dict[str, Any]:
+        """O caso do lead não tem modelo neste agente (ou é da equipe): nunca vai o contrato errado. O lead ouve que a equipe
+        cuida do contrato, e a equipe recebe o motivo. Se já havia um contrato de outro caso (o lead corrigiu a idade), ele
+        é cancelado: o link antigo continuaria valendo."""
+        from app.contrato import escolha
+
+        await self._largar_de_outro_caso(contexto, lead, pedido.caso)
+        await self._contrato_falhou(contexto, lead, chave_base, "sem_modelo_do_caso",
+                                    motivo_pronto=motivo or escolha.motivo_sem_modelo(pedido.caso, casos, pedido.motivo))
+        return {"situacao": "sem_modelo_do_caso", "caso": pedido.caso}
+
+    async def _largar_de_outro_caso(self, contexto: dict[str, Any], lead: dict[str, Any], caso: str) -> int:
+        from app.contrato import servico
+
+        antigas = await servico.substituir_de_outro_caso(self._pool, id_lead=str(lead["id"]), caso=caso)
+        if antigas:
+            await servico.cancelar_lembretes(self._pool, str(lead["id"]))
+        for antiga in antigas:
+            await self._enfileirar(contexto, "cancelar_contrato", f"zapsign:cancelar:{antiga['id_documento_externo']}",
+                                   {"id_contrato": str(antiga["id"]), "token_documento": antiga["id_documento_externo"],
+                                    "motivo": "O lead corrigiu um dado e o contrato certo é outro"})
+        return len(antigas)
+
+    async def _caso_mudou_na_geracao(self, contexto: dict[str, Any], lead: dict[str, Any], reserva: Any) -> str:
+        """O lead corrigiu a idade nos segundos em que o contrato era gerado: o link errado não sai e o contrato é cancelado. A
+        conversa segue em Contratos e pede o que falta para o certo. "" = nada mudou."""
+        from app.contrato import escolha
+
+        gravado = await self._pool.fetchval("select dados from agentesia_contratos where id = $1::uuid", reserva.id_contrato)
+        gravado = gravado if isinstance(gravado, dict) else json.loads(gravado or "{}")
+        agora = escolha.escolher(await self._fatos_do_lead(lead["id"])).caso
+        if not agora or agora == escolha.caso_dos_dados(gravado):
+            return ""
+        await self._largar_de_outro_caso(contexto, lead, agora)
+        return agora
+
+    async def _largar_contrato(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """O lead corrigiu a idade (ou contou que não lê) com o link na mão: o contrato que está com ele é do caso errado e deixa
+        de valer já, sem esperar os dados que faltam para o certo."""
+        lead = await self._lead_completo(contexto["lead"]["id"])
+        largados = await self._largar_de_outro_caso(contexto, lead, str(dados.get("caso") or ""))
+        if largados:
+            await self._nota_unica(contexto, lead, f"{lead['id']}:contrato:largado:{dados.get('_id_acao')}",
+                                   "📄 O contrato que estava com o lead foi cancelado: " + str(dados.get("motivo") or "o lead corrigiu um dado")
+                                   + ". A IA está juntando o que falta para mandar o certo.")
+        return {"largados": largados}
+
+    async def _assinado_de_outro_caso(self, lead: dict[str, Any], caso: str) -> bool:
+        from app.contrato import escolha
+
+        dados = await self._pool.fetchval(
+            "select dados from agentesia_contratos where id_lead = $1 and situacao = 'assinado' order by versao desc limit 1", lead["id"])
+        dados = dados if isinstance(dados, dict) else json.loads(dados or "{}")
+        return bool(caso) and escolha.caso_dos_dados(dados) != caso
+
+    async def _largar_envelope(self, contexto: dict[str, Any], dados: dict[str, Any]) -> bool:
         """Pedido velho que já tinha enviado o envelope e esperava o link: cancela lá (o lead nunca recebeu este link) e solta
-        a reserva para o pedido novo. Se não der para cancelar, só registra."""
+        a reserva para o pedido novo. Se não der para cancelar, registra e devolve False."""
         if not dados.get("envelope"):
-            return
+            return True
         await self._pool.execute(
             """update agentesia_contratos set situacao = 'erro', causa_erro = 'pedido_mais_novo', reservado_ate = null
                where id_acao = $1::uuid and situacao = 'reservado'""", str(dados["_id_acao"]))
@@ -1384,9 +1479,12 @@ class Executor:
                 await cliente.cancelar(str(dados["envelope"]), "Substituído por um pedido mais novo")
         except ErroZapSign as erro:
             log.warning("envelope %s ficou sem cancelar no TramitaSign: %s", dados["envelope"], erro)
+            return False
+        return True
 
     async def _depois_de_gerar(self, contexto: dict[str, Any], lead: dict[str, Any], config: dict[str, Any], reserva: Any,
-                               link: str | None, dados: dict[str, Any], retomando: bool = False) -> dict[str, Any]:
+                               link: str | None, dados: dict[str, Any], retomando: bool = False,
+                               nota_do_modelo: str = "") -> dict[str, Any]:
         """Contrato criado na ZapSign: cancela a versão antiga, manda o link, move o lead para 'assinatura', dispara as
         automações e agenda os lembretes. Tudo com chave única: rodar de novo depois de uma queda só completa o que faltou."""
         from app.contrato import dados as cdados
@@ -1402,6 +1500,10 @@ class Executor:
                                        {"id_contrato": str(antiga["id"]), "token_documento": antiga["id_documento_externo"],
                                         "motivo": f"Substituído pela versão {reserva.versao}"})
         chave_versao = f"{lead['id']}:contrato:v{reserva.versao}"
+        if nota_do_modelo and (mudou := await self._caso_mudou_na_geracao(contexto, lead, reserva)):
+            return {"situacao": "caso_mudou", "caso": mudou, "versao": reserva.versao}
+        if nota_do_modelo and not await self._testemunhas_no_contrato(contexto, lead, config, reserva):
+            return {"situacao": "sem_testemunhas", "versao": reserva.versao}
         # 1ª versão: o próprio sistema manda o áudio e o vídeo de como assinar (os da seção de mídias de assinatura do
         # roteiro do agente) e só depois o link, na ordem áudio → vídeo → texto + link. Antes quem mandava era a IA, e
         # a mídia podia sair sem o contrato ter sido gerado, ou só na próxima mensagem do lead.
@@ -1421,8 +1523,12 @@ class Executor:
             await self._enfileirar(contexto, "enviar_mensagem", f"{chave_versao}:link",
                                    {"texto": texto, **({"depois_de": depois_de} if depois_de else {})},
                                    minutos=espera)
-        await self._nota_unica(contexto, lead, f"{chave_versao}:nota", "Acompanhar lead pois acabou de gerar um contrato."
-                               + (f" (versão {reserva.versao})" if (reserva.versao or 1) > 1 else ""))
+        nota = "Acompanhar lead pois acabou de gerar um contrato." \
+            + (f" (versão {reserva.versao})" if (reserva.versao or 1) > 1 else "")
+        if nota_do_modelo:
+            nota += "\n\n" + nota_do_modelo
+            nota += await self._testemunhas_do_contrato(config, reserva)
+        await self._nota_unica(contexto, lead, f"{chave_versao}:nota", nota)
         # De onde esta ação tirou o lead fica gravado ANTES de mover: se ela cair depois, a nova tentativa já o encontra em
         # 'assinatura' e, sem isso, o gatilho da etapa (card, etiquetas, aviso "Aguardando assinatura") não saía nunca.
         moveu_de = dados.get("moveu_de")
@@ -1442,6 +1548,63 @@ class Executor:
                 await self._enfileirar(contexto, "lembrar_assinatura", f"{chave_versao}:lembrete:{horas}",
                                        {"id_contrato": reserva.id_contrato}, minutos=float(horas) * 60)
         return {"situacao": "gerado", "versao": reserva.versao, "link": link}
+
+    async def _testemunhas_no_contrato(self, contexto: dict[str, Any], lead: dict[str, Any], config: dict[str, Any],
+                                       reserva: Any) -> bool:
+        """Contrato a rogo na ZapSign: as duas testemunhas entram ANTES de o link sair. Se quem assina abrisse e assinasse primeiro, o
+        documento fecharia sem elas e não teria validade. Recusadas de vez: o contrato não vai ao lead, a equipe assume."""
+        caso = await self._pool.fetchval("select dados->>'caso' from agentesia_contratos where id = $1::uuid", reserva.id_contrato)
+        if caso != "a_rogo" or config.get("provedor") == "tramitasign":
+            return True
+        feito = await self._adicionar_testemunhas(contexto, {"id_contrato": reserva.id_contrato})
+        if not feito.get("motivo"):
+            return True
+        await self._largar_de_outro_caso(contexto, lead, "")
+        await self._contrato_falhou(contexto, lead, f"{reserva.id_contrato}:testemunhas", "sem_modelo_do_caso",
+                                    motivo_pronto="a ZapSign não aceitou as testemunhas do contrato a rogo. Confira o e-mail delas no contrato do produto.")
+        return False
+
+    async def _testemunhas_do_contrato(self, config: dict[str, Any], reserva: Any) -> str:
+        """Contrato a rogo: quem do escritório ainda assina como testemunha (linha da nota)."""
+        from app.contrato import escolha
+
+        caso = await self._pool.fetchval("select dados->>'caso' from agentesia_contratos where id = $1::uuid", reserva.id_contrato)
+        if caso != escolha.A_ROGO:
+            return ""
+        return "\n" + escolha.nota_das_testemunhas(config)
+
+    async def _adicionar_testemunhas(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """ZapSign: põe no contrato a rogo as testemunhas cadastradas no produto; cada uma recebe o link por e-mail. Rodar de
+        novo não duplica (relê quem já está no documento). Recusa da ZapSign vira nota: a equipe põe à mão."""
+        from app.contrato import dados as cdados
+        from app.contrato import escolha
+
+        contrato = await self._pool.fetchrow("select * from agentesia_contratos where id = $1::uuid and id_escritorio = $2::uuid",
+                                             dados["id_contrato"], contexto["id_escritorio"])
+        if not contrato or contrato["situacao"] not in ("gerado", "assinado") or not contrato["id_documento_externo"]:
+            return {"testemunhas": 0, "motivo": f"contrato {contrato['situacao'] if contrato else 'inexistente'}"}
+        zapsign, config = await self._assinador(contexto, contrato["provedor"])
+        if zapsign is None:
+            raise ErroDeCadastro(f"escritório sem chave da {assinador.nome(contrato['provedor'])}")
+        documento = await zapsign.documento(contrato["id_documento_externo"])
+        no_documento = {str(a.email or "").lower() for a in documento.assinantes} | {cdados._sem_acento(a.nome) for a in documento.assinantes}
+        postas = 0
+        for t in escolha.testemunhas(config):
+            if not t.get("email") or t["email"].lower() in no_documento or cdados._sem_acento(t["nome"]) in no_documento:
+                continue
+            try:
+                await zapsign.adicionar_assinante(contrato["id_documento_externo"], nome=t["nome"], email=t["email"],
+                                                  qualificacao="testemunha")
+            except ErroZapSign as erro:
+                if erro.motivo == "fora_do_ar":
+                    raise                                 # a fila tenta de novo; quem já entrou não repete
+                lead = await self._lead_completo(str(contrato["id_lead"]), contexto["id_escritorio"])
+                await self._nota_unica(contexto, lead, f"{contrato['id']}:testemunhas:nota",
+                                       f"⚠️ A ZapSign não aceitou {t['nome']} como testemunha do contrato ({erro.detalhe[:200] or erro.motivo}). "
+                                       "Ponha as testemunhas neste contrato pela ZapSign e confira o e-mail delas no contrato do produto.")
+                return {"testemunhas": postas, "motivo": erro.motivo}
+            postas += 1
+        return {"testemunhas": postas}
 
     async def _troca_registrada(self, lead: dict[str, Any], motivo: str) -> bool:
         return bool(await self._pool.fetchval(
@@ -1526,36 +1689,45 @@ class Executor:
     @staticmethod
     def _modelo_do_contrato(config: dict[str, Any], id_agente: str) -> dict[str, Any] | None:
         """O modelo do agente vale mais que o padrão do escritório."""
-        modelos = [m for m in config.get("modelos") or [] if m.get("id_modelo")]
-        return next((m for m in modelos if id_agente and m.get("id_agente") == id_agente), None) or \
-            next((m for m in modelos if m.get("padrao")), None) or (modelos[0] if len(modelos) == 1 else None)
+        from app.contrato import escolha
+
+        return escolha.item_do_agente(config, id_agente)
 
     async def _contrato_falhou(self, contexto: dict[str, Any], lead: dict[str, Any], chave: str, causa: str,
-                               detalhe: str | None = None) -> None:
+                               detalhe: str | None = None, motivo_pronto: str | None = None) -> None:
         from app.contrato import dados as cdados
 
         _, config = await self._assinador(contexto)
-        motivo = assinador.falar(cdados.NOTAS_CAUSA.get(causa, causa), config)
+        motivo = assinador.falar(motivo_pronto or cdados.NOTAS_CAUSA.get(causa, causa), config)
         if detalhe:                                      # o TramitaSign diz o que faltou (permissão, campo, plano)
             motivo = f"{motivo.rstrip('.')} ({detalhe.strip()[:300]})."
         await self._mensagem_ao_lead(contexto, lead, f"{chave}:equipe", cdados.texto(config, "equipe_envia"))
         await self._nota_unica(contexto, lead, f"{chave}:nota_falha",
                                f"⚠️ A IA tentou gerar o contrato deste lead e NÃO conseguiu: {motivo} "
                                "Enquanto isso, o contrato deste lead precisa ser gerado manualmente.")
-        await self._registrar_evento(contexto, f"contrato_{causa}", "erro", "cadastro" if causa == "sem_integracao" else "cliente",
+        await self._registrar_evento(contexto, f"contrato_{causa}", "erro",
+                                     "cadastro" if causa in ("sem_integracao", "sem_modelo_do_caso") else "cliente",
                                      f"Contrato não gerado: {motivo}")
         await self._disparar(contexto, lead, ["contrato_falhou"], f"contrato-falhou-{chave[-16:]}",
                              no_aviso={"motivo": motivo[:1].upper() + motivo[1:]})
 
+    @staticmethod
+    def _caso_do_contrato(contrato: dict[str, Any]) -> str:
+        """crianca | adulto | a_rogo, só no agente com mais de um modelo; vazio nos outros."""
+        dados = contrato.get("dados")
+        dados = dados if isinstance(dados, dict) else json.loads(dados or "{}")
+        return str(dados.get("caso") or "")
+
     async def _ler_documento(self, zapsign: ZapSign, contrato: dict[str, Any], lead: dict[str, Any]):
         """Relê o documento e acha o lead entre os assinantes (token guardado, telefone, external_id, nome)."""
-        from app.contrato import assinatura
+        from app.contrato import assinatura, escolha
 
         documento = await zapsign.documento(contrato["id_documento_externo"])
         dados = contrato.get("dados")
         dados = dados if isinstance(dados, dict) else json.loads(dados or "{}")
         quem, _como = assinatura.identificar_lead(documento, contrato.get("id_assinante_externo"),
-                                                  lead.get("telefone_normalizado"), str(contrato["id"]), dados.get("nome"))
+                                                  lead.get("telefone_normalizado"), str(contrato["id"]),
+                                                  escolha.quem_assina(dados))
         return documento, quem, assinatura.ler(documento, quem)
 
     @staticmethod
@@ -1605,6 +1777,7 @@ class Executor:
         vencido (encerra), ou pendente (no "já assinei": nunca abriu -> link de novo; abriu e não concluiu -> onde travou).
         A leitura volta no resultado como a linha (sistema) que a IA recebe no próximo turno."""
         from app.contrato import dados as cdados
+        from app.contrato import escolha
         from app.contrato import resumo as cresumo
         from app.contrato import servico
 
@@ -1646,7 +1819,12 @@ class Executor:
                 arquivo=documento.arquivo_assinado if str(documento.arquivo_assinado or "").startswith("http") else None,
                 signatarios=[{"nome": a.nome, "status": a.status, "assinou_em": a.assinou_em, "lead": a is quem}
                              for a in documento.assinantes]) or retomando
+            a_rogo = self._caso_do_contrato(contrato) == "a_rogo"
             if not primeira:
+                if a_rogo and documento.status == "signed" and config.get("guardar_pdf", True) and not _pdf_guardado(contrato["arquivo_assinado"]):
+                    # A última testemunha pode assinar dias depois de quem assinou a rogo, quando a espera do PDF já acabou.
+                    await self._enfileirar(contexto, "guardar_pdf_assinado", f"{contrato['id']}:pdf:todos_assinaram",
+                                           {"id_contrato": str(contrato["id"])})
                 if verificacao:
                     await self._mensagem_ao_lead(contexto, lead, f"{base}:ja:{dados['_id_acao']}", cdados.texto(config, "ja_assinado"))
                 return {"resultado": "ja_estava_assinado", **para_ia}
@@ -1686,6 +1864,12 @@ class Executor:
                 avisos_nota.append(f"⚠️ Atenção: o lead assinou a versão {contrato['versao']}, que já tinha sido substituída por uma mais nova. Confira qual versão vale.")
             if situacao_antes == "cancelado":
                 avisos_nota.append("⚠️ Atenção: este contrato constava como cancelado no sistema. Confira na ZapSign.")
+            if (do_contrato := self._caso_do_contrato(contrato)) and (
+                    agora_e := escolha.escolher(await self._fatos_do_lead(lead["id"]))).caso not in ("", do_contrato):
+                avisos_nota.append(f"⚠️ O contrato assinado é o de {escolha.NOMES[do_contrato]}, mas pelo que o lead contou "
+                                   f"({agora_e.motivo}) ele não é o certo. Confira antes de dar andamento.")
+            if a_rogo and (faltam := [a.nome for a in documento.assinantes if a is not quem and a.status != "signed"]):
+                avisos_nota.append("✍️ Contrato a rogo: ainda falta a assinatura de " + " e ".join(faltam) + ".")
             if config.get("guardar_pdf", True):
                 # O signed_file vence em 60 min: o PDF vai para o nosso armazenamento (link permanente no contrato).
                 await self._enfileirar(contexto, "guardar_pdf_assinado", f"{contrato['id']}:pdf:1", {"id_contrato": str(contrato["id"])})
@@ -2411,7 +2595,8 @@ class Executor:
 
 
 GASTAM_IA_SEM_ESPERA = {"resumir_conversa", "classificar_origem"}    # sem saldo: pula (feita, motivo sem_saldo)
-SEM_HELENA = {"alertar_dono", "conferir_desqualificacao", "supervisionar_troca", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado"}      # ações que não falam com a Helena
+SEM_HELENA = {"alertar_dono", "conferir_desqualificacao", "supervisionar_troca", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado",
+              "adicionar_testemunhas", "largar_contrato"}      # ações que não falam com a Helena
 TRAVADAS_S = 60                        # de quanto em quanto tempo o laço procura ação presa por queda do servidor
 CONSULTA_ZAPSIGN_S = 300               # de quanto em quanto tempo o executor agenda a consulta periódica da ZapSign
 _PLANOS_OK: dict[str, float] = {}      # conta ZapSign (resumo do token) -> quando o plano foi visto ok (cache de 5 min)
@@ -2472,5 +2657,7 @@ DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiqu
               "conferir_entrega": "conferir a entrega das mensagens da IA",
               "cancelar_contrato": "cancelar a versão antiga do contrato na ZapSign",
               "guardar_pdf_assinado": "guardar o PDF do contrato assinado",
+              "adicionar_testemunhas": "pôr as testemunhas no contrato a rogo",
+              "largar_contrato": "cancelar o contrato feito para o caso errado",
               "descrever_card": "pôr o resumo do contrato no card do CRM",
               "retomar_envio": "mandar o resto da resposta cortada por um reinício"}

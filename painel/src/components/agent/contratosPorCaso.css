@@ -1,0 +1,26 @@
+/* Os três contratos do BPC (o resto do visual vem de ativacaoGuiada.css e tramitaSign.css). */
+.ag-guia.cc-solta { min-height: 0; background: transparent; }
+.ag-guia .cc-tela { display: grid; gap: 12px; min-width: 0; }
+.ag-guia .cc-topo { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.ag-guia .cc-topo b { display: block; font-size: 16px; }
+.ag-guia .cc-tela small { display: block; font-size: 13px; color: var(--ink-3); line-height: 1.45; }
+.ag-guia .cc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; border: 0; background: none; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--brand-800); cursor: pointer; }
+.ag-guia .cc-link:hover { text-decoration: underline; }
+.ag-guia .cc-campo { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; min-width: 0; }
+.ag-guia .cc-campo.on { border-color: var(--line-2); }
+.ag-guia .cc-campo > label b { font-size: 14.5px; }
+.ag-guia .cc-tela .ts-campo { height: 44px; }
+.ag-guia .cc-certo, .ag-guia .cc-aviso { display: flex; gap: 7px; align-items: flex-start; margin: 0; font-size: 13px; line-height: 1.45; }
+.ag-guia .cc-certo { color: var(--brand-800); }
+.ag-guia .cc-aviso { color: #8A5300; }
+.ag-guia .cc-certo svg, .ag-guia .cc-aviso svg { flex: none; margin-top: 2px; }
+.ag-guia .cc-docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ag-guia .cc-docs li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px 0 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 13.5px; }
+.ag-guia .cc-docs li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ag-guia .cc-docs li button { width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: none; color: var(--ink-3); cursor: pointer; }
+.ag-guia .cc-testemunhas { display: grid; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ag-guia .cc-testemunha { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.ag-guia .cc-responsavel { display: grid; gap: 6px; font-size: 14px; }
+.ag-guia .cc-frase { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.ag-guia .cc-salvar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 640px) { .ag-guia .cc-salvar .ag-btn { width: 100%; justify-content: center; min-height: 46px; } }

@@ -271,6 +271,7 @@ app.include_router(api_produtos)
 from app.gestao.rotas_followup import api as api_followup  # noqa: E402
 from app.gestao.rotas_interacao import api as api_interacao; app.include_router(api_interacao)  # noqa: E402,E702  Início: interação do lead com a IA
 from app.gestao.rotas_equipe_ia import api as api_equipe_ia; app.include_router(api_equipe_ia)  # noqa: E402,E702  Equipe × IA (Relatórios e Placar)
+from app.gestao.rotas_contrato_caso import api as api_contrato_caso; app.include_router(api_contrato_caso)  # noqa: E402,E702  Contrato de criança, adulto e a rogo
 from app.gestao.rotas_tramitasign import api as api_tramitasign; app.include_router(api_tramitasign)  # noqa: E402,E702  Integrações: TramitaSign e a escolha do assinador
 from app.gestao.rotas_ao_vivo import api as api_ao_vivo; app.include_router(api_ao_vivo)  # noqa: E402,E702  Ao vivo com a IA (conta do escritório, Ouro+)
 from app.gestao.rotas_sem_resposta import api as api_sem_resposta; app.include_router(api_sem_resposta)  # noqa: E402,E702  Placar: quem não respondeu
