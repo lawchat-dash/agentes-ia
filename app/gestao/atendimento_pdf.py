@@ -191,7 +191,7 @@ def _situacao(dados: dict[str, Any], numero: dict[str, int]) -> dict[str, Any] |
         quais = sorted(numero[i] for i in x["leads"] if i in numero)
         saida.append({"nome": _t(x["nome"]), "tipo": x["tipo"], "n": _n(len(x["leads"])), "pct": _pct(len(x["leads"]) / total * 100), "largura": len(x["leads"]) / maior,
                       "atend": f"{'Atendimento' if len(quais) == 1 else 'Atendimentos'} {', '.join(f'{q:02d}' for q in quais)}" if quais else ""})
-    return {"sub": f"{_s(total, 'conversa lida', 'conversas lidas')}, as de maior movimento, também de leads que chegaram antes. Percentuais sobre as lidas.", "linhas": saida}
+    return {"sub": f"{_s(total, 'conversa lida', 'conversas lidas')}, as de maior movimento. Entram também leads que chegaram antes do período, por isso os totais são diferentes dos do funil.", "linhas": saida}
 
 
 def _barras(n: dict[str, Any]) -> dict[str, Any]:
@@ -221,13 +221,13 @@ def _numeros(dados: dict[str, Any]) -> dict[str, Any]:
     funil, anterior = [], None
     for x in n["funil"]:
         avanco = x["n"] / anterior * 100 if anterior else None
-        funil.append({"nome": "Com contrato" if x["nome"] == "Receberam contrato" else x["nome"], "n": _n(x["n"]), "pct": f"{_pct(x['pct'])} da base", "largura": x["pct"] / 100, "avanco": "" if avanco is None else f"{round(avanco)}%",
+        funil.append({"nome": "Com contrato" if x["nome"] == "Receberam contrato" else x["nome"], "n": _n(x["n"]), "pct": f"{_pct(x['pct'])} do total", "largura": x["pct"] / 100, "avanco": "" if avanco is None else f"{round(avanco)}%",
                       "tom": "verde" if (avanco or 0) >= 50 else "amarelo" if (avanco or 0) >= 25 else "vermelho"})
         anterior = x["n"]
     depois = n["funil"][-1]["n"] - (n["contratos"] - n["contratos_de_antes"])           # o funil segue o lead até hoje; a capa conta o que foi assinado no período
     funil_sub = f"Leads que chegaram {'na semana' if _semana(dados) else 'no período'} e até onde cada um foi até {calculo.quando(lido)}."
     if depois > 0:
-        funil_sub += f" {_s(depois, 'assinou', 'assinaram')} depois de {date.fromisoformat(dados['ate']):%d/%m}."
+        funil_sub += f" {_s(depois, 'assinou', 'assinaram')} depois de {date.fromisoformat(dados['ate']):%d/%m}, e a receita projetada não conta {'esse contrato' if depois == 1 else 'esses contratos'}."
     cartoes = []
     if f["leads"]:
         cartoes.append({"valor": _n(f["leads"]), "nome": "leads fora do horário comercial",
@@ -377,7 +377,7 @@ def _chamar(dados: dict[str, Any], numero: dict[str, int]) -> dict[str, Any] | N
     escolhidos = [r for r in dados["retornos"] if r["incluir"]]
     if not escolhidos:
         return None
-    saida, vistas, no_contrato, etapas = [], set(), 0, {"Proposta": 0, "Qualificação": 0}
+    saida, no_contrato, etapas = [], 0, {"Proposta": 0, "Qualificação": 0}
     for r in escolhidos:
         lead = dados["leads"].get(r["lead"]) or {}
         mensagem, etapa = _t(r["mensagem"], 340), lead.get("etapa_nome") or ""
@@ -385,13 +385,12 @@ def _chamar(dados: dict[str, Any], numero: dict[str, int]) -> dict[str, Any] | N
         etapas[etapa] = etapas.get(etapa, 0) + 1
         atend = f"Atendimento {numero[r['lead']]:02d}" if r["lead"] in numero else ""
         saida.append({"nome": _t(relatorio.nome_do_lead(lead), 34), "etapa": " · ".join(x for x in (atend, f"Etapa {etapa}" if etapa else "") if x), "alta": r["prioridade"] == "alta",
-                      "ultima": "" if r["ultima"] in r["motivo"] else _t(f"Última mensagem {r['ultima']}"), "link": lead.get("link") or "",
-                      "motivo": _t(r["motivo"], 200), "mensagem": "" if mensagem in vistas else mensagem})
-        vistas.add(mensagem)                                                         # sem a leitura, a sugestão é a mesma para o grupo: uma vez basta
+                      "ultima": "" if r["ultima"] in r["motivo"] or r["motivo"].startswith("Escreveu em") else _t(f"Última mensagem {r['ultima']}"), "link": lead.get("link") or "",
+                      "motivo": _t(r["motivo"], 200), "mensagem": mensagem})
     kpis = [{"valor": _n(sum(x["alta"] for x in saida)), "nome": "Prioridade alta"}, {"valor": _n(no_contrato), "nome": "No contrato, falta assinar"},
             {"valor": _n(etapas["Proposta"]), "nome": "Na proposta"}, {"valor": _n(etapas["Qualificação"]), "nome": "Na qualificação"}]
     tickets = (dados.get("receita") or {}).get("tickets") or []
-    valor = {"valor": _reais(no_contrato * tickets[0]), "nome": f"a uma assinatura ({_s(no_contrato, 'contrato', 'contratos')})"} if no_contrato and len(tickets) == 1 else None
+    valor = {"valor": _reais(no_contrato * tickets[0]), "nome": f"em {_s(no_contrato, 'contrato', 'contratos')} desta lista, se {'assinar' if no_contrato == 1 else 'assinarem'}"} if no_contrato and len(tickets) == 1 else None
     return {"sub": _chamar_sub(dados), "kpis": kpis, "valor": valor, "itens": saida}
 
 
