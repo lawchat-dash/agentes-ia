@@ -169,9 +169,8 @@ export function useEncaixado(medida = CABE_ENCAIXADO): boolean {
   return cabe;
 }
 
-/** Trilho escuro na lateral do Atendimento. `atual`: em que tela está (Central ou Tempo real).
- * `noFim`: botão a mais no pé do trilho (hoje, só o de ir para a versão nova, para quem pode abrir). */
-export function TrilhoDaIA({ atual, noFim }: { atual: "central" | "tempo"; noFim?: ReactNode }) {
+/** Trilho escuro na lateral do Atendimento. `atual`: em que tela está (Central ou Tempo real). */
+export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
   const navegar = useNavigate();
   const { dados, erro } = useLeadsAoVivo();
   const followup = useLeadsFollowup();
@@ -223,7 +222,6 @@ export function TrilhoDaIA({ atual, noFim }: { atual: "central" | "tempo"; noFim
         <span className="aov-trilho-sep" />
         {item("tempo", "Tempo real", Radio, atual === "tempo" && !aberto, () => { setAberto(null); navegar("/atendimento/tempo-real"); })}
         {bloqueado && <span className="aov-trilho-cadeado" title={dados?.aviso}><Lock size={13} /></span>}
-        {noFim}
       </nav>
       {/* O lugar do painel dentro da tela: abre e fecha junto com ele, e quem está ao lado encolhe e volta. */}
       <span className={`aov-encaixe${aberto && encaixado ? " aberto" : ""}`} aria-hidden />

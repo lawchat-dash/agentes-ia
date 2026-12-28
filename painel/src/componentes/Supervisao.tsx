@@ -5,16 +5,17 @@
 //   - "Contratos": quem recebeu o contrato e não assinou, e quem parou nos dados;
 //   - a busca acha qualquer lead da conta e diz onde ele está;
 //   - Ao vivo, Potencial, Análise, IA desativada e Follow-up são os mesmos painéis de antes (MonitorDaCentral.tsx).
-// "Tela de antes" volta para o trilho de sempre, e a escolha fica neste navegador. Quem pode abrir e qual abre primeiro é o
-// servidor que diz (GET /api/supervisao/versao): enquanto o dono não liberar, o cliente vê só a tela de antes.
+// 28/12 (dono): a tela de antes saiu, e dela ficaram os números coloridos e os ícones sozinhos: "Minimizar", no pé da lateral,
+// fecha o painel e deixa só os ícones, com a conversa na tela inteira. A escolha fica neste navegador.
+// Quem tem o Ao vivo com a IA (Ouro para cima) o servidor diz (GET /api/supervisao/versao); os outros ficam com o trilho simples.
 // As regras da lista (ordem, textos, grupos) ficam no servidor: app/gestao/supervisao.py.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Bot, BotOff, Check, ChevronDown, ChevronRight, Clock3, Copy, FileText, Headset, LayoutPanelLeft, LifeBuoy, Link2, MapPin, MessageCircle,
-  MessageCircleWarning, MessagesSquare, Mic, PenLine, Phone, Radio, Repeat, ScanText, Search, TrendingUp, Undo2, UserCheck, Video, X, type LucideIcon,
+  Bot, BotOff, Check, ChevronDown, ChevronRight, Clock3, Copy, FileText, Headset, LifeBuoy, Link2, MapPin, MessageCircle,
+  MessageCircleWarning, MessagesSquare, Mic, PanelLeftClose, PanelLeftOpen, PenLine, Phone, Radio, Repeat, ScanText, Search, TrendingUp, UserCheck, Video, X, type LucideIcon,
 } from "lucide-react";
 import { ErroApi, api, enviar, formatarTelefone } from "../api";
 import { useSessao } from "../sessao";
@@ -28,10 +29,9 @@ import "../telas/supervisao.css";
 
 type Tela = "central" | "tempo";
 
-// ------------------------------------------------------------------ qual versão mostrar
-type Versao = "nova" | "atual";
-interface Liberacao { disponivel: boolean; padrao: Versao }
-const CHAVE_ESCOLHA = "lc-supervisao:escolha";
+// ------------------------------------------------------------------ quem tem a supervisão
+interface Liberacao { disponivel: boolean }
+const CHAVE_MINIMIZADA = "lc-supervisao:minimizada";
 const chaveLiberacao = (escritorio: string | null, visao: string) => `lc-supervisao:liberacao:${escritorio ?? ""}:${visao}`;
 
 function lerGuardado<T>(chave: string): T | null {
@@ -41,40 +41,31 @@ function guardar(chave: string, valor: unknown) {
   try { localStorage.setItem(chave, JSON.stringify(valor)); } catch { /* sem armazenamento: vale enquanto a aba estiver aberta */ }
 }
 
-/** A última resposta do servidor fica guardada: quem já tem a versão nova não vê a de antes piscar a cada abertura. */
-function useVersao() {
+/** A última resposta do servidor fica guardada: a lateral certa aparece já na abertura. null = ainda não se sabe. */
+function useDisponivel() {
   const { escritorio, visao } = useSessao();
   const chave = chaveLiberacao(escritorio, visao);
   const [liberacao, setLiberacao] = useState<Liberacao | null>(() => lerGuardado<Liberacao>(chave));
-  const [escolha, setEscolha] = useState<Versao | null>(() => lerGuardado<Versao>(CHAVE_ESCOLHA));
   const pedido = useRef(0);
   const perguntar = useCallback(() => {
     const meu = ++pedido.current;
     api<Liberacao>("/supervisao/versao")
       .then((r) => { if (meu === pedido.current) { setLiberacao(r); guardar(chave, r); } })
-      .catch(() => { /* sem resposta: fica com a última que valia (ou a tela de antes) */ });
+      .catch(() => { if (meu === pedido.current) setLiberacao((l) => l ?? { disponivel: false }); });
   }, [chave]);
   useEffect(() => {
     setLiberacao(lerGuardado<Liberacao>(chave));
     perguntar();
     return () => { pedido.current += 1; };
   }, [chave, perguntar]);
-  const trocar = useCallback((v: Versao) => { setEscolha(v); guardar(CHAVE_ESCOLHA, v); }, []);
-  const disponivel = !!liberacao?.disponivel;
-  return { disponivel, versao: disponivel ? escolha ?? liberacao!.padrao : "atual" as Versao, trocar, perguntar };
+  return { disponivel: liberacao ? liberacao.disponivel : null, perguntar };
 }
 
-/** A lateral da aba Atendimento (e do Tempo real): a de sempre ou a nova. */
+/** A lateral da aba Atendimento (e do Tempo real). O plano sem o Ao vivo com a IA fica com o trilho simples, que mostra o aviso. */
 export function LateralDoAtendimento({ atual }: { atual: Tela }) {
-  const { versao, disponivel, trocar, perguntar } = useVersao();
-  if (versao === "nova") return <TrilhoDaSupervisao atual={atual} voltar={() => trocar("atual")} semAcesso={perguntar} />;
-  return (
-    <TrilhoDaIA atual={atual} noFim={disponivel && (
-      <button type="button" className="aov-trilho-i sup-ir-nova" onClick={() => trocar("nova")} title="Abrir a versão nova desta lateral">
-        <LayoutPanelLeft size={19} aria-hidden /><span>Versão nova</span>
-      </button>
-    )} />
-  );
+  const { disponivel, perguntar } = useDisponivel();
+  if (disponivel === null) return <nav className="sup-trilho" aria-hidden />;          // um instante, só na primeira vez neste navegador
+  return disponivel ? <TrilhoDaSupervisao atual={atual} semAcesso={perguntar} /> : <TrilhoDaIA atual={atual} />;
 }
 
 // ------------------------------------------------------------------ dados
@@ -118,7 +109,7 @@ function useSupervisao(semAcesso: () => void) {
       setOcultos((m) => new Map([...m].filter(([, desde]) => desde > meu)));
     } catch (e) {
       if (meu !== pedido.current) return;
-      if (e instanceof ErroApi && e.status === 404) semAcesso();      // a versão nova foi desligada com a tela aberta: volta para a de antes
+      if (e instanceof ErroApi && e.status === 404) semAcesso();      // a conta perdeu o acesso com a tela aberta: pergunta de novo
       setErro(true);
     }
   }, [semAcesso]);
@@ -252,7 +243,7 @@ const DEITADO = "(max-width: 700px)";              // celular: o trilho vira uma
 const CABE_AO_LADO = "(min-width: 1440px)";
 
 function painelInicial(atual: Tela, encaixado: boolean): Painel | null {
-  if (atual === "tempo") return null;
+  if (atual === "tempo" || lerGuardado<boolean>(CHAVE_MINIMIZADA)) return null;
   if (!encaixado && new URLSearchParams(window.location.search).has("lead")) return null;     // por cima da conversa que acabou de abrir, não
   try {
     const [dia, painel] = (sessionStorage.getItem(CHAVE_PAINEL) ?? "").split("|");
@@ -281,7 +272,8 @@ function ItemDoTrilho({ rotulo, dica, Icone, ativo, clique, n = 0, tom = "", pai
   );
 }
 
-export function TrilhoDaSupervisao({ atual, voltar, semAcesso }: { atual: Tela; voltar: () => void; semAcesso: () => void }) {
+export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcesso: () => void }) {
+  const { eu } = useSessao();
   const navegar = useNavigate();
   const local = useLocation();
   const leadNoEndereco = new URLSearchParams(local.search).get("lead");
@@ -299,6 +291,12 @@ export function TrilhoDaSupervisao({ atual, voltar, semAcesso }: { atual: Tela; 
   const followup = useLeadsFollowup();
   const [aberto, setAberto] = useState<Painel | null>(() => painelInicial(atual, encaixado));
   const escolher = useCallback((p: Painel | null) => { setAberto(p); if (atual === "central") lembrarPainel(p); }, [atual]);
+  const [minimizada, setMinimizada] = useState(() => !!lerGuardado<boolean>(CHAVE_MINIMIZADA));
+  const trocarTamanho = () => {
+    guardar(CHAVE_MINIMIZADA, !minimizada);
+    setMinimizada(!minimizada);
+    if (!minimizada) escolher(null);                // minimizar é para ficar com a conversa na tela inteira
+  };
   const trilho = useRef<HTMLElement>(null);
   // Quem fechou pelo X ou pelo Esc volta para o botão de onde veio.
   const fechar = useCallback(() => { trilho.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true }); escolher(null); }, [escolher]);
@@ -380,23 +378,27 @@ export function TrilhoDaSupervisao({ atual, voltar, semAcesso }: { atual: Tela; 
 
   return (
     <>
-      <nav ref={trilho} className="sup-trilho" aria-label="Supervisão do atendimento">
+      <nav ref={trilho} className={`sup-trilho${minimizada ? " mini" : ""}`} aria-label="Supervisão do atendimento">
         <ItemDoTrilho rotulo="Conversas" dica="Todas as conversas, na tela inteira" Icone={Headset} ativo={atual === "central" && !aberto}
           clique={() => { setAberto(null); lembrarPainel(null); ultimoAberto = null; setLeadAberto(null); navegar("/atendimento"); }} />
         <span className="sup-sep" />
         {botao("agora", "Fale agora", "Quem está esperando uma pessoa da equipe, em ordem de prioridade", MessageCircleWarning, agora || atrasados, agora ? "urgente" : "atrasado")}
-        {botao("contratos", "Contratos", "Quem falta assinar e quem parou nos dados", PenLine, contratos.length)}
+        {botao("contratos", "Contratos", "Quem falta assinar e quem parou nos dados", PenLine, contratos.length, "verde")}
         <span className="sup-sep" />
-        {botao("todos", "Ao vivo com a IA", "Quem conversou com a IA nas últimas 24 h", MessagesSquare, leads.length)}
-        {botao("potencial", "Potencial", "Leads da proposta em diante, nas últimas 24 h", TrendingUp, leads.filter(ePotencial).length)}
-        {botao("analise", "Análise humana", "A IA pediu a análise da equipe nas últimas 24 h", UserCheck, leads.filter((l) => naAba(l, "analise")).length)}
-        {botao("desativada", "IA desativada", "Conversas das últimas 24 h com a IA desativada", BotOff, leads.filter((l) => l.situacao_ia === "desativada").length)}
-        {botao("followup", "Follow-up", "Quem parou de responder e a IA vai chamar de novo", Repeat, followup.dados?.liberado ? followup.dados.leads.length : 0)}
+        {botao("todos", "Ao vivo com a IA", "Quem conversou com a IA nas últimas 24 h", MessagesSquare, leads.length, "verde")}
+        {botao("potencial", "Potencial", "Leads da proposta em diante, nas últimas 24 h", TrendingUp, leads.filter(ePotencial).length, "verde")}
+        {botao("analise", "Análise humana", "A IA pediu a análise da equipe nas últimas 24 h", UserCheck, leads.filter((l) => naAba(l, "analise")).length, "ambar")}
+        {botao("desativada", "IA desativada", "Conversas das últimas 24 h com a IA desativada", BotOff, leads.filter((l) => l.situacao_ia === "desativada").length, "vermelho")}
+        {botao("followup", "Follow-up", "Quem parou de responder e a IA vai chamar de novo", Repeat, followup.dados?.liberado ? followup.dados.leads.length : 0, "azul")}
         <span className="sup-sep" />
         <ItemDoTrilho rotulo="Tempo real" dica="O mapa da IA atendendo agora" Icone={Radio} ativo={atual === "tempo" && !aberto}
           clique={() => { setAberto(null); navegar("/atendimento/tempo-real"); }} />
         <span className="sup-resto" />
-        <ItemDoTrilho rotulo="Tela de antes" dica="Voltar para a tela de antes. Dá para vir de novo quando quiser" Icone={Undo2} ativo={false} clique={voltar} />
+        <button type="button" className="sup-i sup-tamanho" onClick={trocarTamanho} aria-label={minimizada ? "Mostrar os nomes" : "Minimizar"}
+          title={minimizada ? "Mostrar os nomes embaixo dos ícones" : "Deixar só os ícones, com a conversa na tela inteira"}>
+          <span className="sup-i-ic">{minimizada ? <PanelLeftOpen size={20} aria-hidden /> : <PanelLeftClose size={20} aria-hidden />}</span>
+          <span className="sup-i-t">Minimizar</span>
+        </button>
       </nav>
       <span className={`aov-encaixe${aberto && encaixado ? " aberto" : ""}`} aria-hidden />
       {comFaixa && (
@@ -405,7 +407,7 @@ export function TrilhoDaSupervisao({ atual, voltar, semAcesso }: { atual: Tela; 
       )}
       {createPortal(
         <AnimatePresence>
-          {aberto && lugar && (
+          {aberto && lugar && !eu?.trocar_senha && (          /* a janela "Crie a sua senha" vem antes */
             aberto === "agora" ? <PainelFaleAgora key="agora" {...vista} sup={sup} saidas={saidas} comAIa={comAIa} leadAberto={leadAberto} proxima={proxima}
               abrir={abrirConversa} ver={escolher} />
               : aberto === "contratos" ? <PainelContratos key="contratos" {...vista} sup={sup} leadAberto={leadAberto} abrir={abrirConversa} />
