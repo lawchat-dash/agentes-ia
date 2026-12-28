@@ -46,7 +46,7 @@ Os passos 1 e 2 rodam em paralelo, em agentes separados (dois ou três por passo
 só aparece escrito na imagem. O agente descreve o que vê; não olha os números, para não ser puxado pelo resultado. Junte tudo em `leituras.json`, por chave.
 
 **2. Ler as conversas.** Um agente por grupo de criativos. Para cada criativo: o que a pessoa achava que ia encontrar, em que pergunta parou, o que quem assinou
-tem em comum, o que tirou gente do perfil, e se o anúncio prometeu algo que o atendimento teve de desfazer. São amostras: servem para entender o porquê, nunca para contar.
+tem em comum, o que fez gente não se qualificar, e se o anúncio prometeu algo que o atendimento teve de desfazer. São amostras: servem para entender o porquê, nunca para contar.
 Problema no atendimento (resposta estranha, demora, pergunta repetida) vai para a sua mensagem final à equipe, não para o relatório do cliente.
 
 **3. Escrever.** Você, com os números, as leituras e o que as conversas mostraram. Reescreva `analise.json` inteiro:
@@ -63,6 +63,8 @@ Problema no atendimento (resposta estranha, demora, pergunta repetida) vai para 
 Antes de escrever, responda: **o que mudou nesta semana?** Olhe em `numeros.md` os fatos da capa (`calculo.fatos`), os leads por dia, `novidade` (anúncio que estreou
 contra os que já rodavam), `queda`, feriado, leads sem anúncio identificado e o melhor criativo que parou de trazer gente. O resumo e o primeiro ajuste falam disso quando existir.
 Anúncio com menos de 7 dias no ar não se condena. Compare criativo só com os do mesmo benefício (`beneficio`, `outro_beneficio`). Com menos de 15 leads, escreva a contagem, não a porcentagem.
+
+No texto, diga "qualificado" e "não qualificado", nunca "com perfil" ou "fora do perfil" (dono, 28/12).
 
 Teste de cada frase: serviria para outro cliente? Então está genérica; troque pelo que só este cliente tem.
 

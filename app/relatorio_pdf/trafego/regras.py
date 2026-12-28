@@ -92,7 +92,7 @@ def _filtro(codigo: str, tipo: str) -> str | None:
 
 
 def _motivo_de_fora(x: dict[str, Any]) -> dict[str, Any] | None:
-    """O motivo que mais tirou gente do perfil e que o anúncio ajuda a evitar, quando é claro: 3 pessoas ou mais e pelo
+    """O motivo que mais fez gente não se qualificar e que o anúncio ajuda a evitar, quando é claro: 3 pessoas ou mais e pelo
     menos 1 de cada 3 das que saíram."""
     fora = [m for m in x["motivos"] if m["codigo"] in _FILTRO]
     maior = max(fora, key=lambda m: m["n"], default=None)
@@ -105,13 +105,13 @@ def _conserto(d: dict[str, Any], c: dict[str, Any]) -> tuple[str, str]:
     condicao = _dizer(c, tipo)
     if so_abriu >= 45:
         return (f"{pc(so_abriu)} mandaram só a primeira mensagem. Chama a atenção de muita gente, mas de pouca gente com o caso: "
-                f"{c['qualificados']} com perfil em {n}."), condicao
+                f"{plural(c['qualificados'], 'qualificado', 'qualificados')} em {n}."), condicao
     if motivo:
-        return (f"O motivo que mais tirou gente: {_miudo(motivo['nome'])} ({motivo['n']} de {c['grupos']['fora']} fora do perfil). "
+        return (f"O motivo que mais tirou gente: {_miudo(motivo['nome'])} ({motivo['n']} de {c['grupos']['fora']} não qualificados). "
                 "O anúncio não avisa essa condição."), _filtro(motivo["codigo"], tipo) or condicao
     o = c["outros"]
     return (f"{pc(c['conversa_pct'])} continuaram a conversa" + (f", contra {pc(o['conversa_pct'])} nos outros" if o else "")
-            + f". {plural(c['qualificados'], 'lead tinha', 'leads tinham')} o perfil."), condicao
+            + f". {plural(c['qualificados'], 'lead era qualificado', 'leads eram qualificados')}."), condicao
 
 
 def _frase_de_risco(d: dict[str, Any], c: dict[str, Any]) -> dict[str, Any] | None:
@@ -131,7 +131,7 @@ def _acumulado(c: dict[str, Any]) -> str:
 
 def _criativo(d: dict[str, Any], c: dict[str, Any]) -> dict[str, str]:
     n, q, o, contratos = c["leads"], c["qualificados"], c["outros"], plural(c["contratos"], "contrato", "contratos")
-    quali = (f"O único lead {'tem' if q else 'não tinha'} o perfil" if n == 1 else f"{q} dos {n} leads {'tem' if q == 1 else 'têm'} o perfil" if q else f"Nenhum dos {n} leads tinha o perfil") + (
+    quali = (f"O único lead {'é' if q else 'não era'} qualificado" if n == 1 else f"{q} dos {n} leads {'é qualificado' if q == 1 else 'são qualificados'}" if q else f"Nenhum dos {n} leads era qualificado") + (
         f" ({pc(c['qualificacao_pct'])}); nos outros anúncios, {pc(o['qualificacao_pct'])}" if o and n >= MIN_CONDENAR else "")
     if c["situacao"] == "resultado":
         por_que = f"{contratos[0].upper()}{contratos[1:]} em {n} leads" + (f", contra {o['contratos']} em {o['leads']} nos outros anúncios. " if o else ". ") + f"{quali}."
@@ -198,9 +198,9 @@ def _leads(d: dict[str, Any]) -> dict[str, Any]:
     if (eq := _n(t, "com_a_equipe")) >= 3:
         achados.append(f"{eq} leads passaram para a equipe do escritório e ainda estão sem desfecho.")
     if (m := _motivo_de_fora(t)):
-        achados.append(f"{plural(g['fora'], 'lead estava', 'leads estavam')} fora do perfil. O motivo mais comum: {_miudo(m['nome'])} ({m['n']}).")
+        achados.append(f"{plural(g['fora'], 'lead não se qualificou', 'leads não se qualificaram')}. O motivo mais comum: {_miudo(m['nome'])} ({m['n']}).")
     elif g["fora"] >= 3 and (m := _maior_de_fora(t)):
-        achados.append(f"{g['fora']} leads estavam fora do perfil. O mais comum: {_miudo(m['nome'])} ({m['n']})."
+        achados.append(f"{g['fora']} leads não se qualificaram. O mais comum: {_miudo(m['nome'])} ({m['n']})."
                        + (" Vale deixar claro no anúncio que o botão abre uma conversa com o escritório." if m["codigo"] == "engano" and m["n"] >= g["fora"] / 3 else
                           " Os outros motivos são variados." if m["n"] < g["fora"] / 3 else ""))
     if (parou := _n(t, "parou")) >= 0.15 * n and parou > 1:
@@ -271,7 +271,7 @@ def _par_de_plataformas(d: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
     return None
 
 
-_ETAPA = {"contratos": ("assinou mais", "assinaram"), "qualificados": ("tem mais o perfil", "têm o perfil"), "conversaram": ("conversa mais", "seguiram a conversa")}
+_ETAPA = {"contratos": ("assinou mais", "assinaram"), "qualificados": ("traz mais lead qualificado", "são qualificados"), "conversaram": ("conversa mais", "seguiram a conversa")}
 
 
 def _as_duas(m: dict[str, Any], p: dict[str, Any], etapa: str) -> str:
@@ -286,8 +286,8 @@ def pontos_fortes(d: dict[str, Any]) -> list[dict[str, str]]:
     if bons:
         b, o = bons[0], bons[0]["outros"]
         saida.append({"titulo": f"{'Criativo campeão' if b['confirmado'] else 'Criativo que se destacou'}: {curto(b['nome'], 48)}",
-                      "texto": f"{plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead', 'leads')} com perfil em {b['leads']}."
-                               + (f" Nos outros anúncios, {pc(o['qualificacao_pct'])} dos leads têm perfil." if o else "")})
+                      "texto": f"{plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead qualificado', 'leads qualificados')} em {b['leads']}."
+                               + (f" Nos outros anúncios, {pc(o['qualificacao_pct'])} dos leads são qualificados." if o else "")})
     assuntos = sorted((g["contratos"] for g in d["ganchos"] if g["contratos"]), reverse=True)
     if len(com_contrato) >= 3 and len(assuntos) >= 2 and assuntos[0] <= 0.6 * t["contratos"]:
         saida.append({"titulo": "O contrato não depende de um anúncio só", "texto": f"{len(com_contrato)} criativos trouxeram contrato, de {len(assuntos)} assuntos diferentes."})
@@ -306,7 +306,7 @@ def pontos_fortes(d: dict[str, Any]) -> list[dict[str, str]]:
     if (t["conversa_pct"] or 0) >= 60 and t["leads"] >= MIN_VOLUME and _n(t, "so_abriu") < 0.3 * t["leads"]:
         saida.append({"titulo": "O lead conversa", "texto": f"{pc(t['conversa_pct'])} de quem chegou pelos anúncios seguiu a conversa depois da primeira resposta."})
     if (t["qualificacao_pct"] or 0) >= 25 and t["leads"] >= 20:
-        saida.append({"titulo": "Boa parte tem o perfil", "texto": f"{t['qualificados']} dos {t['leads']} leads passaram pelas perguntas do caso com perfil para o benefício."})
+        saida.append({"titulo": "Boa parte é qualificada", "texto": f"{t['qualificados']} dos {t['leads']} leads passaram pelas perguntas do caso e são qualificados para o benefício."})
     por_dia = [x["leads"] for x in d["serie"]]
     if 5 <= d["dias"] <= 14 and (t["conversao"] or 0) >= 2 and not d["queda"] and min(por_dia) >= 5 and max(por_dia) <= 4 * min(por_dia):
         saida.append({"titulo": "Os anúncios trazem gente todos os dias", "texto": f"Nenhum dia parado: de {min(por_dia)} a {max(por_dia)} leads por dia no período."})
@@ -338,7 +338,7 @@ def _novos(d: dict[str, Any]) -> list[dict[str, Any]]:
     if avancou:
         banco = ideias.do_beneficio(beneficio(d, avancou))
         irma = next((i for i in banco.values() if avancou["gancho"] in i["irma"]), None)
-        juntar(irma, f"Outra abertura para a ideia que mais avançou: {plural(avancou['contratos'], 'contrato', 'contratos')} e {plural(avancou['qualificados'], 'lead', 'leads')} com perfil em {avancou['leads']}.")
+        juntar(irma, f"Outra abertura para a ideia que mais avançou: {plural(avancou['contratos'], 'contrato', 'contratos')} e {plural(avancou['qualificados'], 'lead qualificado', 'leads qualificados')} em {avancou['leads']}.")
     banco = ideias.do_beneficio(tipo)
     usados = {g["nome"] for g in d["ganchos"]}
     cheios = {g for g in usados if sum(c["gancho"] == g for c in d["criativos"]) >= 2}       # assunto que já tem criativo de sobra
@@ -375,11 +375,11 @@ def _versoes(c: dict[str, Any]) -> str:
     """Quando uma versão do anúncio bom vale: metade a mais que os outros anúncios."""
     base = (c["outros"] or {}).get("qualificacao_pct") or 0.5 * (c["qualificacao_pct"] or 0)
     bom = min(30, max(4, round(0.6 * base)))
-    return f"Dá certo se {bom} dos primeiros 40 leads de cada versão tiverem perfil. Com {max(2, round(0.4 * base))} ou menos, fica só o original."
+    return f"Dá certo se {bom} dos primeiros 40 leads de cada versão forem qualificados. Com {max(2, round(0.4 * base))} ou menos, fica só o original."
 
 
 def _meta_de_40(c: dict[str, Any] | None, atual: dict[str, Any] | None) -> int:
-    """Quantos dos primeiros 40 leads precisam ter perfil: o nível dos outros anúncios, e pelo menos o dobro do atual."""
+    """Quantos dos primeiros 40 leads precisam ser qualificados: o nível dos outros anúncios, e pelo menos o dobro do atual."""
     base = (c or {}).get("qualificacao_pct") or 0
     return min(30, max(4, round(0.4 * base), round(0.8 * ((atual or {}).get("qualificacao_pct") or 0))))
 
@@ -425,7 +425,7 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
             f"Conferir se “{curto(parou['nome'], 50)}” ainda está ativo: não traz lead desde {_ultimo(parou)}. Depois, a verba do dia, o pagamento e avisos na conta." if parou else conferir,
             GESTOR, "Hoje", f"De volta a pelo menos {round(0.7 * q['antes'])} leads por dia no próximo relatório")
     elif parou:
-        por(f"Conferir se “{curto(parou['nome'], 40)}” ainda está no ar", f"Trouxe {parou['leads']} leads, {parou['qualificados']} com perfil, e nenhum lead depois de {_ultimo(parou)}.{_feriado(d)}",
+        por(f"Conferir se “{curto(parou['nome'], 40)}” ainda está no ar", f"Trouxe {parou['leads']} leads, {plural(parou['qualificados'], 'qualificado', 'qualificados')}, e nenhum lead depois de {_ultimo(parou)}.{_feriado(d)}",
             "Se foi desligado, religar sem editar. Se está ativo, ver se outro anúncio ficou com a verba dele.", GESTOR, "Hoje", "Leads dele de volta no próximo relatório")
     if sem_origem:
         por("Descobrir de onde vêm os leads sem anúncio", f"{sem} dos {sem + n} leads chegaram sem o anúncio identificado. Só {n} {'entra' if n == 1 else 'entram'} nesta análise.",
@@ -450,16 +450,16 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
         copias = f" O mesmo texto roda em {p['anuncios']} anúncios." if p["anuncios"] > 1 else ""
         botao = n >= MIN_CONDENAR and so >= 0.45 * n
         criativo_novo = por(f"Criar outro anúncio no lugar de “{curto(p['nome'], 40)}”",
-            f"Trouxe {p['leads']} leads ({'quase todos' if n > p['leads'] >= 0.98 * n else 'todos' if p['leads'] == n else pc(pct(p['leads'], n)) + ' do total'}): {p['conversaram']} conversaram, {plural(p['qualificados'], 'tinha', 'tinham')} o perfil e {plural(p['contratos'], 'assinou', 'assinaram') if p['contratos'] else 'nenhum assinou'}.{copias}",
+            f"Trouxe {p['leads']} leads ({'quase todos' if n > p['leads'] >= 0.98 * n else 'todos' if p['leads'] == n else pc(pct(p['leads'], n)) + ' do total'}): {p['conversaram']} conversaram, {plural(p['qualificados'], 'era qualificado', 'eram qualificados')} e {plural(p['contratos'], 'assinou', 'assinaram') if p['contratos'] else 'nenhum assinou'}.{copias}",
             f"Outra ideia, sem editar o antigo: {_conserto(d, p)[1]}." + (f" Na mensagem do botão, usar “{_MENSAGEM[tipo].rstrip('.')}”." if botao else "")
             + (" Do antigo, deixar 1 cópia no ar." if p["anuncios"] > 1 else " Desligar o antigo quando o novo qualificar mais."),
-            GESTOR, sexta, f"Dá certo se {_meta_de_40(p['outros'], p)} dos primeiros 40 leads do anúncio novo tiverem perfil")
+            GESTOR, sexta, f"Dá certo se {_meta_de_40(p['outros'], p)} dos primeiros 40 leads do anúncio novo forem qualificados")
     bons = [c for c in lista if c["situacao"] == "resultado"]
     if bons:
         b = bons[0]
         risco = _frase_de_risco(d, b)
         criativo_novo = por(f"Gravar 2 versões de “{curto(b['nome'], 46)}”",
-            f"{plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead', 'leads')} com perfil em {b['leads']}." + (f" Nos outros anúncios, {pc(b['outros']['qualificacao_pct'])} têm perfil." if b["outros"] else ""),
+            f"{plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead qualificado', 'leads qualificados')} em {b['leads']}." + (f" Nos outros anúncios, {pc(b['outros']['qualificacao_pct'])} são qualificados." if b["outros"] else ""),
             "Manter a ideia e trocar pessoa, cena e abertura. Não editar o original. " + (f"Tirar “{risco['frase']}” das versões novas." if risco else
             "Antes de mexer na verba, ver no Gerenciador que parte dela ele já recebe."),
             GESTOR, sexta, _versoes(b)) or criativo_novo
@@ -474,8 +474,8 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
             f"{'Trouxe' if len(de_risco) == 1 else 'Juntos, trouxeram'} {plural(sum(r['leads'] for r in de_risco), 'lead', 'leads')}.",
             f"Na próxima versão, usar “{pior['troca']}”. O advogado confere antes de publicar.", GESTOR, sexta, "Nenhum anúncio novo com essas frases")
     if motivo and (f := _filtro(motivo["codigo"], tipo)) and not (parados and _motivo_de_fora(parados[0])):
-        por("Avisar no anúncio a condição que mais tira gente", f"{motivo['n']} dos {t['grupos']['fora']} leads fora do perfil saíram pelo mesmo motivo: {_miudo(motivo['nome'])}.",
-            f"Nos próximos criativos, {f}.", GESTOR, sexta, "Menos leads fora do perfil por esse motivo")
+        por("Avisar no anúncio a condição que mais tira gente", f"{motivo['n']} dos {t['grupos']['fora']} leads não qualificados saíram pelo mesmo motivo: {_miudo(motivo['nome'])}.",
+            f"Nos próximos criativos, {f}.", GESTOR, sexta, "Menos leads não qualificados por esse motivo")
     com_volume = [c for c in lista if c["leads"] >= MIN_VOLUME]
     if n >= 20 and so >= 0.35 * n and not parados:
         por("Deixar mais claro no anúncio para quem é", f"{so} dos {n} leads mandaram só a mensagem que já vem escrita e não voltaram.",
@@ -484,7 +484,7 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
     if len(lista) >= 6 and len(com_volume) < 3 and n >= MIN_COMPARACAO:
         fica = sorted(lista, key=lambda c: (-c["contratos"], -c["qualificados"], -c["leads"]))[0]
         por("Concentrar a verba em menos ideias", f"{len(lista)} criativos dividiram {n} leads: quase nenhum juntou gente para comparar.",
-            f"Manter as 3 ideias com mais leads com perfil, a começar por “{curto(fica['nome'], 50)}”, e pausar as outras.", GESTOR, sexta,
+            f"Manter as 3 ideias com mais leads qualificados, a começar por “{curto(fica['nome'], 50)}”, e pausar as outras.", GESTOR, sexta,
             f"{min(3, max(1, n // MIN_VOLUME))} {'criativo' if n < 2 * MIN_VOLUME else 'criativos'} com {MIN_VOLUME} leads ou mais")
     elif d["n_anuncios"] >= 10 and n / d["n_anuncios"] < 5:
         por("Juntar os anúncios que quase não aparecem", f"{d['n_anuncios']} anúncios trouxeram {n} leads: cada um recebe pouca gente e o sistema aprende devagar.",
@@ -516,7 +516,7 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
          "Anotar a resposta. Quando 3 clientes ou mais disserem o mesmo, vira assunto do próximo vídeo, sem nome nem detalhe do caso.", EQUIPE, "A cada contrato assinado", "Uma resposta anotada por contrato")
         if t["contratos"] or d["assinados_periodo"]["total"] else None,
         ("Testar um assunto novo", f"Os leads vieram de {plural(len(d['ganchos']), 'assunto', 'assuntos')} de anúncio.",
-         "Um criativo com outra pessoa e outro assunto, medido pelos mesmos números deste relatório.", GESTOR, sexta, "Leads com perfil do assunto novo contra os outros"),
+         "Um criativo com outra pessoa e outro assunto, medido pelos mesmos números deste relatório.", GESTOR, sexta, "Leads qualificados do assunto novo contra os outros"),
         ("Dar um nome claro a cada anúncio", f"{'Foi 1 anúncio' if d['n_anuncios'] == 1 else 'Foram ' + str(d['n_anuncios']) + ' anúncios'} com lead no período.",
          "Usar assunto, pessoa, formato e data no nome facilita comparar uma semana com a outra.", ESCRITORIO, sexta, "Todos os anúncios novos com nome padrão"),
     ]
@@ -542,13 +542,13 @@ def analisar(d: dict[str, Any]) -> dict[str, Any]:
     aj = ajustes(d)
     if bons:
         b = bons[0]
-        funcionou = f"“{curto(b['nome'], 60)}”: {plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead', 'leads')} com perfil em {b['leads']}."
+        funcionou = f"“{curto(b['nome'], 60)}”: {plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead qualificado', 'leads qualificados')} em {b['leads']}."
     elif com_contrato and not _nao_converte(t):
         b = com_contrato[0]
-        funcionou = (f"“{curto(b['nome'], 60)}” trouxe {plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead', 'leads')} com perfil "
+        funcionou = (f"“{curto(b['nome'], 60)}” trouxe {plural(b['contratos'], 'contrato', 'contratos')} e {plural(b['qualificados'], 'lead qualificado', 'leads qualificados')} "
                      f"em {b['leads']}. Falta volume para confirmar.")
     else:
-        achou = plural(t["contratos"], "contrato", "contratos") if t["contratos"] else f"{plural(t['qualificados'], 'lead', 'leads')} com perfil e nenhum contrato" if t["qualificados"] else "nenhum lead com perfil"
+        achou = plural(t["contratos"], "contrato", "contratos") if t["contratos"] else f"{plural(t['qualificados'], 'lead qualificado', 'leads qualificados')} e nenhum contrato" if t["qualificados"] else "nenhum lead qualificado"
         funcionou = f"Ainda nada firme: {achou} em {plural(t['leads'], 'lead', 'leads')}."
     maior = next((m for m in t["motivos"] if m["grupo"] == "sumiu"), None) or next((m for m in t["motivos"] if m["grupo"] == "fora"), None)
     conversaram, quali = t["conversaram"], t["qualificados"]
@@ -564,10 +564,10 @@ def analisar(d: dict[str, Any]) -> dict[str, Any]:
         passos = [(conversaram / t["leads"], f"{t['leads'] - conversaram} dos {t['leads']} leads mandaram só a primeira mensagem.")]
         if conversaram >= 5:
             fora = _maior_de_fora(t)
-            passos.append((quali / conversaram, f"De {conversaram} leads que conversaram, {quali or 'nenhum'} {'tinha' if quali < 2 else 'tinham'} o perfil."
+            passos.append((quali / conversaram, f"De {conversaram} leads que conversaram, {quali or 'nenhum'} {'era qualificado' if quali < 2 else 'eram qualificados'}."
                            + (f" O motivo mais comum: {_miudo(fora['nome'])} ({fora['n']})." if fora and fora["n"] >= 3 else "")))
         if quali >= 5:
-            passos.append((t["contratos"] / quali, f"De {quali} leads com perfil, {plural(t['contratos'], 'assinou', 'assinaram') if t['contratos'] else 'nenhum assinou ainda'}."))
+            passos.append((t["contratos"] / quali, f"De {quali} leads qualificados, {plural(t['contratos'], 'assinou', 'assinaram') if t['contratos'] else 'nenhum assinou ainda'}."))
         travou = min(passos)[1] if t["leads"] >= MIN_VOLUME else "Poucos leads para apontar onde trava."
     de, ate = (f"{x[8:10]}/{x[5:7]}" for x in (d["de"], d["ate"]))
     mensagem = (f"Olá! Segue o relatório dos anúncios, de {de} a {ate}.\n"

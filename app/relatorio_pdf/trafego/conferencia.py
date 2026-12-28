@@ -201,7 +201,7 @@ _TAREFA = re.compile(r"(h|horas?|min|minutos?|s|seg|segundos?|dias?|semanas?|mes
 
 
 _ETAPA = [("conversaram", r"(ja )?(conversaram|continuaram|continuou|responderam|voltaram a (escrever|falar))"),
-          ("qualificados", r"(ja )?(com|tem|tinham|tinha|tiveram) (o )?perfil|qualificad|se qualificaram|passaram da qualificacao"),
+          ("qualificados", r"(ja )?(com|tem|tinham|tinha|tiveram) (o )?perfil|((e|sao|era|eram|foi|foram|forem) )?qualificad|se qualificaram|passaram da qualificacao"),
           ("contratos", r"(ja )?(assinaram|assinou|viraram contrato|virou contrato|fecharam|de conversao)")]
 
 
@@ -227,7 +227,7 @@ def numeros_errados(texto: str, s: Numeros) -> list[str]:
         if m.group(3):
             etapa = next((nome for nome, padrao in _ETAPA if re.match(padrao, resto)), None)
             if v not in (s.etapas[etapa] if etapa else s.pct):
-                erros.append(f"{escrito} não é a porcentagem de {'nenhum recorte' if not etapa else {'conversaram': 'quem conversou', 'qualificados': 'quem tinha o perfil', 'contratos': 'quem assinou'}[etapa]} nos dados")
+                erros.append(f"{escrito} não é a porcentagem de {'nenhum recorte' if not etapa else {'conversaram': 'quem conversou', 'qualificados': 'quem é qualificado', 'contratos': 'quem assinou'}[etapa]} nos dados")
             continue
         if not m.group(1) and _TAREFA.match(resto):
             continue
@@ -242,8 +242,8 @@ def numeros_errados(texto: str, s: Numeros) -> list[str]:
         if antes.endswith("r$") or _TAREFA.match(depois) or _TAREFA.match(simples(t[m.end(1):m.end(1) + 34]).lstrip()) or "," in m.group(1) + m.group(3):
             continue
         # quem é contado: "9 contratos em 84", "12 dos 40 leads têm o perfil"; em "5 dos 27 com perfil assinaram", o que vale é o verbo
-        quem = simples(m.group(2)) if re.match(r"contrato|com perfil", simples(m.group(2))) else re.sub(
-            r"^(leads? ?|pessoas ?)?(com perfil ?|que (conversaram|continuaram|tinham o perfil) ?)?", "", depois)
+        quem = simples(m.group(2)) if re.match(r"contrato|com perfil|qualificad", simples(m.group(2))) else re.sub(
+            r"^(leads? ?|pessoas ?)?(com perfil ?|qualificados? ?|que (conversaram|continuaram|tinham o perfil|eram qualificados) ?)?", "", depois)
         etapa = "contratos" if quem.startswith("contrato") else next((nome for nome, padrao in _ETAPA if re.match(padrao, quem)), None)
         if (int(a), int(b)) not in (s.pares_da_etapa[etapa] if etapa else s.pares) and not any(f"{x} " in e for x in (m.group(1), m.group(3)) for e in erros):
             erros.append(f"“{t[m.start():m.end()].strip()}” não bate com nenhum recorte dos dados")

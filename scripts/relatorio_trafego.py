@@ -96,7 +96,7 @@ def _linha(c: dict[str, Any]) -> str:
             f"{c['desqualificados']} | {c['gerados']} | {com_pct(c['contratos'], 'conversao')}")
 
 
-CABECA = "| {} | leads | conversaram | com perfil | fora do perfil | contrato gerado | assinaram |\n|---|---|---|---|---|---|---|"
+CABECA = "| {} | leads | conversaram | qualificados | não qualificados | contrato gerado | assinaram |\n|---|---|---|---|---|---|---|"
 
 
 def _motivos(c: dict[str, Any], n: int = 8) -> str:
@@ -124,7 +124,7 @@ def em_texto(r: dict[str, Any]) -> str:
     com_cartao = {c["chave"] for g in calculo.cartoes(d["criativos"]) for c in g}
     for c in d["criativos"]:
         s += ["", f"### {'* ' if c['chave'] in com_cartao else ''}{c['nome']}", f"chave `{c['chave']}` | situação: {calculo.SITUACOES[c['situacao']]} | gancho: {c['gancho']}",
-              f"leads | conversaram | com perfil | fora | contrato gerado | assinaram: {_linha(c)}", f"onde os leads estão: {_motivos(c)}",
+              f"leads | conversaram | qualificados | não qualificados | contrato gerado | assinaram: {_linha(c)}", f"onde os leads estão: {_motivos(c)}",
               f"plataformas: {c['plataformas']} | por dia: {list(c['por_dia'].values())} | anúncios com este criativo: {len(c['ids'])}",
               f"primeiro lead: {c['desde']} | dias no ar: {c['dias_no_ar']}{' | estreou nestes dias' if c['estreou'] and c['desde'] >= d['de'] else ''} | benefício: {c['beneficio'] or 'não identificado'}"
               + (" | ATENÇÃO: quase todos os outros falam de outro benefício, não compare direto" if c["outro_beneficio"] else ""),
@@ -226,10 +226,10 @@ async def _conversas(con: Any, r: dict[str, Any], pasta: Path) -> int:
                  from agentesia_leads l join agentesia_contatos ct on ct.id = l.id_contato left join agentesia_agente_etapas e on e.id = l.id_etapa
                 where l.id_escritorio = $1::uuid and l.criado_em >= $2 and l.criado_em < $3 and l.origem->>'id_anuncio' = any($4::text[])""",
             r["id_escritorio"], ini, fim, c["ids"])
-        # de cada tipo um pouco: quem assinou, quem saiu do perfil, quem conversou e parou e quem sumiu na 1ª mensagem
-        tipos: dict[str, list[Any]] = {"assinou": [], "saiu do perfil": [], "conversou e parou": [], "sumiu logo": []}
+        # de cada tipo um pouco: quem assinou, quem não se qualificou, quem conversou e parou e quem sumiu na 1ª mensagem
+        tipos: dict[str, list[Any]] = {"assinou": [], "não se qualificou": [], "conversou e parou": [], "sumiu logo": []}
         for x in sorted(linhas, key=lambda x: -x["falas"]):
-            tipos["assinou" if x["assinou"] else "saiu do perfil" if x["etapa"] == "desqualificado" else "conversou e parou" if x["falas"] > 1 else "sumiu logo"].append(x)
+            tipos["assinou" if x["assinou"] else "não se qualificou" if x["etapa"] == "desqualificado" else "conversou e parou" if x["falas"] > 1 else "sumiu logo"].append(x)
         escolhidas: list[tuple[str, Any]] = []
         while len(escolhidas) < quantas and any(tipos.values()):
             for tipo, fila in tipos.items():

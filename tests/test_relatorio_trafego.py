@@ -259,7 +259,7 @@ def test_conferencia_barra_o_que_nao_pode_ir_ao_cliente():
     assert conferencia.conferir(d, "texto solto")["problemas"] and conferencia.conferir(d, {})["problemas"]
     # número de outro criativo também não passa: cada texto fala do seu
     futebol = next(c for c in d["criativos"] if "333" in c["ids"])
-    assert "14" in problemas(lambda a: a["criativos"][futebol["chave"]].update(por_que="14 dos 40 leads têm o perfil."))
+    assert "14" in problemas(lambda a: a["criativos"][futebol["chave"]].update(por_que="14 dos 40 leads são qualificados."))
 
 
 def test_textos_com_numero_certo_passam():
@@ -382,3 +382,12 @@ def test_a_semana_que_mudou_aparece_no_relatorio():
     a = regras.analisar(d)
     assert a["ajustes"][0]["acao"].startswith("Descobrir de onde vêm") and not any("tão poucos leads" in x["acao"] for x in a["ajustes"])
     assert "Só 3 dos 43 leads" in calculo.fatos(d)[0]
+
+
+def test_o_cliente_le_qualificado_e_nunca_perfil():
+    """Dono, 28/12: "com perfil" soa mal; o relatório diz "qualificado"."""
+    for d in (montar(semana()), montar([lead(i, "111", dia=i) for i in range(3)])):
+        assert "perfil" not in json.dumps(regras.analisar(d), ensure_ascii=False).lower()
+    assert "perfil" not in " ".join(motivos.GRUPOS.values()).lower()
+    fonte = (Path(__file__).resolve().parent.parent / "app/relatorio_pdf/trafego/desenho.py").read_text(encoding="utf-8")
+    assert "com perfil" not in fonte.lower() and "fora do perfil" not in fonte.lower()

@@ -525,7 +525,7 @@ def fatos(d: dict[str, Any]) -> list[str]:
     if v := d.get("novidade"):
         a, b, dia = v["novos"], v["antigos"], v["desde"]
         saida.append(f"{a['leads']} leads vieram de {plural(a['criativos'], 'criativo que estreou', 'criativos que estrearam')} a partir de {dia[8:10]}/{dia[5:7]}: "
-                     f"{pc(a['qualificacao_pct'])} com perfil, contra {pc(b['qualificacao_pct'])} nos que já rodavam.")
+                     f"{pc(a['qualificacao_pct'])} qualificados, contra {pc(b['qualificacao_pct'])} nos que já rodavam.")
     if q := d.get("queda"):
         saida.append(f"Os leads caíram de {q['antes']} para {q['depois']} por dia desde {q['desde']}.")
     if f := d.get("feriados"):

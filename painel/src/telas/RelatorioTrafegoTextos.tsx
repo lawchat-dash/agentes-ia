@@ -50,7 +50,7 @@ export function TextosDoTrafego({ tela, anterior }: { tela: TelaTrafego; anterio
           <div key={c.chave} className="rp-item">
             <div className="rp-item-topo"><b>{c.nome}</b>{c.link && <a href={c.link} target="_blank" rel="noopener noreferrer" title="Abrir o anúncio"><ExternalLink size={14} /></a>}</div>
             <div className="rp-numeros"><span className={`rd-pill ${COR_SITUACAO[c.situacao] ?? ""}`}>{c.situacao}</span>
-              {c.leads} leads · {c.conversaram} conversaram · {c.qualificados} com perfil · {c.contratos} contrato{c.contratos === 1 ? "" : "s"}</div>
+              {c.leads} leads · {c.conversaram} conversaram · {c.qualificados} qualificado{c.qualificados === 1 ? "" : "s"} · {c.contratos} contrato{c.contratos === 1 ? "" : "s"}</div>
             <Campo rotulo="O que o anúncio mostra (opcional)" caminho={["criativos", c.chave, "leitura"]} max={L.criativo.leitura} />
             <Campo rotulo="Por que deve ser" caminho={["criativos", c.chave, "por_que"]} max={L.criativo.por_que} />
             <Campo rotulo="O que fazer" caminho={["criativos", c.chave, "fazer"]} max={L.criativo.fazer} />

@@ -12,7 +12,7 @@ import unicodedata
 from collections import Counter
 from typing import Any
 
-GRUPOS = {"assinou": "Assinou", "andamento": "Em andamento", "sumiu": "Parou no caminho", "fora": "Fora do perfil"}
+GRUPOS = {"assinou": "Assinou", "andamento": "Em andamento", "sumiu": "Parou no caminho", "fora": "Não qualificados"}
 # código -> (nome no relatório, grupo)
 MOTIVOS: dict[str, tuple[str, str]] = {
     "assinou": ("Assinou contrato", "assinou"),
