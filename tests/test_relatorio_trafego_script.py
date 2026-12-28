@@ -73,3 +73,11 @@ def test_a_skill_esta_no_repositorio_e_a_aba_chama_por_ela():
     aba = (RAIZ / "painel" / "src" / "telas" / "AdminRelatoriosPdf.tsx").read_text(encoding="utf-8")
     assert ".claude/skills/relatorio-trafego/SKILL.md" in aba
     assert 'codigo: "trafego"' in (RAIZ / "painel" / "src" / "telas" / "AdminConfiguracoes.tsx").read_text(encoding="utf-8")
+
+
+def test_colunas_da_conversa_existem_na_tabela_de_verdade():
+    """28/12: a 1ª análise real parou porque a consulta pedia uma coluna que a tabela não tem."""
+    raiz = Path(__file__).resolve().parent.parent
+    consulta = re.search(r"from \(select ([\w, ]+) from agentesia_mensagens", (raiz / "scripts/relatorio_trafego.py").read_text(encoding="utf-8")).group(1)
+    tabela = (raiz / "db/migracoes/001_agentesia_nucleo.sql").read_text(encoding="utf-8").split("create table public.agentesia_mensagens (")[1].split("\n);")[0]
+    assert set(consulta.split(", ")) <= set(re.findall(r"^  (\w+)", tabela, re.M))

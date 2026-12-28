@@ -238,11 +238,11 @@ async def _conversas(con: Any, r: dict[str, Any], pasta: Path) -> int:
         partes = [f"# {c['nome']}\nchave `{c['chave']}`. {len(escolhidas)} conversas de {c['leads']} leads, uma amostra: serve para entender, não para contar.\n"]
         for k, (tipo, x) in enumerate(escolhidas, start=1):
             nomes = [p for p in re.findall(r"\w+", x["nome"] or "") if len(p) > 2]
-            falas = await con.fetch("""select autor, tipo, texto, transcricao, enviada_em from (select autor, tipo, texto, transcricao, enviada_em from agentesia_mensagens
+            falas = await con.fetch("""select autor, tipo, texto, texto_extraido, enviada_em from (select autor, tipo, texto, texto_extraido, enviada_em from agentesia_mensagens
                                          where id_lead = $1::uuid and autor in ('lead', 'ia', 'humano') order by enviada_em limit 60) x order by enviada_em""", x["id"])
             partes.append(f"\n## Conversa {k}: {tipo}")
             for f in falas:
-                texto = sem_pessoa(f["texto"] or f["transcricao"] or "", nomes) or f"({f['tipo']})"
+                texto = sem_pessoa(f["texto"] or f["texto_extraido"] or "", nomes) or f"({f['tipo']})"
                 partes.append(f"{f['enviada_em'].astimezone(banco.BRASILIA):%d/%m %H:%M} {({'lead': 'LEAD', 'ia': 'IA', 'humano': 'EQUIPE'})[f['autor']]}: {texto[:320]}")
         escrever(pasta / "conversas" / f"{n + 1:02d}_{c['chave']}.md", "\n".join(partes) + "\n")
         total += len(escolhidas)
