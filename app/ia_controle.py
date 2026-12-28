@@ -198,6 +198,9 @@ async def mudar_ia(pool: asyncpg.Pool, id_escritorio: str, *, ligar: bool, orige
                 json.dumps({**(extra or {}), "codigo": codigo, "origem": origem, "minutos": minutos or None,
                             "ate": alterados[0].get("ate").isoformat() if alterados[0].get("ate") else None,
                             "leads": [str(l["id"]) for l in alterados]}))
+    if alterados and not ligar:
+        from app.webhooks import registro as webhooks
+        await webhooks.ia_desligada(pool, id_escritorio, alterados, origem, codigo)
     primeiro = alterados[0] if alterados else {}
     return {"encontrados": len(leads), "alterados": len(alterados), "codigo": codigo,
             "pausado_ate": primeiro.get("ate").isoformat() if primeiro.get("ate") else None}

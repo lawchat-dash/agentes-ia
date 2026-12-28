@@ -18,6 +18,7 @@ from typing import Any
 
 from app.cerebro import catalogo
 from app.contrato import dados as cdados
+from app.contrato import escolha
 
 # Fase canônica do código da etapa (o mesmo agrupamento de rotas_relatorios._CODIGOS_FASE).
 _FASE = {
@@ -109,16 +110,24 @@ def _por_itens(itens: tuple[tuple[str, str], ...], fatos: dict[str, Any]) -> lis
     return [{"rotulo": rotulo, "feito": _cumprido(fatos, regra)} for rotulo, regra in itens]
 
 
-def _contrato(fatos: dict[str, Any], telefone: str | None, obrigatorios: tuple[str, ...]) -> list[dict[str, Any]]:
-    _, erros = cdados.validar_dados(cdados.dados_dos_fatos(fatos), telefone, obrigatorios, fatos=fatos)
+def _contrato(fatos: dict[str, Any], telefone: str | None, obrigatorios: tuple[str, ...],
+              modelos: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    _, erros = escolha.conferir(fatos, telefone, obrigatorios, modelos)
+    if modelos:
+        # Agente com mais de um modelo: os campos são os do caso deste lead; sem o caso decidido, o que decide vem na frente.
+        obrigatorios = escolha.campos_do_caso(modelos, escolha.escolher(fatos).caso)
+        if erros and erros[0].pergunta:
+            erros = erros[:1] + cdados.validar_dados(cdados.dados_dos_fatos(fatos), telefone, obrigatorios)[1]
+            obrigatorios = (erros[0].campo, *obrigatorios)
     com_erro = {e.campo for e in erros}
     campos = list(dict.fromkeys([*obrigatorios, *(e.campo for e in erros)]))
-    return [{"rotulo": _ROTULO_CAMPO.get(c, c), "feito": c not in com_erro} for c in campos]
+    return [{"rotulo": _ROTULO_CAMPO.get(c) or escolha.ROTULOS.get(c, c), "feito": c not in com_erro} for c in campos]
 
 
 def progresso(*, codigo_etapa: str | None, produto: str | None, config_agente: dict[str, Any] | None,
               fatos: dict[str, Any], telefone: str | None = None,
-              obrigatorios_contrato: tuple[str, ...] | None = None) -> dict[str, Any]:
+              obrigatorios_contrato: tuple[str, ...] | None = None,
+              modelos_contrato: dict[str, Any] | None = None) -> dict[str, Any]:
     """{fase, nome_fase, pct, feitos, total, faltam[], itens[{rotulo, feito}]} da etapa em que o lead está."""
     fase = fase_do_codigo(codigo_etapa)
     itens: list[dict[str, Any]] = []
@@ -127,7 +136,7 @@ def progresso(*, codigo_etapa: str | None, produto: str | None, config_agente: d
     elif fase == "closer":
         itens = _por_itens(CLOSER, fatos)
     elif fase == "contratos":
-        itens = _contrato(fatos, telefone, tuple(obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO))
+        itens = _contrato(fatos, telefone, tuple(obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO), modelos_contrato)
     elif fase == "assinatura":
         itens = [{"rotulo": "contrato enviado", "feito": True}, {"rotulo": "assinatura do contrato", "feito": False}]
     elif fase == "assinado":
@@ -140,7 +149,4 @@ def progresso(*, codigo_etapa: str | None, produto: str | None, config_agente: d
 
 def obrigatorios_do_modelo(config_zapsign: dict[str, Any] | None, id_agente: str | None) -> tuple[str, ...]:
     """Campos obrigatórios do modelo de contrato do agente (mesma escolha de acoes.Executor._modelo_do_contrato)."""
-    modelos = [m for m in (config_zapsign or {}).get("modelos") or [] if m.get("id_modelo")]
-    modelo = next((m for m in modelos if id_agente and m.get("id_agente") == id_agente), None) or \
-        next((m for m in modelos if m.get("padrao")), None) or (modelos[0] if len(modelos) == 1 else None)
-    return tuple((modelo or {}).get("obrigatorios") or cdados.OBRIGATORIOS_PADRAO)
+    return escolha.obrigatorios_do_agente(config_zapsign, id_agente)

@@ -215,6 +215,14 @@ class ZapSign:
         await self._pedir("POST", f"api/v1/signers/{token_assinante}/", json=corpo)
         return True
 
+    async def adicionar_assinante(self, token_documento: str, *, nome: str, email: str, qualificacao: str = "") -> Assinante:
+        """POST /api/v1/docs/{token}/add-signer/: mais alguém para assinar um documento já criado (a testemunha do contrato a
+        rogo). O convite vai por e-mail. Uma tentativa só: repetir poria a pessoa duas vezes; quem chama relê antes."""
+        dados = await self._pedir("POST", f"api/v1/docs/{token_documento}/add-signer/", json={
+            "name": nome, "email": email, "lock_name": True, "lock_email": True, "send_automatic_email": True,
+            **({"qualification": qualificacao} if qualificacao else {})})
+        return _documento({"signers": [dados or {}]}).assinantes[0]
+
     async def criar_webhook(self, url: str, cabecalhos: dict[str, str]) -> str | None:
         """POST /api/v1/user/company/webhook/: aviso da conta para todos os eventos de documento (type "").
         A senha vai como cabeçalho (não aparece na URL nem em log). Devolve o id do webhook."""

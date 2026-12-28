@@ -16,15 +16,17 @@ from typing import Any
 
 from app.gestao import atendimento_calculo as calculo
 from app.gestao import atendimento_relatorio as relatorio
-from app.gestao.atendimento_pontos import BONS, LADOS
+from app.gestao import atendimento_sumario as sumario
+from app.gestao.atendimento_pontos import BONS
 
 RECURSOS = Path(__file__).resolve().parent.parent / "recursos"
 NOME = "Relatório de atendimento"
-ABERTOS = {"equipe": 4, "supervisao": 2, "ia": 3}      # quantos grupos de cada lado mostram a conversa; os outros saem num cartão só
-LINHAS_COM_TEXTO = 3             # por grupo aberto, além do exemplo com a conversa
-LINHAS_CURTAS = 30
-EXEMPLOS_BONS = 2
-_AUTOR = {"lead": "Lead", "ia": "IA", "lembrete": "IA, lembrete", "equipe": "Equipe", "automatica": "Aviso automático"}
+MAX_CASOS = 16                   # conversas com ponto de atenção que aparecem com a janela do chat
+CASOS_POR_TIPO = 3
+TAMBEM = 8                       # nomes de outras conversas com o mesmo ponto, em cada cartão
+EXEMPLOS_BONS = 3
+MOTIVOS_MOSTRADOS = 6
+_AUTOR = {"lead": "Lead", "ia": "IA", "lembrete": "Lembrete da IA", "equipe": "Equipe", "automatica": "Aviso automático"}
 _TIPO = {"audio": "áudio", "video": "vídeo", "imagem": "imagem", "documento": "documento"}
 _COMPRIDA = re.compile(r"[^\s\u200b]{26,}")
 _FORA_DO_COMUM = re.compile("[^\x20-\u024f\u200d\u2010-\u2026\ufe0f]")
@@ -104,24 +106,89 @@ def _periodo(dados: dict[str, Any]) -> str:
     return f"{de:%d/%m} a {ate:%d/%m/%Y}" if de.year == ate.year else f"{de:%d/%m/%Y} a {ate:%d/%m/%Y}"
 
 
+def _reais(v: float) -> str:
+    """R$ 60 mil, R$ 1,2 milhão"""
+    if v >= 999_500:
+        return f"R$ {calculo.virgula(round(v / 1_000_000, 1)).removesuffix(',0')} {'milhão' if v < 1_950_000 else 'milhões'}"
+    return f"R$ {_n(round(v / 1000))} mil" if v >= 1000 else f"R$ {_n(round(v))}"
+
+
+def _pct(v: float) -> str:
+    return f"{calculo.virgula(round(float(v), 1))}%"
+
+
+MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+
+
 def _capa(dados: dict[str, Any]) -> dict[str, Any]:
     n, noite = dados["numeros"], "na semana" if _semana(dados) else "no período"
-    kpis = [{"nome": "Leads", "valor": _n(n["leads"]), "pe": f"chegaram {noite}"},
-            {"nome": "Qualificados", "valor": _n(n["qualificados"]), "pe": f"{calculo.inteiro(n['qualificados_pct'])}% dos leads"},
-            {"nome": "Contratos", "valor": _n(n["contratos"]), "pe": f"assinados {noite}"}]
-    r = dados["textos"]["resumo"]
-    mesa = []
-    if chamar := sum(x["incluir"] for x in dados["retornos"]):
-        mesa.append({"valor": _n(chamar), "texto": "lead para chamar agora" if chamar == 1 else "leads para chamar agora"})
-    frases = {"contrato_sem_contato": ("contrato enviado sem contato da equipe", "contratos enviados sem contato da equipe"),
-              "proposta_sem_contato": ("proposta parada sem contato da equipe", "propostas paradas sem contato da equipe"),
-              "chamado_sem_resposta": ("chamado da IA sem ninguém assumir", "chamados da IA sem ninguém assumir"),
-              "equipe_sem_resposta": ("lead esperando resposta da equipe", "leads esperando resposta da equipe"),
-              "ia_desligada": ("lead sem resposta com a IA desligada", "leads sem resposta com a IA desligada")}
-    abertos = [(g["leads"], g["tipo"]) for g in relatorio.grupos(dados) if g["tipo"] in frases]
-    mesa += [{"valor": _n(q), "texto": frases[t][q != 1]} for q, t in sorted(abertos, key=lambda x: (-x[0], x[1]))]
-    return {"conta": _t(dados["conta"]["nome"]), "periodo": ("Semana de " if _semana(dados) else "Período de " if dados["de"] != dados["ate"] else "") + _periodo(dados),
-            "kpis": kpis, "mesa": mesa[:3], "resumo": [{"nome": a, "texto": _t(r[k])} for a, k in (("O que funcionou", "funcionou"), ("O que travou", "travou"), ("Próximo passo", "proximo"))]}
+    de, ate = date.fromisoformat(dados["de"]), date.fromisoformat(dados["ate"])
+    r, lidas = dados.get("receita"), dados["leitura"]["lidas"]
+    ultimo = {"valor": _reais(r["valor"]), "nome": "em receita projetada"} if r and r["valor"] else {"valor": _n(n["qualificados"]), "nome": "leads qualificados"}
+    return {"kpis": [{"valor": _n(n["leads"]), "nome": f"{'lead chegou' if n['leads'] == 1 else 'leads chegaram'} {noite}"},
+                     {"valor": _n(n["contratos"]), "nome": f"{'contrato assinado' if n['contratos'] == 1 else 'contratos assinados'} {noite}"}, ultimo],
+            "mes": MESES[de.month - 1] + (f" a {MESES[ate.month - 1]}" if (de.year, de.month) != (ate.year, ate.month) else "") + f" · {ate.year}",
+            "ficha": [{"nome": "Cliente", "valor": _t(dados["conta"]["nome"])},
+                      {"nome": "Análise", "valor": _s(n["leads"], "lead", "leads") + (f" · {_s(lidas, 'conversa lida', 'conversas lidas')}" if lidas else "")},
+                      {"nome": "Período", "valor": _periodo(dados)}, {"nome": "Emitido por", "valor": "Equipe LawChat"}]}
+
+
+_TOM_DA_FAIXA = {"Ótimo": "verde", "Bom": "verde", "Pode melhorar": "amarelo", "Ruim": "vermelho"}
+
+
+def _sumario(dados: dict[str, Any]) -> dict[str, Any]:
+    r, noite = dados.get("receita"), "da semana" if _semana(dados) else "do período"
+    dinheiro = None
+    if r and (r["valor"] or r["valor_aberto"]):
+        ticket = f"ticket de {_reais(r['tickets'][0])}" if len(r["tickets"]) == 1 else "ticket de cada produto"
+        cifra, unidade = (_reais(r["valor"]).removeprefix("R$ ").split(" ") + [""])[:2]
+        a, b = (round(r["valor"] * x) for x in sumario.APROVEITAMENTO)
+        lados = []
+        if r["valor_aberto"]:
+            lados.append({"valor": f"+ {_reais(r['valor_aberto'])}", "texto": f"{_s(r['abertos'], 'lead na etapa de contrato, falta', 'leads na etapa de contrato, falta')} assinar"})
+        if r["valor"]:
+            lados.append({"valor": f"{_reais(a).removesuffix(' mil') if r['valor'] >= 2500 and _reais(b).endswith(' mil') else _reais(a)} a {_reais(b).removeprefix('R$ ')}", "texto": "aproveitamento real estimado (40% a 60% dos contratos fechados)"})
+        dinheiro = {"cifra": cifra, "unidade": unidade, "contratos": _s(r["com_ticket"], "contrato assinado", "contratos assinados"), "vezes": f" × {ticket}", "selo": f"Resultado {noite}",
+                    "lados": lados}
+    notas = sumario.pilares(dados)
+    linhas = []
+    for p in notas:
+        v = p["nota"]
+        nivel, tom, alvo, nome = (("Crítico", "vermelho", sumario.CRITICO, "Atenção") if v < sumario.CRITICO else ("Atenção", "amarelo", sumario.SAUDAVEL, "Saudável") if v < sumario.SAUDAVEL
+                                  else ("Saudável", "verde", 0, ""))
+        falta = round(alvo - v, 1)
+        linhas.append({"nome": p["nome"], "nota": f"{v:.1f}".replace(".", ","), "n": v, "nivel": nivel, "tom": tom, "base": _t(p["base"]),
+                       "falta": f"{'Falta' if falta <= 1 else 'Faltam'} {calculo.virgula(falta)} para {nome}" if alvo else ""})
+    t = sumario.termometro(dados["numeros"])
+    termo = {"geral": t["geral"], "tom": _TOM_DA_FAIXA[t["geral"]], "posicao": sumario.FAIXAS.index(t["geral"]),
+             "itens": [{"valor": _pct(i["valor"]), "nome": i["nome"], "base": f"{_n(i['de'])} de {_n(i['base'])} {i['quem']}", "faixa": i["faixa"], "tom": _TOM_DA_FAIXA[i["faixa"]]} for i in t["itens"]]} if t else None
+    return {"receita": dinheiro, "geral": f"{sum(p['nota'] for p in notas) / len(notas):.1f}".replace(".", ",") if notas else "", "pilares": linhas, "termometro": termo}
+
+
+_COR_DA_COLUNA = {"sdr": "sdr", "closer": "closer", "contratos": "contratos", "assinatura": "assinatura", "assinado": "assinado", "desqualificado": "perda", "nao_assinou": "perda"}
+
+
+def _quadro(dados: dict[str, Any]) -> dict[str, Any] | None:
+    colunas = dados.get("quadro") or []
+    if not (total := sum(c["n"] for c in colunas)):
+        return None
+    return {"total": _s(total, "lead", "leads"), "em": calculo.quando(_data(dados["lido_em"])), "colunas": [
+        {"nome": c["nome"], "n": _n(c["n"]), "q": c["n"], "pct": _pct(c["n"] / total * 100), "inteiro": f"{round(c['n'] / total * 100)}%" if c["n"] / total >= 0.08 else "",
+         "cor": _COR_DA_COLUNA.get(c["etapa"], "outra"), "cartoes": [{"nome": _t(x["nome"], 34), "chegou": _t(x["chegou"])} for x in c["cartoes"]]} for c in colunas]}
+
+
+def _situacao(dados: dict[str, Any], numero: dict[str, int]) -> dict[str, Any] | None:
+    linhas = dados.get("situacao") or []
+    total = sum(len(x["leads"]) for x in linhas)
+    if total < 5:
+        return None
+    maior = max(len(x["leads"]) for x in linhas)
+    saida = []
+    for x in linhas:
+        quais = sorted(numero[i] for i in x["leads"] if i in numero)
+        saida.append({"nome": _t(x["nome"]), "tipo": x["tipo"], "n": _n(len(x["leads"])), "pct": _pct(len(x["leads"]) / total * 100), "largura": len(x["leads"]) / maior,
+                      "atend": f"{'Atendimento' if len(quais) == 1 else 'Atendimentos'} {', '.join(f'{q:02d}' for q in quais)}" if quais else ""})
+    return {"sub": f"{_s(total, 'conversa lida', 'conversas lidas')}, as de maior movimento, também de leads que chegaram antes. Percentuais sobre as lidas.", "linhas": saida}
 
 
 def _barras(n: dict[str, Any]) -> dict[str, Any]:
@@ -140,15 +207,20 @@ def _barras(n: dict[str, Any]) -> dict[str, Any]:
 
 def _numeros(dados: dict[str, Any]) -> dict[str, Any]:
     n, e, f, l = dados["numeros"], dados["numeros"]["equipe"], dados["numeros"]["fora_do_horario"], dados["numeros"]["lembretes"]
-    razao = round(n["leads"] / n["contratos"]) if n["contratos"] else 0
-    titulo = f"Um contrato a cada {razao} leads" if n["contratos"] and 1 < razao <= 100 else "A semana em números" if _semana(dados) else "O período em números"
     lido = _data(dados["lido_em"])
     novos = sum(x["leads"] for x in n["dias"] if (lido.astimezone(calculo.BRASILIA).date() - date.fromisoformat(x["dia"])).days < 2)
-    sub = "Do primeiro contato à assinatura, com a equipe e a IA juntas."
+    qual, assina = n["qualificados_pct"] or 0, n["conversao"] or 0
+    de_cem = lambda v: "menos de 1" if v < 0.95 else f"cerca de {round(v)}"                                                                     # noqa: E731
+    sub = (f"De cada 100 leads que chegam, {de_cem(qual)} {'se qualifica' if qual < 1.5 else 'se qualificam'} e {de_cem(assina)} {'assina' if assina < 1.5 else 'assinam'}."
+           if n["leads"] >= 50 and n["contratos"] else f"{_s(n['leads'], 'lead chegou', 'leads chegaram')} e {_s(n['contratos'], 'contrato foi assinado', 'contratos foram assinados')}.")
     if novos:
         sub += f" {_s(novos, 'lead chegou', 'leads chegaram')} há menos de 48 horas e ainda {'pode' if novos == 1 else 'podem'} fechar."
-    maior = max([x["n"] for x in n["funil"]] + [1])
-    funil = [{"nome": x["nome"], "n": _n(x["n"]), "pct": f"{calculo.inteiro(x['pct'])}%", "largura": x["n"] / maior, "fim": x is n["funil"][-1]} for x in n["funil"]]
+    funil, anterior = [], None
+    for x in n["funil"]:
+        avanco = x["n"] / anterior * 100 if anterior else None
+        funil.append({"nome": "Com contrato" if x["nome"] == "Receberam contrato" else x["nome"], "n": _n(x["n"]), "pct": f"{_pct(x['pct'])} da base", "largura": x["pct"] / 100, "avanco": "" if avanco is None else f"{round(avanco)}%",
+                      "tom": "verde" if (avanco or 0) >= 50 else "amarelo" if (avanco or 0) >= 25 else "vermelho"})
+        anterior = x["n"]
     depois = n["funil"][-1]["n"] - (n["contratos"] - n["contratos_de_antes"])           # o funil segue o lead até hoje; a capa conta o que foi assinado no período
     funil_sub = f"Leads que chegaram {'na semana' if _semana(dados) else 'no período'} e até onde cada um foi até {calculo.quando(lido)}."
     if depois > 0:
@@ -170,7 +242,7 @@ def _numeros(dados: dict[str, Any]) -> dict[str, Any]:
                  ("Conversão", n["conversao"], a["conversao"], lambda v: f"{calculo.virgula(float(v or 0))}%")]
         antes = {"titulo": f"Comparado com o que foi {ap}", "itens": [{"nome": nome, "agora": como(x), "antes": f"antes: {como(y)}",
                  "seta": "sobe" if (x or 0) > (y or 0) else "desce" if (x or 0) < (y or 0) else "igual"} for nome, x, y, como in itens]}
-    return {"titulo": titulo, "sub": sub, "funil": funil, "funil_sub": _t(funil_sub),
+    return {"sub": sub, "funil": funil, "funil_sub": _t(funil_sub),
             "dias": _barras(n), "cartoes": [{k: _t(v) for k, v in x.items()} for x in cartoes], "antes": antes}
 
 
@@ -195,16 +267,27 @@ def _com_palavras(f: dict[str, Any]) -> bool:
     return not _SO_ESCONDIDO.match(f["texto"]) and not _AVISO_DO_WHATSAPP.match(f["texto"])
 
 
-def _baloes(falas: list[dict[str, Any]], maximo: int = 320) -> list[dict[str, Any]]:
-    """Até três falas, as que mais provam, na ordem em que aconteceram."""
-    uteis = [f for f in falas if _com_palavras(f) or _arquivo(f)][:3]
-    saida = []
+def _baloes(falas: list[dict[str, Any]], maximo: int = 260, prova: str | None = None) -> list[dict[str, Any]]:
+    """Até quatro falas, as que mais provam, na ordem em que aconteceram. `prova` é a mensagem que mostra o ponto: ela sai marcada."""
+    uteis = [f for f in falas if _com_palavras(f) or _arquivo(f)]
+    uteis = sorted(uteis, key=lambda f: f.get("id") != prova)[:4] if prova else uteis[:4]
+    saida, dia = [], None
     for f in sorted(uteis, key=lambda f: f["em"]):
-        arquivo = _arquivo(f)
+        arquivo, em = _arquivo(f), _data(f["em"]).astimezone(calculo.BRASILIA)
         tipo = "" if arquivo and f["tipo"] in _LIDO_PELA_IA else _TIPO.get(f["tipo"], "")
-        saida.append({"autor": f["autor"], "quem": f"{_AUTOR[f['autor']]} · {f['quando']}" + (f" · {tipo}" if tipo else ""), "arquivo": bool(arquivo),
-                      "texto": arquivo or _t(f["texto"], maximo)})
+        saida.append({"autor": f["autor"], "quem": "" if f["autor"] == "lead" else _AUTOR[f["autor"]], "hora": f"{em:%H:%M}", "dia": f"{em.day} de {MESES[em.month - 1]}" if em.date() != dia else "",
+                      "audio": tipo == "áudio", "tipo": tipo, "arquivo": bool(arquivo), "texto": arquivo or _t(f["texto"], maximo), "prova": bool(prova) and f.get("id") == prova})
+        dia = em.date()
     return saida
+
+
+def _prova(p: dict[str, Any]) -> str | None:
+    """A mensagem que mostra o ponto: a do trecho que a leitura copiou; sem ela, a última de quem o ponto fala."""
+    falas = [f for f in p["falas"] if _com_palavras(f) or _arquivo(f)]
+    if p.get("prova") in {f["id"] for f in falas}:
+        return p["prova"]
+    quem = ("ia", "lembrete") if p.get("lado") == "ia" else ("equipe", "ia", "lembrete") if p.get("lado") is None else ("lead",)
+    return next((f["id"] for f in sorted(falas, key=lambda f: f["em"], reverse=True) if f["autor"] in quem), falas[0]["id"] if falas else None)
 
 
 def _linha(p: dict[str, Any], dados: dict[str, Any], maximo: int = 320) -> dict[str, Any]:
@@ -216,67 +299,97 @@ def _linha(p: dict[str, Any], dados: dict[str, Any], maximo: int = 320) -> dict[
             "corrigido": bool(p.get("corrigido"))}
 
 
-def _exemplo(pontos: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """O caso que mostra melhor o grupo: o mais sério, com texto e com as duas pontas da conversa."""
-    com_texto = [p for p in pontos if any(_com_palavras(f) for f in p["falas"])]
-    return max(com_texto, key=lambda p: ({"alto": 2, "medio": 1, "baixo": 0}[p["peso"]], len({f["autor"] == "lead" for f in p["falas"] if _com_palavras(f)}),
-                                         -sum(f["tipo"] == "audio" for f in p["falas"][:3]), sum(_com_palavras(f) for f in p["falas"][:3]), p["origem"] == "leitura", p["em"]), default=None)
+_PESO = {"alto": 3, "medio": 1, "baixo": 0}
 
 
-def _abertos(lista: list[dict[str, Any]], lado: str) -> set[str]:
-    """Os grupos que pesam mais mostram a conversa; os outros cabem num cartão. Relatório com poucos grupos mostra todos."""
-    forca = lambda g: (sum({"alto": 3, "medio": 1, "baixo": 0}[p["peso"]] for p in g["pontos"]), g["leads"])          # noqa: E731
-    return {g["tipo"] for g in sorted((g for g in lista if _exemplo(g["pontos"])), key=forca, reverse=True)[:ABERTOS[lado]]}
+def _que_mostra(p: dict[str, Any]) -> tuple[Any, ...]:
+    """O caso que mostra melhor o ponto: o mais sério, com texto e com as duas pontas da conversa."""
+    falas = [f for f in [*p["falas"], *p.get("antes", [])] if _com_palavras(f)]
+    return (_PESO[p["peso"]], len({f["autor"] == "lead" for f in falas}), -sum(f["tipo"] == "audio" for f in p["falas"][:3]), len(falas[:3]), p["origem"] == "leitura", p["em"])
 
 
-def _grupo(g: dict[str, Any], dados: dict[str, Any], aberto: bool) -> dict[str, Any]:
-    exemplo = _exemplo(g["pontos"])
-    primeiro = exemplo or g["pontos"][0]
-    resto = [p for p in g["pontos"] if p is not primeiro]
-    com_texto = [p for p in resto if p["origem"] != "medido" or p.get("detalhe")]          # sem a leitura, só a hora muda de um para o outro
-    cheias = com_texto[:LINHAS_COM_TEXTO] if aberto else []
-    curtas = [p for p in resto if p not in cheias]
-    caso = _linha(primeiro, dados) | {"baloes": _baloes(primeiro["falas"]) if aberto and exemplo else [], "fazer": _t(primeiro.get("o_que_fazer") or "", 200)}
-    return {"titulo": _t(g["titulo"]), "quantos": _s(g["leads"], "conversa", "conversas"), "explica": _t(g["explica"]), "fazer": _t(g["fazer"]), "aberto": aberto,
-            "exemplo": caso, "linhas": [_linha(p, dados) for p in cheias], "curtas": [_linha(p, dados) for p in curtas[:LINHAS_CURTAS]],
-            "mais": f"e mais {_n(len(curtas) - LINHAS_CURTAS)}" if len(curtas) > LINHAS_CURTAS else ""}
-
-
-def _lado(lado: str, dados: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    lista = relatorio.grupos(dados, lado)
-    abertos = _abertos(lista, lado)
-    return {"grupos": [_grupo(g, dados, True) for g in lista if g["tipo"] in abertos], "outros": [_grupo(g, dados, False) for g in lista if g["tipo"] not in abertos]}
-
-
-def _bons(dados: dict[str, Any]) -> dict[str, Any]:
-    escolhidos, tipos = [], set()
+def _escolher(dados: dict[str, Any]) -> tuple[list[dict[str, Any]], list[tuple[dict[str, Any], dict[str, Any]]], list[dict[str, Any]]]:
+    """(bons exemplos, casos com ponto de atenção, grupos que ficaram sem caso). Um caso por tipo de ponto; sobrando lugar, os que mais pesam ganham outro."""
     devendo = {p["lead"] for p in dados["pontos"] if p["aberto"] and p["incluir"]}             # não é vitrine quem ainda espera resposta
+    bons, tipos = [], set()
     marcados = [b for b in dados["bons"] if b["incluir"] and b["lead"] not in devendo and any(_com_palavras(f) for f in b["falas"])]
     for b in sorted(marcados, key=lambda b: (not dados["leads"].get(b["lead"], {}).get("assinou"), -len({f["autor"] == "lead" for f in b["falas"]}), -min(len(b["falas"]), 3))):
-        if b["tipo"] not in tipos and len(escolhidos) < EXEMPLOS_BONS:              # um de cada jeito
+        if b["tipo"] not in tipos and len(bons) < EXEMPLOS_BONS:                               # um de cada jeito
             tipos.add(b["tipo"])
-            escolhidos.append(b)
-    casos = []
-    for b in escolhidos:
-        lead = dados["leads"].get(b["lead"]) or {}
-        casos.append({"tipo": BONS[b["tipo"]], "nome": _t(relatorio.nome_do_lead(lead)), "quando": b["quando"], "link": lead.get("link") or "",
-                      "texto": _t(b["o_que_houve"], 320), "baloes": _baloes(b["falas"]), "assinou": bool(lead.get("assinou"))})
-    return {"itens": [{"titulo": _t(x["titulo"]), "texto": _t(x["texto"])} for x in dados["textos"]["bons"]], "casos": casos,
-            "casos_titulo": "Exemplos da semana" if _semana(dados) else "Exemplos do período"}
+            bons.append(b)
+    usados = {b["lead"] for b in bons}
+    forca = lambda g: (sum(_PESO[p["peso"]] for p in g["pontos"]), g["leads"])                 # noqa: E731
+    filas = [(g, sorted((p for p in g["pontos"] if any(_com_palavras(f) for f in p["falas"])), key=_que_mostra, reverse=True))
+             for g in sorted(relatorio.grupos(dados), key=forca, reverse=True)]
+    casos: list[tuple[dict[str, Any], dict[str, Any]]] = []                                    # primeiro um de cada tipo, depois os repetidos
+    vez: dict[str, int] = {}
+    for volta in range(CASOS_POR_TIPO):
+        for g, fila in filas:
+            livre = next((p for p in fila if p["lead"] not in usados), None)
+            if livre is not None and len(casos) < MAX_CASOS and (volta == 0 or g["leads"] >= 4 * volta):
+                usados.add(livre["lead"])
+                casos.append((g, livre))
+                vez[livre["id"]] = volta
+    mostrados = {g["tipo"] for g, _p in casos}
+    casos.sort(key=lambda x: (vez[x[1]["id"]], -_PESO[x[1]["peso"]], [g["tipo"] for g, _f in filas].index(x[0]["tipo"])))
+    return bons, casos, [g for g, _f in filas if g["tipo"] not in mostrados]
 
 
-def _chamar(dados: dict[str, Any]) -> list[dict[str, Any]]:
+_LADO = {"equipe": "Equipe", "supervisao": "Equipe e IA", "ia": "IA"}
+
+
+def _atendimentos(dados: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]:
+    """(os cartões, os outros pontos do período, {lead: número do atendimento})."""
+    bons, casos, sobraram = _escolher(dados)
+    numero = {x["lead"]: i for i, x in enumerate([*bons, *(p for _g, p in casos)], 1)}
+    retorno = {r["lead"] for r in dados["retornos"] if r["incluir"]}
+    ate = _data(dados["lido_em"]).astimezone(calculo.BRASILIA)
+
+    def cartao(x: dict[str, Any]) -> dict[str, Any]:
+        lead = dados["leads"].get(x["lead"]) or {}
+        nome = _t(relatorio.nome_do_lead(lead), 40)
+        return _linha(x, dados) | {"n": f"{numero[x['lead']]:02d}", "nome": nome, "inicial": next((c.upper() for c in nome if c.isalpha()), "L"), "etapa": lead.get("etapa_nome") or "",
+                                   "baloes": _baloes([*x["falas"], *x.get("antes", [])], prova=_prova(x)), "retorno": x["lead"] in retorno}
+    saida = [cartao(b | {"origem": "leitura"}) | {"bom": True, "selo": "Boa condução", "tom": "verde", "titulo": BONS[b["tipo"]], "lado": "", "fazer": "", "tambem": [], "mais": "", "espera": ""} for b in bons]
+    contados: set[str] = set()
+    for g, p in casos:
+        mostrados = {q["lead"] for h, q in casos if h["tipo"] == g["tipo"]}
+        outros = [] if g["tipo"] in contados else list({q["lead"]: q for q in g["pontos"] if q["lead"] not in mostrados}.values())
+        contados.add(g["tipo"])
+        saida.append(cartao(p) | {
+            "bom": False, "selo": "Prioridade" if p["peso"] == "alto" else "Atenção", "tom": "vermelho" if p["peso"] == "alto" else "amarelo", "titulo": _t(g["titulo"]), "lado": _LADO[g["lado"]],
+            "fazer": _t(p.get("o_que_fazer") or g["fazer"], 200), "tambem": [_nome(q, dados) for q in outros[:TAMBEM]], "mais": f"e mais {_n(len(outros) - TAMBEM)}" if len(outros) > TAMBEM else "",
+            "espera": f"Sem contato da equipe até {ate:%d/%m}" if p["aberto"] and p["lado"] != "ia" else ""})
+    outros_pontos = [{"titulo": _t(g["titulo"]), "quantos": _s(g["leads"], "conversa", "conversas"), "fazer": _t(g["fazer"]),
+                      "nomes": [_nome(q, dados) for q in list({q["lead"]: q for q in g["pontos"]}.values())[:TAMBEM]], "mais": f"e mais {_n(g['leads'] - TAMBEM)}" if g["leads"] > TAMBEM else ""} for g in sobraram]
+    return saida, outros_pontos, numero
+
+
+def _nome(p: dict[str, Any], dados: dict[str, Any]) -> dict[str, str]:
+    lead = dados["leads"].get(p["lead"]) or {}
+    return {"nome": _t(relatorio.nome_do_lead(lead), 30), "link": lead.get("link") or ""}
+
+
+def _chamar(dados: dict[str, Any], numero: dict[str, int]) -> dict[str, Any] | None:
     escolhidos = [r for r in dados["retornos"] if r["incluir"]]
-    mistura = len({r["prioridade"] for r in escolhidos}) > 1                         # se todos são prioridade, o selo não diz nada
-    saida, vistas = [], set()
+    if not escolhidos:
+        return None
+    saida, vistas, no_contrato, etapas = [], set(), 0, {"Proposta": 0, "Qualificação": 0}
     for r in escolhidos:
         lead = dados["leads"].get(r["lead"]) or {}
-        mensagem = _t(r["mensagem"], 340)
-        saida.append({"nome": _t(relatorio.nome_do_lead(lead)), "etapa": lead.get("etapa_nome") or "", "alta": mistura and r["prioridade"] == "alta",
+        mensagem, etapa = _t(r["mensagem"], 340), lead.get("etapa_nome") or ""
+        no_contrato += etapa in ("Contrato", "Assinatura")
+        etapas[etapa] = etapas.get(etapa, 0) + 1
+        atend = f"Atendimento {numero[r['lead']]:02d}" if r["lead"] in numero else ""
+        saida.append({"nome": _t(relatorio.nome_do_lead(lead), 34), "etapa": " · ".join(x for x in (atend, f"Etapa {etapa}" if etapa else "") if x), "alta": r["prioridade"] == "alta",
                       "ultima": "" if r["ultima"] in r["motivo"] else _t(f"Última mensagem {r['ultima']}"), "link": lead.get("link") or "",
                       "motivo": _t(r["motivo"], 200), "mensagem": "" if mensagem in vistas else mensagem})
         vistas.add(mensagem)                                                         # sem a leitura, a sugestão é a mesma para o grupo: uma vez basta
-    return saida
+    kpis = [{"valor": _n(sum(x["alta"] for x in saida)), "nome": "Prioridade alta"}, {"valor": _n(no_contrato), "nome": "No contrato, falta assinar"},
+            {"valor": _n(etapas["Proposta"]), "nome": "Na proposta"}, {"valor": _n(etapas["Qualificação"]), "nome": "Na qualificação"}]
+    tickets = (dados.get("receita") or {}).get("tickets") or []
+    valor = {"valor": _reais(no_contrato * tickets[0]), "nome": f"a uma assinatura ({_s(no_contrato, 'contrato', 'contratos')})"} if no_contrato and len(tickets) == 1 else None
+    return {"sub": _chamar_sub(dados), "kpis": kpis, "valor": valor, "itens": saida}
 
 
 def _chamar_sub(dados: dict[str, Any]) -> str:
@@ -287,7 +400,10 @@ def _chamar_sub(dados: dict[str, Any]) -> str:
 
 def _como_lemos(dados: dict[str, Any]) -> list[dict[str, str]]:
     n, l = dados["numeros"], dados["leitura"]
-    linhas = [("Leads", "Quem chegou pela primeira vez no período, por anúncio, indicação ou qualquer outro caminho."),
+    linhas = [("Receita projetada", "Contratos assinados no período multiplicados pelo ticket médio do produto. Documentação e perícia podem mudar o resultado."),
+              ("Notas", "Intervenção humana: respostas da equipe em até 1 hora. Taxa de resposta: leads que conversaram. IA: conversas lidas sem ponto de atenção. "
+                        "Qualidade dos leads: 30% de qualificados vale 7,0."),
+              ("Leads", "Quem chegou pela primeira vez no período, por anúncio, indicação ou qualquer outro caminho."),
               ("Qualificados", "Quem respondeu às perguntas do caso e seguiu para a proposta."),
               ("Contratos", f"{_s(n['contratos'], 'contrato assinado', 'contratos assinados')} no período"
                + (f", {_s(n['contratos_de_antes'], 'deles', 'deles')} de quem chegou antes." if n["contratos_de_antes"] else ".")),
@@ -311,28 +427,21 @@ def _como_lemos(dados: dict[str, Any]) -> list[dict[str, str]]:
 def visao(dados: dict[str, Any]) -> dict[str, Any]:
     """Tudo o que o molde precisa, já escrito e com as edições da revisão. Seção sem conteúdo sai como None e não vira página vazia."""
     dados = relatorio.com_edicoes(dados, dados.get("edicoes"))
-    lida = dados["leitura"]["situacao"] in ("lida", "parcial")
-    nada = {"equipe": "Nenhum lead ficou sem contato da equipe.", "supervisao": "Os chamados da IA foram respondidos no prazo.",
-            "ia": "As conversas lidas não trouxeram ajuste para a IA." if lida else ""}
-    sub = {"equipe": "Conversas em que uma pessoa do escritório podia ter entrado ou voltado.",
-           "supervisao": "A IA faz o primeiro atendimento e chama a equipe quando o caso pede uma pessoa.",
-           "ia": "Ajustes que a LawChat vai fazer, com a conversa que mostrou cada um."}
-    lados = []
-    for lado, titulo in LADOS.items():
-        do_lado = _lado(lado, dados)
-        tem, havia = bool(do_lado["grupos"] or do_lado["outros"]), any(p["lado"] == lado for p in dados["pontos"])
-        if tem or (nada[lado] and not havia):                            # desmarcado na revisão não é o mesmo que não ter
-            lados.append({"titulo": titulo, "sub": sub[lado], **do_lado, "nada": "" if tem else nada[lado]})
+    atendimentos, outros, numero = _atendimentos(dados)
     m = dados["motivos"]
+    if len(m["lista"]) > MOTIVOS_MOSTRADOS:
+        cabem = sorted((x for x in m["lista"] if x["nome"] != "Outro motivo"), key=lambda x: -x["n"])[:MOTIVOS_MOSTRADOS - 1]
+        m = m | {"lista": [*cabem, {"nome": "Outros motivos", "n": sum(x["n"] for x in m["lista"]) - sum(x["n"] for x in cabem)}]}
     maior = max([x["n"] for x in m["lista"]] + [1])
     motivos = {"sub": f"O motivo que aparece na conversa de {_s(m['lidos'], 'lead qualificado que ainda não assinou', 'leads qualificados que ainda não assinaram')}, entre os que lemos.",
                "lista": [{"nome": x["nome"], "n": _n(x["n"]), "largura": x["n"] / maior} for x in m["lista"]]} if sum(x["n"] for x in m["lista"]) >= 5 else None
     t = dados["textos"]
-    plano = [{"titulo": titulo, "ia": k == "plano_lawchat", "itens": [{"n": i, "titulo": _t(x["titulo"]), "texto": _t(x["texto"])} for i, x in enumerate(t[k], 1)]}
-             for titulo, k in (("Para a equipe do escritório", "plano_equipe"), ("O que a LawChat vai ajustar na IA", "plano_lawchat")) if t[k]]
+    plano = [{"titulo": _t(x["titulo"]), "texto": _t(x["texto"]), "quem": quem, "ia": quem == "LawChat"} for k, quem in (("plano_equipe", "Equipe"), ("plano_lawchat", "LawChat")) for x in t[k]]
+    conclusao = [{"nome": a, "texto": _t(t["resumo"][k])} for a, k in (("O que funcionou", "funcionou"), ("O que travou", "travou"), ("Próximo passo", "proximo"))]
     return {"nome": NOME, "titulo_pdf": f"{NOME}: {dados['conta']['nome']}, {_periodo(dados)}", "conta": _t(dados["conta"]["nome"]), "periodo": _periodo(dados),
-            "capa": _capa(dados), "numeros": _numeros(dados), "bons": _bons(dados), "chamar": _chamar(dados), "chamar_sub": _chamar_sub(dados), "lados": lados, "motivos": motivos,
-            "plano": plano, "plano_titulo": "Plano da próxima semana" if _semana(dados) else "Próximos passos", "como": _como_lemos(dados)}
+            "capa": _capa(dados), "sumario": _sumario(dados), "numeros": _numeros(dados), "quadro": _quadro(dados), "situacao": _situacao(dados, numero), "motivos": motivos,
+            "conclusao": conclusao, "bons": [{"titulo": _t(x["titulo"]), "texto": _t(x["texto"])} for x in t["bons"]], "plano": plano, "chamar": _chamar(dados, numero),
+            "atendimentos": atendimentos, "outros": outros, "como": _como_lemos(dados)}
 
 
 # ------------------------------------------------------------------ desenho
@@ -346,7 +455,6 @@ def desenhar(dados: dict[str, Any], formato: str = "pdf") -> Any:
     """O PDF (bytes). `formato="png"` devolve uma imagem por página, para conferir."""
     import typst
     pasta = RECURSOS / "relatorios"
-    arquivos = {"main.typ": (pasta / "atendimento.typ").read_bytes(), "icone.svg": (pasta / "lawchat-icone.svg").read_bytes(),
-                "dados.json": json.dumps(visao(dados), ensure_ascii=False).encode()}
+    dados_json = json.dumps(visao(dados), ensure_ascii=False)
     extra = {"pdf_tags": True} if formato == "pdf" else {"ppi": 110.0}
-    return typst.compile(arquivos, font_paths=_fontes(), format=formato, **extra)
+    return typst.compile((pasta / "atendimento.typ").read_bytes(), root=str(pasta), sys_inputs={"dados": dados_json}, font_paths=_fontes(), format=formato, **extra)

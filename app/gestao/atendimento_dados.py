@@ -220,6 +220,16 @@ _SQL_LEMBRETES = """select f.id_lead::text as lead, f.enviado_em from agentesia_
                      where f.id_lead = any($1::uuid[]) and f.situacao = 'enviado' and f.enviado_em >= $2 order by f.enviado_em"""
 
 
+async def tickets(pool: Any, id_escritorio: str) -> dict[str, float]:
+    """{nome do produto: ticket médio}: o que o escritório ajustou ou, sem ajuste, o do catálogo (a mesma regra do Início)."""
+    linhas = await pool.fetch(
+        """select b.nome, coalesce(nullif(e.config->'ticket_medio_produtos'->>(b.id::text), '')::numeric,
+                                   nullif(b.config_modelo->>'ticket_medio', '')::numeric, 0)::float8 as valor
+             from agentesia_biblioteca_produtos b join agentesia_escritorios e on e.id = $1::uuid
+            where b.id in (select id_produto_biblioteca from agentesia_produtos_ativados where id_escritorio = $1::uuid)""", id_escritorio)
+    return {r["nome"]: r["valor"] for r in linhas if r["valor"]}
+
+
 def _autor(m: Any, boas_vindas: re.Pattern[str]) -> str:
     if m["autor"] == "humano":
         return "automatica" if boas_vindas.match(m["texto"] or "") else "equipe"
@@ -292,4 +302,4 @@ async def ler(pool: Any, id_escritorio: str, de: datetime, ate: datetime, avisar
         motivo = c.motivo.removeprefix("sinal:")
         if motivo in FORA_DA_CONTA or f"sinal_{motivo}" in FORA_DA_CONTA:
             c.marcas.add(motivo)
-    return DadosDaConta(id=esc["id"], nome=esc["nome"], config=_j(esc["config"]), base=base, conversas=conversas, lido_em=lido_em)
+    return DadosDaConta(id=esc["id"], nome=esc["nome"], config=_j(esc["config"]) | {"tickets": await tickets(pool, id_escritorio)}, base=base, conversas=conversas, lido_em=lido_em)

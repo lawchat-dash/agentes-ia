@@ -21,6 +21,7 @@ from typing import Any, Awaitable, Callable
 from app.cerebro.sinais import link_da_conversa
 from app.gestao import atendimento_calculo as calculo
 from app.gestao import atendimento_dados, atendimento_leitura as leitura, atendimento_pontos as pontos_
+from app.gestao import atendimento_sumario as sumario
 from app.gestao import placar_calculo as calc
 from app.gestao.atendimento_dados import Conversa, DadosDaConta
 from app.gestao.atendimento_pontos import BONS, ETAPA, LADOS, MENSAGEM, MOTIVOS, TIPOS
@@ -57,6 +58,16 @@ def basico(d: DadosDaConta, de: date, ate: date, agora: datetime) -> dict[str, A
 def _ficha(c: Conversa, config: dict[str, Any], nome_dito: str = "") -> dict[str, Any]:
     return {"nome": atendimento_dados.nome_para_ver(c.nome), "nome_dito": nome_dito, "etapa": c.etapa, "etapa_nome": ETAPA.get(c.etapa, c.etapa), "link": link_da_conversa(config, c.sessao),
             "chegou": c.linha["criado_em"].isoformat(), "produto": c.produto, "com_perfil": c.linha["em_n2"] is not None, "assinou": c.assinou is not None}
+
+
+def _antes(c: Conversa, ids: list[str], quantas: int = 3) -> list[dict[str, Any]]:
+    """As falas logo antes da primeira citada: sem elas, um "ok" ou um "pode sim" sozinho não mostra o que estava acontecendo."""
+    alvo = set(ids)
+    i = next((i for i, m in enumerate(c.msgs) if m.id in alvo), 0)
+    if not i:
+        return []
+    perto = [m.id for m in c.msgs[:i] if c.msgs[i].em - m.em <= timedelta(days=3)]
+    return _falas(c, perto[-quantas:])
 
 
 def _falas(c: Conversa, ids: list[str]) -> list[dict[str, Any]]:
@@ -114,6 +125,7 @@ def _juntar(base: dict[str, Any], por_id: dict[str, Conversa]) -> tuple[list[dic
         p["id"] = nome if vistos[nome] == 1 else f"{nome}:{vistos[nome]}"
         p["quando"] = calculo.quando(datetime.fromisoformat(p["em"]))
         p["falas"] = _falas(c, p["mensagens"]) if c else []
+        p["antes"] = _antes(c, p["mensagens"]) if c else []
         # detalhe pequeno e erro registrado sem texto para o cliente nascem desmarcados: ficam na revisão, não no PDF
         p["incluir"] = p["peso"] != "baixo" and bool(p["o_que_houve"])
         if p["aberto"] and (leituras.get(p["lead"]) or {}).get("assinou"):
@@ -188,8 +200,10 @@ def fechar(base: dict[str, Any], d: DadosDaConta) -> dict[str, Any]:
     pontos, fora = _juntar(base, por_id)
     dados = {**base, "pontos": pontos, "descartados": fora, "motivos": _motivos(base, por_id), "retornos": _retornos(base, pontos, por_id)}
     dados["bons"] = [b | {"id": f"{b['tipo']}:{b['lead'][:8]}", "quando": calculo.quando(datetime.fromisoformat(b["em"])),
-                          "falas": _falas(por_id[b["lead"]], b["mensagens"]), "incluir": True}
+                          "falas": _falas(por_id[b["lead"]], b["mensagens"]), "antes": _antes(por_id[b["lead"]], b["mensagens"]), "incluir": True}
                      for l in base["leituras"].values() for b in l["bons"] if b["lead"] in por_id]
+    ini, fim = janela(date.fromisoformat(base["de"]), date.fromisoformat(base["ate"]))
+    dados |= {"quadro": sumario.quadro(d, ini, fim), "receita": sumario.receita(d, ini, fim), "situacao": sumario.situacao(base["leituras"], por_id)}
     # A conversa mostra a assinatura e o sistema não contou: é para a equipe LawChat conferir, não vai para o PDF.
     dados["conferir"] = [{"lead": i, "resumo": l["resumo"]} for i, l in base["leituras"].items() if l.get("assinou") and i in por_id]
     citados = {x["lead"] for k in ("pontos", "retornos", "bons", "conferir", "descartados") for x in dados[k]}

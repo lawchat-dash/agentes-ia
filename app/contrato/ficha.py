@@ -861,6 +861,8 @@ def _quem_assinou_e(ficha: Ficha, valores: dict[int, str], material: Material) -
         return "titular", True
     if material.menor:
         return "representante", True
+    if material.caso in ("adulto", "a_rogo"):                     # estes contratos saem sempre com os dados de quem recebe
+        return "titular", True
     from app.contrato.dados import idade_do_titular
 
     assinou = material.assinou.get("nome")
@@ -903,6 +905,8 @@ def _com_o_contrato(ficha: Ficha, valores: dict[int, str], material: Material) -
                 do_contrato = material.assinou.get(c.dado, "")
         elif c.pessoa == dono:
             do_contrato = material.assinou.get(c.dado, "")
+        elif c.pessoa == "representante":
+            do_contrato = material.rogo.get(c.dado, "")
         if c.dado == "telefone" and (c.pessoa == dono) and material.whatsapp:
             fone = do_contrato or material.whatsapp
             iguais = digitos(fone)[-8:] == digitos(material.whatsapp)[-8:]
@@ -922,6 +926,9 @@ def _com_o_contrato(ficha: Ficha, valores: dict[int, str], material: Material) -
     if menor_titular:
         notas.insert(0, "O titular é menor de idade. Quem assinou o contrato foi o responsável: "
                         + ", ".join(v for v in (material.assinou.get("nome"), f"CPF {material.assinou.get('cpf') or VAZIO}") if v))
+    elif material.rogo:
+        notas.insert(0, "Contrato a rogo: quem assinou no lugar do titular foi "
+                        + ", ".join(v for v in (material.rogo.get("nome"), f"CPF {material.rogo.get('cpf') or VAZIO}") if v))
     elif not certo:
         notas.append("Conferir se quem assinou o contrato é o próprio titular do benefício.")
     return notas
@@ -942,7 +949,7 @@ def _diferencas(ficha: Ficha, dados: dict[str, Any], valores: dict[int, str], ma
 
     def de_outra_pessoa(qual: str, dito: str) -> bool:                # o CPF do filho não é diferença no CPF da mãe
         return any(c.dado == qual and valores.get(c.numero) and _mesmo_dado(qual, dito, valores[c.numero]) for c in ficha.campos) \
-            or _mesmo_dado(qual, dito, material.menor.get(qual))
+            or _mesmo_dado(qual, dito, material.menor.get(qual)) or _mesmo_dado(qual, dito, material.rogo.get(qual))
     for d in _lista(dados, "diferencas"):
         qual, dito = _dado(str(d.get("campo") or ""), solto=True), uma_linha(d.get("na_conversa")).strip(" .;")[:200]
         achado = material.achar(d.get("trecho"))
@@ -964,7 +971,7 @@ def _diferencas(ficha: Ficha, dados: dict[str, Any], valores: dict[int, str], ma
     no_contrato = material.assinou.get("cpf")
     if no_contrato and len(ditos) == 1 and digitos(no_contrato) not in ditos:
         cpf, fala = next(iter(ditos.items()))
-        na_ficha = {digitos(v) for v in valores.values()} | {digitos(material.menor.get("cpf"))}
+        na_ficha = {digitos(v) for v in valores.values()} | {digitos(material.menor.get("cpf")), digitos(material.rogo.get("cpf"))}
         if cpf not in na_ficha and not _DE_OUTRA_PESSOA.search(normal(fala)):
             linhas.append(_diferenca("cpf", no_contrato, formatar_cpf(cpf)))
     return linhas

@@ -1386,7 +1386,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const modeloServidor = contratoServidor.row ?? contratoServidor.padrao;
   const emTramita = assin.assinador === "tramitasign";
   const zapStatus: "ok" | "pending" | "none" = emTramita ? (assin.tramitaModelo ? "ok" : "none") : zapCfg?.enabled ? (zapCfg.template_id ? "ok" : "pending") : modeloServidor ? "ok" : "none";
-  const zapModelo = emTramita ? assin.tramitaModelo : (zapCfg?.templates ?? []).find((m: any) => m.id === zapCfg?.template_id)?.name ?? modeloServidor?.modelo_nome;
+  const zapModelo = emTramita ? assin.tramitaModelo : contratoServidor.row?.varios ? contratoServidor.row.modelo_nome : (zapCfg?.templates ?? []).find((m: any) => m.id === zapCfg?.template_id)?.name ?? modeloServidor?.modelo_nome;
   // Áudio de objeção sem gravação: o motor tira o marcador vazio e o agente responde a objeção com o texto curto que já
   // vem logo abaixo dele no roteiro. Marcadores do resto do prompt são os materiais obrigatórios do roteiro.
   const marcadoresDeObjecao = new Set<string>();
@@ -1999,7 +1999,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       setZapParaTrocar(false);
       await enviar("/integracoes/assinador", { assinador: "zapsign" }, "PUT").catch((e: Error) => toast.error(e.message));
     }
-    await assin.recarregar();
+    await Promise.all([assin.recarregar(), contratoServidor.reload()]);
   };
 
   /** Tela REAL do passo 4 (Integrações): a mesma no fluxo antigo (Conectar abre o ZapsignDialog) e no guia (Conectar

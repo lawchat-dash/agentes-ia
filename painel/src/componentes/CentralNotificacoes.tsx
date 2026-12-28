@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertOctagon, AlertTriangle, ArrowRight, BellRing, BotOff, CheckCheck, ChevronRight, CirclePause, FileCheck2, FileText, Hand,
-  Settings, ShieldAlert, Smartphone, UserCheck, Wallet, X,
+  Settings, ShieldAlert, Smartphone, UserCheck, Wallet, Webhook, X,
 } from "lucide-react";
 import { api, enviar, geracaoAtual, guardarResposta, ultimaResposta } from "../api";
 import BellToggle from "@/components/reactbits/BellToggle";
@@ -57,6 +57,7 @@ function iconeDo(n: Notificacao): { Icone: ComponentType; cor: Cor } {
 function iconeDoAlerta(a: Alerta): { Icone: ComponentType; cor: Cor } {
   if (a.tipo.startsWith("saldo")) return { Icone: a.tipo === "saldo_acabou" ? AlertTriangle : Wallet, cor: a.tipo === "saldo_acabou" ? "vermelho" : "laranja" };
   if (a.tipo === "numero_desconectado") return { Icone: AlertTriangle, cor: "vermelho" };
+  if (a.tipo === "webhook") return { Icone: Webhook, cor: "laranja" };
   return { Icone: Smartphone, cor: "laranja" };
 }
 

@@ -271,6 +271,12 @@ sem dizer quem vai cuidar disso.
    - fala_solta: resposta que não continua a conversa, sai pela metade ou não leva a nenhum próximo passo.
    - lembrete: lembrete que contradiz o que o lead tinha dito ou cobra algo já feito.
    - abertura, nome_trocado, agente_errado: o nome diz tudo.
+   Confira também estes casos, fáceis de passar batido, e use o tipo indicado:
+   - código, chave ou texto interno que apareceu para o lead ({{{{nome}}}}, [audio:...], instrução da IA): fala_solta, peso alto.
+   - quem já é cliente do escritório, parceiro ou candidato a vaga atendido como lead novo: agente_errado.
+   - promessa de resultado ou de prazo, valor ou regra do benefício dita errada: entendeu_errado, peso alto.
+   - pedido de senha, código de acesso ou cartão no chat: entendeu_errado, peso alto, sem repetir o dado.
+   - a mesma explicação, áudio ou vídeo mandado de novo sem o lead pedir: repetiu_pergunta.
    peso: alto = custou caro ao lead ou ao escritório (dispensou quem se qualificava, seguiu com quem não se qualificava, o lead bom parou logo depois, respondeu \
 errado uma dúvida). medio = atrapalhou, mas a conversa seguiu. baixo = detalhe que quase ninguém nota. Na dúvida entre dois, use o menor.
    o_que_houve: o fato, com o que o lead disse e o que recebeu de volta. o_que_fazer: a ação para não repetir, ou para recuperar este lead.

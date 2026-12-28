@@ -2,6 +2,8 @@ anthropic==2.12.0
 asyncpg==0.32.0
 fastapi==0.165.0
 httpx==0.28.1
+# Usado direto pelos webhooks do escritório (app/webhooks/envio.py): a conexão que confere o IP depende desta versão.
+httpcore==1.0.9
 # Usado por dentro do openai e do anthropic: versão travada (a 2.17+ derrubou o app ia ao iniciar, 04/12).
 httpx2==2.16.2
 httpcore2==2.16.2

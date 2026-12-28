@@ -1144,3 +1144,16 @@ def test_material_de_teste_e_ficticio():
     """Nenhum dado real no repositório: e-mail de exemplo e nada além das 9 demonstrações."""
     assert set(DEMOS) == {p.stem for p in (material_de_teste.AQUI / "respostas").glob("*.json")}
     assert all(d["contrato"]["email"] in ("",) or d["contrato"]["email"].endswith("@exemplo.com") for d in DEMOS.values())
+
+
+def test_contrato_a_rogo_cada_dado_na_pessoa_certa():
+    """O contrato é da Josefa e quem assinou no lugar dela foi a Ana: a ficha não pode trocar as duas."""
+    contrato = {"caso": "a_rogo", "nome": "Josefa Maria da Silva", "cpf": "52998224725", "rogo_nome": "Ana Paula Souza",
+                "rogo_cpf": "98765432100", "rogo_parentesco": "filha"}
+    f = next(modelo(s) for s in SLUGS if {"titular", "representante"} <= {c.pessoa for c in modelo(s).campos})
+    valores = {}
+    notas = ficha._com_o_contrato(f, valores, ficha.Material(contrato, []))
+    de = {(c.pessoa, c.dado): valores.get(c.numero) for c in f.campos if c.dado in ("nome", "cpf")}
+    assert de["titular", "nome"] == "Josefa Maria da Silva" and de["titular", "cpf"] == "529.982.247-25"
+    assert de.get(("representante", "nome")) in (None, "Ana Paula Souza") and de.get(("representante", "cpf")) in (None, "987.654.321-00")
+    assert "a rogo" in notas[0] and "Ana Paula Souza" in notas[0]

@@ -375,6 +375,18 @@ def pessoas_do_contrato(dados: Any) -> tuple[dict[str, str], dict[str, str]]:
     return {k: v for k, v in assinou.items() if v}, {k: v for k, v in menor.items() if v}
 
 
+def caso_do_contrato(dados: Any) -> tuple[str, dict[str, str]]:
+    """(criança, adulto ou a rogo, quem assina no lugar do titular). Só existe em conta com mais de um modelo de contrato."""
+    from app.contrato.dados import formatar_cpf
+
+    d = dados if isinstance(dados, dict) else {}
+    caso = str(d.get("caso") or "")
+    if caso != "a_rogo":
+        return caso, {}
+    rogo = {"nome": uma_linha(d.get("rogo_nome")), "cpf": formatar_cpf(d.get("rogo_cpf")) or uma_linha(d.get("rogo_cpf"))}
+    return caso, {k: v for k, v in rogo.items() if v}
+
+
 # ---------------------------------------------------------------------------- senha
 _SENHA = re.compile(r"\bsenhas?\b", re.IGNORECASE)
 _SENHA_E = re.compile(r"\bsenhas?\b(?:[^\n.!?:=]|\.(?=\S)){0,40}?(\s(?:é|eh|era|ficou|e)\s+|\s*[:=>]\s*|\s[-–]\s)(?=\S)", re.IGNORECASE)
@@ -611,6 +623,7 @@ class Material:
     def __init__(self, contrato: Any, mensagens: list[dict[str, Any]] | None, *, whatsapp: Any = None,
                  assinado_em: datetime | None = None, fatos: dict[str, Any] | None = None) -> None:
         self.assinou, self.menor = pessoas_do_contrato(contrato)
+        self.caso, self.rogo = caso_do_contrato(contrato)
         self.whatsapp = telefone(whatsapp) if whatsapp else ""
         self.assinado_em, self.fatos = assinado_em, fatos or {}    # fatos: o que o atendimento guardou (de quem é o benefício)
         self.senha_na_conversa = False

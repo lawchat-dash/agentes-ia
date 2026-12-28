@@ -206,13 +206,18 @@ async def _ciclo(app: FastAPI):
         from app.gestao.acesso_senha import SincronizadorUsuarios
         tarefa_usuarios = asyncio.create_task(SincronizadorUsuarios(
             repo._pool, cfg.helena_url, float(os.environ.get("AGENTESIA_SYNC_USUARIOS_H", "6"))).rodar())
+        # Webhooks do escritório (27/12, 040): fila própria, fora da fila de ações da IA.
+        from app.webhooks.fila import Carteiro, pool_do_carteiro
+        pool_webhooks = await pool_do_carteiro(cfg.banco_url, repo._pool)
+        carteiro = Carteiro(pool_webhooks)
+        tarefa_webhooks = asyncio.create_task(carteiro.rodar())
         # Resumo da fila no grupo de alerta (dono, 28/12): desligado em todas as contas até ligar uma a uma.
         from app.gestao import resumo_da_fila
         tarefa_fila = asyncio.create_task(resumo_da_fila.rodar(repo._pool))
         app.state.tarefas = {"resumo_fila": tarefa_fila, "executor": tarefa_executor, "followup": tarefa_followup, "retomar": tarefa_esperas,
                              "central": tarefa_central, "indice": tarefa_indice, "cobranca": tarefa_cobranca,
                              "crm": tarefa_crm, "contas": tarefa_contas, "relatorio": tarefa_relatorio,
-                             "usuarios": tarefa_usuarios, "fechados": tarefa_fechados}
+                             "usuarios": tarefa_usuarios, "fechados": tarefa_fechados, "webhooks": tarefa_webhooks}
         log.info("atendimento, painel e executor de ações ligados ao banco")
     else:
         log.info("sem AGENTESIA_BANCO_URL: só o Laboratório está disponível")
@@ -231,8 +236,9 @@ async def _ciclo(app: FastAPI):
         cobrador.parar()
         reconciliador.parar()
         envio_diario.parar()
+        carteiro.parar()
         await asyncio.gather(tarefa_executor, tarefa_followup, tarefa_esperas, tarefa_central, tarefa_indice, tarefa_cobranca,
-                             tarefa_crm, tarefa_contas, tarefa_relatorio, tarefa_usuarios, tarefa_fechados, tarefa_fila,
+                             tarefa_crm, tarefa_contas, tarefa_relatorio, tarefa_usuarios, tarefa_fechados, tarefa_fila, tarefa_webhooks,
                              return_exceptions=True)
         # Turnos em andamento terminam (até 30 s) antes de fechar o banco; o que for cortado vira 'turno_interrompido'.
         try:
@@ -246,6 +252,8 @@ async def _ciclo(app: FastAPI):
                     await cliente.aclose()
                 except Exception:
                     log.exception("falha ao fechar um cliente HTTP")
+        if pool_webhooks is not repo._pool:
+            pool_webhooks.terminate()
         await repo.fechar()
 
 
@@ -275,6 +283,7 @@ app.include_router(api_produtos)
 from app.gestao.rotas_followup import api as api_followup  # noqa: E402
 from app.gestao.rotas_interacao import api as api_interacao; app.include_router(api_interacao)  # noqa: E402,E702  Início: interação do lead com a IA
 from app.gestao.rotas_equipe_ia import api as api_equipe_ia; app.include_router(api_equipe_ia)  # noqa: E402,E702  Equipe × IA (Relatórios e Placar)
+from app.gestao.rotas_contrato_caso import api as api_contrato_caso; app.include_router(api_contrato_caso)  # noqa: E402,E702  Contrato de criança, adulto e a rogo
 from app.gestao.rotas_tramitasign import api as api_tramitasign; app.include_router(api_tramitasign)  # noqa: E402,E702  Integrações: TramitaSign e a escolha do assinador
 from app.gestao.rotas_ao_vivo import api as api_ao_vivo; app.include_router(api_ao_vivo)  # noqa: E402,E702  Ao vivo com a IA (conta do escritório, Ouro+)
 from app.gestao.rotas_supervisao import api as api_supervisao; app.include_router(api_supervisao)  # noqa: E402,E702  Atendimento: versão nova da supervisão (quem espera a equipe e contratos)
@@ -313,6 +322,7 @@ from app.gestao.rotas_relatorios import api as api_relatorios; app.include_route
 from app.gestao.rotas_controle_ia import api as api_controle_ia; app.include_router(api_controle_ia)  # noqa: E402,E702  bolinha da IA na Central
 from app.gestao.rotas_avisos import api as api_avisos; app.include_router(api_avisos)  # noqa: E402,E702  Avisos no WhatsApp (conta e catálogo)
 from app.gestao.rotas_inlead import api as api_inlead; app.include_router(api_inlead)  # noqa: E402,E702  Integrações › Inlead (026)
+from app.gestao.rotas_webhooks import api as api_webhooks; app.include_router(api_webhooks)  # noqa: E402,E702  Integrações › Webhooks (040)
 from app.gestao.rotas_agendador import api as api_agendador; app.include_router(api_agendador)  # noqa: E402,E702  Mensagens agendadas (029)
 from app.gestao.rotas_dados_escritorio import api as api_dados_escritorio; app.include_router(api_dados_escritorio)  # noqa: E402,E702  Dados do escritório e etapas do CRM (Primeiros passos)
 from app.gestao.rotas_resumo_contrato import api as api_resumo_contrato; app.include_router(api_resumo_contrato)  # noqa: E402,E702  Ferramentas > Resumo de contrato

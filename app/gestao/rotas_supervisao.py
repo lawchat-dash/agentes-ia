@@ -27,8 +27,8 @@ tabela nova. Devolver para a IA passa pelo mesmo serviço do botão da conversa 
 A situação da conversa na plataforma (já encerrada? com quem está?) é lida em segundo plano, pouca coisa por vez; se ela
 não responder, a lista sai só com o banco.
 
-Quem vê: a equipe LawChat sempre pode abrir. O cliente só depois do ok do dono: AGENTESIA_SUPERVISAO_NOVA=1 (todas as
-contas) ou config "supervisao": "nova" no escritório (piloto). "supervisao": "atual" segura uma conta na tela de antes.
+Quem vê: todas as contas com o Ao vivo (Ouro para cima), desde 28/12 (dono). "Tela de antes" volta na hora, por navegador.
+Config "supervisao": "atual" no escritório segura uma conta na de antes; AGENTESIA_SUPERVISAO_NOVA=0 segura todas.
 """
 
 from __future__ import annotations
@@ -518,11 +518,12 @@ _CACHE_VERSAO = CacheCurto(60)
 
 
 def _para_todos() -> bool:
-    return os.environ.get("AGENTESIA_SUPERVISAO_NOVA", "").strip().lower() in ("1", "true", "sim", "todos", "on")
+    """Liberada para todas as contas (dono, 28/12: "pode colocar em todos"). AGENTESIA_SUPERVISAO_NOVA=0 volta todos à de antes."""
+    return os.environ.get("AGENTESIA_SUPERVISAO_NOVA", "1").strip().lower() not in ("0", "false", "nao", "não", "off")
 
 
 async def _versao(pool: Any, ctx: Contexto) -> dict[str, Any]:
-    """{disponivel, padrao}: a equipe LawChat sempre pode abrir a nova; o cliente, só com a liberação do dono."""
+    """{disponivel, padrao}: a equipe LawChat sempre pode abrir a nova; o cliente, desde 28/12 (o plano e a conta podem segurar)."""
     esc = ctx.escritorio()
     if not await _liberado(pool, esc):                           # plano sem o Ao vivo: continua a tela de hoje, com o aviso
         return {"disponivel": False, "padrao": "atual"}

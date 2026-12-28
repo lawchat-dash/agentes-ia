@@ -22,7 +22,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app import conclusao
-from app.contrato import assinador
+from app.cerebro.catalogo import contrato_por_caso
+from app.contrato import assinador, escolha
 from app.followup import regras as regras_fu
 from app.gestao import progresso_ia
 from app.gestao.cache_curto import CacheCurto
@@ -114,11 +115,12 @@ async def _contexto_dos_leads(pool: Any, linhas: list[Any]) -> tuple[dict[str, d
 
 def _progresso(r: Any, fatos: dict, agentes: dict, zapsign: dict) -> dict[str, Any]:
     agente = agentes.get(str(r["id_agente"]), {})
+    config, id_agente = zapsign.get(str(r["id_escritorio"])), str(r["id_agente"] or "")
     return progresso_ia.progresso(
         codigo_etapa=r["etapa"], produto=agente.get("produto"), config_agente=agente.get("config"),
         fatos=fatos.get(str(r["id"]), {}), telefone=r["telefone"],
-        obrigatorios_contrato=progresso_ia.obrigatorios_do_modelo(zapsign.get(str(r["id_escritorio"])),
-                                                                  str(r["id_agente"] or "")))
+        obrigatorios_contrato=progresso_ia.obrigatorios_do_modelo(config, id_agente),
+        modelos_contrato=escolha.modelos_por_caso(config, id_agente, contrato_por_caso(agente.get("config"))))
 
 
 def _sql_leads(onde: str, limite: int) -> str:

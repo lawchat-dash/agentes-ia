@@ -507,12 +507,13 @@ def test_pdf_tem_os_casos_e_nada_interno():
     dados = relatorio.fechar(com_leituras(base, d), d)
     texto = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(atendimento_pdf.desenhar(dados))).pages)
     corrido = " ".join(texto.split())
-    for tem in ("Modelo Advocacia", "Ana Modelo", "14/12", "Em que ano foi o acidente?", "Onde a IA pode melhorar"):
+    for tem in ("Modelo Advocacia", "Ana Modelo", "14/12", "Em que ano foi o acidente?", "Nota por pilar", "Termômetro de resultados", "Funil de avanço", "Distribuição por etapa", "O que fazer"):
         assert tem in corrido, tem
-    for nao in ("US$", "custo", "SDR", "closer", "follow-up", "Helena", "98888", "Carla Modelo não"):
+    for nao in ("Onde a equipe pode ganhar", "Onde a IA pode melhorar", "US$", "custo", "SDR", "closer", "follow-up", "Helena", "98888", "Carla Modelo não"):
         assert nao.lower() not in corrido.lower(), nao
     sem = atendimento_pdf.desenhar(dados | {"edicoes": {"pontos": {p["id"]: {"incluir": False} for p in dados["pontos"] if p["lado"] == "ia"}}})
-    assert "Onde a IA pode melhorar" not in " ".join("\n".join(p.extract_text() for p in PdfReader(io.BytesIO(sem)).pages).split())
+    assert "Atendimento 01" in corrido and "Em que ano foi o acidente?" in corrido
+    assert "Em que ano foi o acidente?" not in " ".join("\n".join(p.extract_text() for p in PdfReader(io.BytesIO(sem)).pages).split())
 
 
 def test_texto_do_pdf_sem_quadradinho_e_sem_quebra_feia():
@@ -546,3 +547,47 @@ def test_foto_e_assunto_intimo_nao_vao_escritos_para_o_pdf():
     assert [b["texto"] for b in foto] == ["Mandou uma imagem"] and foto[0]["arquivo"]
     assert ap._baloes([fala("Já tive problema com drogas e fui preso")]) == []
     assert ap._baloes([fala("Estou com a mão presa e trabalho em casa")])[0]["texto"].startswith("Estou com a mão")
+
+
+# ------------------------------------------------------------------ o sumário executivo (28/12, desenho da auditoria antiga)
+def test_sumario_receita_quadro_e_notas():
+    from app.gestao import atendimento_pdf as pdf
+    from app.gestao import atendimento_sumario as sumario
+    base, d = montada()
+    d.config["tickets"] = {"Auxílio-Acidente": 20000.0}
+    d.conversas.append(conversa("dddddddd-4", nome="Davi Modelo", etapa="assinado", perfil=10, assinou=60, contrato=(20, 60), falas=CHAT))
+    dados = relatorio.fechar(com_leituras(base, d), d)
+    r = dados["receita"]
+    assert (r["contratos"], r["valor"], r["abertos"], r["valor_aberto"]) == (1, 20000, 1, 20000)
+    assert sum(c["n"] for c in dados["quadro"]) == len(d.conversas)                                       # cada lead numa etapa só
+    assert sum(len(x["leads"]) for x in dados["situacao"]) == len(dados["leituras"])
+    v = pdf.visao(dados)["sumario"]
+    assert v["receita"]["cifra"] == "20" and v["receita"]["lados"][1]["valor"] == "R$ 8 a 12 mil"
+    notas = {p["nome"]: p["nota"] for p in sumario.pilares(dados)}
+    assert notas["Intervenção humana"] == 7.1 and notas["Taxa de resposta"] == 7.8 and "IA na qualificação" not in notas       # três lidas não bastam
+    assert [i["faixa"] for i in sumario.termometro(NUMEROS)["itens"]][0] in sumario.FAIXAS
+
+
+def test_sem_ticket_ou_relatorio_antigo_o_pdf_sai_sem_a_receita():
+    """Relatório gravado antes do sumário não tem quadro, situação nem receita: abre assim mesmo."""
+    from app.gestao import atendimento_pdf as pdf
+    base, d = montada()
+    dados = relatorio.fechar(base, d)
+    assert dados["receita"] is None and pdf.visao(dados)["sumario"]["receita"] is None
+    velho = {k: v for k, v in dados.items() if k not in ("quadro", "situacao", "receita")}
+    assert pdf.desenhar(velho)[:4] == b"%PDF"
+
+
+@pytest.mark.parametrize("valor,visto", [(60000, "R$ 60 mil"), (1_200_000, "R$ 1,2 milhão"), (2_000_000, "R$ 2 milhões"), (900, "R$ 900")])
+def test_dinheiro_curto(valor, visto):
+    from app.gestao import atendimento_pdf as pdf
+    assert pdf._reais(valor) == visto
+
+
+def test_janela_do_chat_marca_a_prova_e_mostra_o_que_veio_antes():
+    from app.gestao import atendimento_pdf as pdf
+    c = conversa("eeeeeeee-5", falas=[(0, "ia", "Entendeu os honorários?"), (1, "lead", "sim"), (2, "ia", "Posso abrir a ficha?"), (3, "lead", "ok")])
+    p = {"lado": "equipe", "falas": relatorio._falas(c, ["eeeeeeee-5-m4"]), "antes": relatorio._antes(c, ["eeeeeeee-5-m4"])}
+    baloes = pdf._baloes([*p["falas"], *p["antes"]], prova=pdf._prova(p))
+    assert [b["texto"] for b in baloes] == ["Entendeu os honorários?", "sim", "Posso abrir a ficha?", "ok"]
+    assert [b["prova"] for b in baloes] == [False, False, False, True] and baloes[0]["dia"] == "14 de dezembro" and baloes[1]["dia"] == ""

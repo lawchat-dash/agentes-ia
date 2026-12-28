@@ -175,7 +175,7 @@ async def exportar(a: argparse.Namespace) -> None:
         raise SystemExit(f"A pasta {pasta} já tem uma leitura. Continue dela ou diga outra em --pasta.")
     pasta.mkdir(parents=True, exist_ok=True)
     plano = relatorio.preparar(d, base)
-    _gravar_json(pasta / "conta.json", {"id": d.id, "nome": d.nome, "config": {"dominio_helena": d.config.get("dominio_helena")}, "relatorio": a.id,
+    _gravar_json(pasta / "conta.json", {"id": d.id, "nome": d.nome, "config": {k: d.config.get(k) for k in ("dominio_helena", "tickets")}, "relatorio": a.id,
                                         "conversas": [dados_.para_json(c) for c in d.conversas]})
     _gravar_json(pasta / "base.json", base)
     _escrever_lotes(pasta, "leitura", plano["lotes"])
@@ -268,6 +268,13 @@ async def fechar(a: argparse.Namespace) -> None:
     marca = base["leitura"]
     marca["lidas"], marca["modelo"] = len(base["leituras"]), a.modelo
     marca["situacao"] = "lida" if marca["lidas"] >= marca["escolhidas"] else "parcial" if base["leituras"] else "sem_leitura"
+    if "tickets" not in d.config:                                         # pasta exportada antes da receita projetada
+        con = await _conectar()
+        try:
+            conta["config"]["tickets"] = d.config["tickets"] = await dados_.tickets(SoLeitura(con), d.id)
+        finally:
+            await con.close()
+        _gravar_json(pasta / "conta.json", conta)
     dados = relatorio.fechar(base, d)
     pdf = atendimento_pdf.desenhar(dados)
     _gravar_json(pasta / "dados.json", dados)

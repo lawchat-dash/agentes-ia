@@ -728,7 +728,7 @@ class Disparador:
             return await self._fechar(f, "cancelado", "lead_pediu_para_parar", evento=(
                 "lead", "Retomada não enviada: o lead pediu para parar/bloquear ou disse que escreveu sem querer."),
                 gravidade="info")
-        if agente_fu.nao_sabe_ler(historico):
+        if agente_fu.nao_sabe_ler(historico, de_outra_pessoa=await self._contrato_por_caso(f["id_lead"])):
             return await self._fechar(f, "cancelado", "lead_nao_sabe_ler", evento=(
                 "lead", "Retomada não enviada: o lead disse que não sabe ler, e a retomada é escrita. Vale a equipe chamar por "
                         "áudio ou ligação."), gravidade="info")
@@ -1115,6 +1115,15 @@ class Disparador:
     async def _por_que_nao(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config) -> str | None:
         return await motivo_para_nao_mandar(self._pool, f, lead, config)
 
+    async def _contrato_por_caso(self, id_lead: Any) -> bool:
+        """Conta com mais de um modelo de contrato e benefício para outra pessoa: "ela não sabe ler" não é de quem escreve. O motor
+        marca a conversa que já passou por essa escolha (app/cerebro/caso_do_contrato.py)."""
+        return bool(await self._pool.fetchval(
+            """select exists (select 1 from agentesia_lead_fatos where id_lead = $1 and chave in ('titular_assina', '_caso_relido')
+                                and substituido_em is null)
+                  and not exists (select 1 from agentesia_lead_fatos where id_lead = $1 and chave = 'beneficiario_relacao'
+                                    and substituido_em is null and valor #>> '{}' = 'proprio')""", id_lead))
+
     async def _historico(self, id_lead: Any) -> list[dict[str, Any]]:
         linhas = await self._pool.fetch(
             """select autor, coalesce(texto_extraido, texto) as texto, enviada_em as quando from agentesia_mensagens
@@ -1291,6 +1300,9 @@ class Disparador:
                    values ($1, $2, $3, $4, $5::jsonb) on conflict (chave_unica) do nothing""",
                 f["id_escritorio"], f["id_lead"], a["tipo"], a["chave_unica"], json.dumps(a["dados"], ensure_ascii=False))
         await self._fechar(f, "enviado", "desistencia")
+        from app.webhooks import registro as webhooks
+        await webhooks.dos_gatilhos(self._pool, f["id_escritorio"], {"id": f["id_lead"], "etapa": lead.get("etapa")},
+                                    ["followup_desistiu"], f"followup-{f['id']}")
 
     # ---------------------------------------------------------------- apoio
     async def _helena(self, lead: dict[str, Any]) -> HelenaConta | None:

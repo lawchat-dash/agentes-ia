@@ -51,6 +51,10 @@ ROTULOS_FATO = {
     "renda_total_reais": "Renda total da casa (por mês)", "recebe_beneficio": "Já recebe algum benefício",
     "cadunico": "CadÚnico", "laudo_com_cid": "Laudo com CID",
     "guarda_com_quem_fala": "Quem fala tem a guarda da criança",
+    # Contrato por caso (BPC com modelo de criança, adulto e a rogo).
+    "beneficiario_maior": "Quem vai receber já tem 18 anos", "titular_assina": "Quem vai receber lê e assina",
+    "titular_decide": "Quem vai receber decide por si", "rogo_nome": "Quem assina por ele(a)",
+    "rogo_parentesco": "Parentesco de quem assina por ele(a)",
     # BPC TOD (27/12)
     "beneficiario_faixa_idade": "Idade (faixa do formulário)", "documentos_do_caso": "Documentos que já tem",
     "advogado_anterior": "Já teve advogado neste pedido", "dificuldades_desde": "Dificuldades desde",
@@ -68,7 +72,7 @@ ROTULOS_VALOR = {"sim": "sim", "nao": "não", "nao_sabe": "não sabe", "clt": "c
                  "mei_autonomo_ci": "MEI / autônomo", "rural": "trabalho rural", "servidor_estatutario": "servidor público",
                  "nunca_trabalhou": "nunca trabalhou"}
 # Nunca na ficha: documento, contato, endereço e texto livre de saúde.
-FORA_DA_FICHA = {"rg", "endereco", "numero_casa", "complemento", "bairro", "cep", "email", "telefone_contrato", "telefone",
+FORA_DA_FICHA = {"rg", "rogo_cpf", "endereco", "numero_casa", "complemento", "bairro", "cep", "email", "telefone_contrato", "telefone",
                  "nome_menor", "cpf_menor", "cpfdomenor", "nomecompletomenor", "acidente_descricao", "sequela_descricao",
                  "laudo", "cid", "doenca", "diagnostico", "condicao_saude", "descricao_sequela",
                  # Nome, idade e condição de saúde de uma 2ª pessoa (BPC): a equipe recebe o aviso próprio.

@@ -42,6 +42,10 @@ _ROTULOS: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(p), f) for
     (r"^e ?mail$", "email"),
     (r"^(?:telefone|celular|whatsapp|telefone whatsapp)$", "telefone_contrato"),
 ))
+# Quem assina no lugar do titular (contrato a rogo, 27/12): bloco "*Quem assina pela Josefa*".
+_DO_ROGO = {"nome_completo": "rogo_nome", "cpf": "rogo_cpf"}
+_PARENTESCO = re.compile(r"^(?:grau de )?(?:parentesco|vinculo|relacao)\b")
+_TITULO_DO_ROGO = re.compile(r"\ba rogo\b|\b(?:assina|assinar|assinante|assinatura) (?:por|pel[ao]|no lugar)\b")
 # Fato de quem assina -> fato da criança (seção de dados da criança).
 _DA_CRIANCA = {"nome_completo": "nome_menor", "cpf": "cpf_menor", "nacionalidade": "nacionalidade_menor",
                "naturalidade": "naturalidade_menor", "filiacao": "filiacao_menor"}
@@ -52,7 +56,7 @@ _DO_ENDERECO = {"endereco", "numero_casa", "complemento", "bairro", "cidade", "u
 # resumo com a rua certa. O que ele leu e confirmou é o que vai para o contrato.
 CORRIGE = {"nome_completo", "nome_menor", "cpf", "cpf_menor", "rg", "estado_civil", "profissao", "numero_casa",
            "complemento", "email", "nacionalidade", "naturalidade", "filiacao", "nacionalidade_menor",
-           "naturalidade_menor", "filiacao_menor", "cep", "telefone_contrato", "endereco", "bairro", "cidade", "uf"}
+           "naturalidade_menor", "filiacao_menor", "rogo_nome", "rogo_cpf", "rogo_parentesco", "cep", "telefone_contrato", "endereco", "bairro", "cidade", "uf"}
 
 
 # 14/12 (Elson b365da17): "Nacionalidade e naturalidade: São Paulo, Capital/SP" gravou a nacionalidade "São Paulo" e o
@@ -117,16 +121,29 @@ def _endereco_sem_rotulo(valor: str) -> dict[str, str]:
     return saida
 
 
-def dados_do_resumo(texto: str) -> dict[str, str]:
+def _secao_do_caso(linha: str, caso: str) -> str | None:
+    """Com mais de um modelo de contrato. No adulto o bloco do titular são os dados do contrato; o do representante não é de
+    ninguém no contrato (com ele, o contrato da mãe sairia no nome da filha)."""
+    titulo = _limpo(linha).rstrip(":").strip()
+    if caso != "crianca" and ":" not in titulo and len(titulo) <= 60 and _TITULO_DO_ROGO.search(_normal(titulo)):
+        return "rogo"
+    secao = _secao(linha)
+    if caso == "adulto" and secao in ("crianca", "assina"):
+        return "fora" if re.search(r"\b(?:responsavel|representante)\b", _normal(titulo)) else "assina"
+    return secao
+
+
+def dados_do_resumo(texto: str, caso: str = "") -> dict[str, str]:
     """Fatos do contrato lidos do resumo (chave do fato -> valor como está no resumo). Só o que tem rótulo conhecido
-    (ou a linha de endereço sem rótulo dentro da seção ENDEREÇO); "não informado" e afins ficam de fora."""
+    (ou a linha de endereço sem rótulo dentro da seção ENDEREÇO); "não informado" e afins ficam de fora. `caso` ("crianca" ou
+    "adulto") só vem de quem tem mais de um modelo de contrato."""
     dados: dict[str, str] = {}
     secao = "assina"
     for linha in (texto or "").splitlines():
         linha = re.sub(r"^\s*(?:[-•*]|\d+[.)])\s*", "", linha).strip()
         if not linha:
             continue
-        if (nova := _secao(linha)) is not None:
+        if (nova := _secao_do_caso(linha, caso) if caso else _secao(linha)) is not None:
             secao = nova
             continue
         if ":" not in linha:
@@ -136,6 +153,14 @@ def dados_do_resumo(texto: str) -> dict[str, str]:
             continue
         rotulo, _, valor = linha.partition(":")
         rotulo_n, valor = _normal(_limpo(rotulo)), _limpo(valor)
+        if secao == "fora":
+            continue
+        if secao == "rogo":
+            chave = "rogo_parentesco" if _PARENTESCO.match(rotulo_n) else _DO_ROGO.get(
+                next((f for padrao, f in _ROTULOS if padrao.match(rotulo_n)), ""))
+            if chave and valor and not _SEM_VALOR.match(_normal(valor)):
+                dados.setdefault(chave, valor)
+            continue
         fato = next((f for padrao, f in _ROTULOS if padrao.match(rotulo_n)), None)
         if fato is None or not valor:
             continue
@@ -187,7 +212,7 @@ def mudancas(resumo: dict[str, str], fatos: dict[str, Any]) -> dict[str, str]:
     for chave, valor in resumo.items():
         if chave == "cidade":
             valor = re.sub(r"(?i)^(?:em|na|cidade(?: de)?)\s+", "", valor).strip()
-        if chave in ("cpf", "cpf_menor"):
+        if chave in ("cpf", "cpf_menor", "rogo_cpf"):
             formatado = cdados.formatar_cpf(valor)
             if not formatado:
                 continue
