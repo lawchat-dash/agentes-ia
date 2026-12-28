@@ -184,7 +184,8 @@ class RepositorioMemoria:
                 return existente.id
             return None
         mensagem = Mensagem(id=self._id("msg"), autor=autor, tipo=tipo, texto=texto, texto_extraido=texto_extraido,
-                            enviada_em=enviada_em, id_turno=id_turno, id_externo=id_externo, url_midia=url_midia)
+                            enviada_em=enviada_em, id_turno=id_turno, id_externo=id_externo, url_midia=url_midia,
+                            situacao_envio=situacao_envio)
         lista.append(mensagem)
         lista.sort(key=lambda m: m.enviada_em)
         self.__dict__.setdefault("situacoes", {})[mensagem.id] = (situacao_envio, erro)
@@ -219,7 +220,7 @@ class RepositorioMemoria:
             for m in self.mensagens[lead.id]:
                 situacoes = self.__dict__.setdefault("situacoes", {})
                 if m.id_externo == id_externo and m.autor == "ia" and situacoes.get(m.id, ("",))[0] != "falhou":
-                    situacoes[m.id] = ("falhou", erro)
+                    situacoes[m.id], m.situacao_envio = ("falhou", erro), "falhou"
                     return {"id": m.id, "id_lead": lead.id, "id_turno": m.id_turno, "texto": m.texto, "url_midia": None}
         return None
 

@@ -197,6 +197,21 @@
       "port": 8032
     },
     {
+      "name": "comandos-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.entrada_comandos:app",
+        "--port",
+        "8036"
+      ],
+      "port": 8036,
+      "env": {
+        "AGENTESIA_URL_PAINEL": "http://127.0.0.1:8012"
+      }
+    },
+    {
       "name": "exportar-demo",
       "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": [

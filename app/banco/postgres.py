@@ -711,7 +711,8 @@ class RepositorioPostgres:
         return Mensagem(id=str(linha["id"]), autor=linha["autor"], tipo=linha["tipo"], texto=linha["texto"],
                         texto_extraido=linha["texto_extraido"], enviada_em=linha["enviada_em"],
                         id_turno=_texto(linha["id_turno"]), id_externo=linha["id_externo"],
-                        url_midia=linha.get("url_midia"), midia_pendente_desde=linha.get("midia_pendente_desde"))
+                        url_midia=linha.get("url_midia"), midia_pendente_desde=linha.get("midia_pendente_desde"),
+                        situacao_envio=linha.get("situacao_envio"))
 
     async def mensagens_pendentes(self, id_lead):
         linhas = await self._pool.fetch(
@@ -1041,6 +1042,12 @@ class RepositorioPostgres:
         return await self._pool.fetchval(
             """select max(criado_em) from agentesia_alteracoes
                 where acao = 'religou_ia' and (id_registro = $1::uuid or depois -> 'leads' ? $1::text)""", id_lead)
+
+    async def equipe_pediu_outra_resposta(self, id_lead, ids) -> bool:
+        """A equipe LawChat mandou a IA responder de novo alguma destas mensagens (painel de comandos). Ver app/responder_de_novo.py."""
+        return bool(await self._pool.fetchval(
+            """select exists(select 1 from agentesia_eventos where id_lead = $1::uuid and tipo = 'reprocessado_pelo_painel'
+                                and detalhe ->> 'de_novo' = 'true' and detalhe -> 'ids' ?| $2::text[])""", id_lead, [str(i) for i in ids]))
 
     async def religar_pausas_vencidas(self, id_lead=None) -> list[str]:
         """Desativação da IA com prazo (30 min, 2 h, 24 h) que acabou: religa, tira a etiqueta e deixa nota."""

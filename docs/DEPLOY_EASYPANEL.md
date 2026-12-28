@@ -9,6 +9,7 @@ O sistema sobe em **apps separados** no Easypanel, todos a partir do **mesmo rep
 | **analista** | Responde às perguntas da equipe sobre a conversa de um lead (botão do CRM da Helena), lendo só o banco. Veja a seção 4.1. | `Dockerfile.analista` | `app.entrada_analista:app` | `analista.seudominio.com.br` |
 | **resumo** | O pop-up de resumo de conversas (botão do CRM da Helena): o resumo entra como nota no atendimento. Veja a seção 4.2. | `Dockerfile.resumo` | `app.entrada_resumo:app` | `resumo.seudominio.com.br` |
 | **exportar** | A conversa em PDF, pelo botão do CRM da Helena, para baixar e mandar para a pessoa. Veja a seção 4.3. | `Dockerfile.exportar` | `app.entrada_exportar:app` | `exportar.seudominio.com.br` |
+| **comandos** | O painel de comandos da equipe LawChat (botão da conversa): reexecutar, ligar e desligar a IA, mudar etapa, agendar follow-up. Só a tela, sem banco nem segredo. Veja `docs/PAINEL_COMANDOS.md`. | `Dockerfile.comandos` | `app.entrada_comandos:app` | `comandos.seudominio.com.br` |
 
 Por que separar: se o painel cair ou for atualizado, o atendimento continua respondendo os clientes, e vice-versa.
 
@@ -249,6 +250,11 @@ ainda não tem).
 
 Demonstração local, sem banco e sem custo: `.venv/Scripts/python -m uvicorn app.exportar_conversa.demo:app --port 8034` e
 abra `http://localhost:8034/demo`.
+
+## 4.4 App "comandos" (só a equipe LawChat)
+
+Passo a passo do Easypanel e do botão da Helena: `docs/PAINEL_COMANDOS.md`. Quem confere o acesso e executa é o app
+**painel** (`/api/comandos/*`), e quem responde o lead é o app **ia**: os dois precisam estar na versão nova.
 
 ## 5. Variáveis de ambiente
 

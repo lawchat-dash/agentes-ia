@@ -31,6 +31,7 @@ from app import tempos
 from app import consumo
 from app import memoria
 from app import midia as midias
+from app import responder_de_novo
 from app.cerebro import formatador, triagem_bpc
 from app.cerebro import turno as cerebro
 from app.cerebro import produto as produtos
@@ -3134,7 +3135,8 @@ class Atendimento:
                               etapa: str, pendentes: list[Any], lidos: dict[str, Any] | None = None) -> cerebro.Entrada:
         if lidos is None:
             lidos = await self._ler_para_o_turno(escritorio, agente, lead, None, consumo=False)
-        lido = self._valor(lidos["historico"]) or []
+        gravado = self._valor(lidos["historico"]) or []
+        lido, outra_resposta = await responder_de_novo.conversa(self.repo, lead.id, pendentes, gravado)
         completo = _sem_eco_importado(lido)
         historico = _sem_eco_importado(lido[-memoria.JANELA:])
 
@@ -3161,7 +3163,7 @@ class Atendimento:
             fatos=self._valor(lidos["fatos"]),
             historico=falas(historico),
             conversa_inteira=falas(completo),
-            conversa_cortada=len(lido) >= memoria.CONVERSA_INTEIRA,
+            conversa_cortada=len(gravado) >= memoria.CONVERSA_INTEIRA,
             instrucoes={e.codigo: ajustes.instrucao(agente.config, e.codigo, e.instrucao) for e in agente.etapas},
             honorarios=agente.config.get("honorarios") or escritorio.config.get("honorarios"),
             midias={chave: m.get("descricao", "") for chave, m in agente.config.get("midias", {}).items()},
@@ -3190,7 +3192,7 @@ class Atendimento:
             midias_roteiro=ajustes.midias(agente.config, self._midias_do_roteiro(lidos.get("midias_roteiro", {}))),
             # A origem de cada mensagem nova (AA P34): o nome dito só no áudio transcrito não vai para o cumprimento.
             novas_de_audio=[m.para_a_ia() for m in pendentes if m.tipo == "audio" and m.para_a_ia()],
-            novas_antes_da_pergunta=self._novas_antes_da_pergunta(pendentes, historico),
+            novas_antes_da_pergunta=not outra_resposta and self._novas_antes_da_pergunta(pendentes, historico),
             anuncios_de_outros=await self._anuncios_de_outros(escritorio, agente, historico),
             nomes_da_equipe=await self._nomes_da_equipe(escritorio, pendentes),
         )
