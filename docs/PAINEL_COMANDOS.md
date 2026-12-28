@@ -51,8 +51,10 @@ No mesmo lugar onde você criou os botões do Analista e do Resumo. O link é o 
 - **Link**:
 
 ```
-https://comandos.lawchat.com.br/?id_da_conta={{companyId}}&id_da_sessao={{sessionId}}
+https://comandos.lawchat.com.br/?id_da_conta=[Id da conta]&id_do_atendimento=[Id do atendimento]
 ```
+
+Cada `[ ]` é o parâmetro verde, clicado na tela "Editar ação personalizada".
 
 **Teste de 1 minuto:** abra uma conversa, clique no botão, entre e aperte **Por que não respondeu?**. Ela só consulta: não
 manda nada ao lead.
