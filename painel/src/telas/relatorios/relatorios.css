@@ -26,7 +26,7 @@
 .rel-ajuda { max-width: 1040px; margin-top: 12px; background: #fff; border: 1px solid var(--rel-borda); border-radius: 12px; font-size: 13px; color: #475467; line-height: 1.55; }
 .rel-ajuda summary { display: flex; align-items: center; gap: 8px; padding: 11px 16px; cursor: pointer; font-weight: 600; color: #344054; list-style: none; }
 .rel-ajuda summary::-webkit-details-marker { display: none; }
-.rel-ajuda summary::after { content: "Como ligar"; margin-left: auto; font-weight: 500; color: #067a2b; }
+.rel-ajuda summary::after { content: "Ver como"; margin-left: auto; font-weight: 500; color: #067a2b; }
 .rel-ajuda[open] summary::after { content: "Fechar"; }
 .rel-ajuda summary svg { color: #00a32c; flex: none; }
 .rel-ajuda p { margin: 0; padding: 0 16px 8px; }
@@ -195,3 +195,4 @@
   .rel-salvar { left: 12px; right: 12px; bottom: 12px; transform: none; max-width: none; flex-wrap: wrap; justify-content: flex-end; padding: 10px 12px; }
   .rel-salvar > span { flex: 1 1 100%; }
 }
+.rel-campo-conta .cfg-gatilho-txt.vazio { padding: 0; margin: 0; text-align: left; font-size: inherit; }

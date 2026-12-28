@@ -134,7 +134,7 @@ function Gerar({ dados, recarregar }: { dados: Tela; recarregar: () => void }) {
           {problema ?? (!conta ? "Escolha a conta para ver o que teve no período."
             : !previa ? "Contando…" : previa.falhou ? "Não deu para contar agora. Já dá para gerar." : !previa.pronto ? "O painel está terminando de abrir. Já dá para gerar."
               : vazio ? "Esta conta não teve movimento nesses dias."
-                : <><b>{contar(previa.leads ?? 0, "lead", "leads")}</b> · <b>{contar(previa.contratos ?? 0, "contrato", "contratos")}</b> · <b>{contar(previa.conversas ?? 0, "conversa", "conversas")}</b> no período</>)}
+                : <><b>{contar(previa.leads ?? 0, "lead", "leads")}</b> · <b>{contar(previa.contratos ?? 0, "contrato", "contratos")}</b> · <b>{contar(previa.conversas ?? 0, "conversa", "conversas")}</b> com movimento no período</>)}
         </p>
         <button type="button" className="btn pri rel-botao" disabled={ocupado || !conta || Boolean(problema) || vazio || !dados.liberado} onClick={() => void pedir()}>
           {lendo ? <Sparkles /> : <FileText />}Gerar relatório</button>
