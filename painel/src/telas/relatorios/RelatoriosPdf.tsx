@@ -1,13 +1,13 @@
-// Superadmin > Configurações > Relatório de atendimento (dono, 27/12): escolher a conta e os dias, gerar, revisar e baixar o PDF.
+// Superadmin > Configurações > Relatório de atendimento (dono, 27/12): escolher a conta e os dias, gerar, levar o texto ao Claude e baixar o PDF.
 // Nada sai daqui para o cliente: a equipe baixa o PDF e manda.
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Ban, Building2, Check, ChevronDown, Copy, Download, FileText, MoreHorizontal, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
+import { Ban, Building2, Check, ChevronDown, Download, FileText, MoreHorizontal, RefreshCw, Search, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api, enviar } from "../../api";
-import { Alerta, Interruptor, Modal, useAcao, useAvisar, useCarregar, useConfirmar } from "../../componentes/ui";
-import { contar, diasEntre, feitoEm, fraseDoClaude, gasto, inteiro, linkDoPdf, mesPassado, periodo, ultimaSemana, ultimosDias, vivo, type Relatorio, type Tela } from "./tipos";
+import { Alerta, Modal, useAcao, useCarregar, useConfirmar } from "../../componentes/ui";
+import { analisado, contar, diasEntre, feitoEm, inteiro, linkDoPdf, mesPassado, periodo, ultimaSemana, ultimosDias, vivo, type Relatorio, type Tela } from "./tipos";
 import "../adminRelatorioDiario.css";
 import "./relatorios.css";
 
@@ -50,15 +50,6 @@ function SeletorConta({ contas, valor, aoEscolher }: { contas: Tela["contas"]; v
   );
 }
 
-export function BotaoFrase({ id, pri }: { id: number; pri?: boolean }) {
-  const avisar = useAvisar();
-  const copiar = async () => {
-    try { await navigator.clipboard.writeText(fraseDoClaude(id)); avisar("Frase copiada. Cole no Claude Code, na pasta do projeto."); }
-    catch { avisar(`Não deu para copiar. A frase é: ${fraseDoClaude(id)}`, "bad"); }
-  };
-  return <button type="button" className={`btn sm ${pri ? "pri" : ""}`} onClick={() => void copiar()}><Copy />Copiar frase para o Claude Code</button>;
-}
-
 type Previa = { pronto: boolean; falhou?: boolean; leads?: number; contratos?: number; conversas?: number };
 
 /** Os números do período antes de gerar, pela base do Placar. */
@@ -88,27 +79,24 @@ const PERIODOS: { codigo: string; rotulo: string; dias: (hoje: string) => [strin
 function Gerar({ dados, recarregar }: { dados: Tela; recarregar: () => void }) {
   const ir = useNavigate();
   const { ocupado, executar } = useAcao();
-  const avisar = useAvisar();
   const [conta, setConta] = useState<string | null>(null);
   const [[de, ate], setDatas] = useState<[string, string]>(() => ultimaSemana(dados.hoje));
-  const [ler, setLer] = useState(true);
   const [existe, setExiste] = useState<Relatorio | null>(null);
   const dias = de && ate ? diasEntre(de, ate) : 0;
   const problema = !de || !ate ? "Escolha os dois dias." : dias < 1 ? "A data final vem antes da inicial." : ate > dados.hoje ? "O período não pode passar de hoje."
     : dias > dados.max_dias ? `Escolha até ${dados.max_dias} dias por relatório.` : null;
   const previa = usePrevia(conta, de, ate, !problema);
   const vazio = previa?.pronto === true && !previa.leads && !previa.contratos && !previa.conversas;
-  const lendo = dados.leitura.ligada && ler;
 
   const pedir = async () => {
-    const r = await executar(() => enviar<{ novo: boolean; relatorio: Relatorio }>("/relatorios-atendimento", { conta, tipo: "atendimento", de, ate, com_leitura: ler }));
+    const r = await executar(() => enviar<{ novo: boolean; relatorio: Relatorio }>("/relatorios-atendimento", { conta, tipo: "atendimento", de, ate, com_leitura: false }));
     if (!r) return;
     recarregar();
-    if (!r.novo) setExiste(r.relatorio); else avisar("Gerando. Pode sair desta tela, ele continua.");
+    if (!r.novo) setExiste(r.relatorio); else ir(revisao(r.relatorio.id));
   };
   const deNovo = async (r: Relatorio) => {
     setExiste(null);
-    if (await executar(() => enviar(`/relatorios-atendimento/${r.id}/gerar`, { com_leitura: ler }), "Gerando de novo.")) recarregar();
+    if (await executar(() => enviar(`/relatorios-atendimento/${r.id}/gerar`, { com_leitura: false }), "Puxando os dados de novo.")) ir(revisao(r.id));
   };
 
   return (
@@ -125,10 +113,6 @@ function Gerar({ dados, recarregar }: { dados: Tela; recarregar: () => void }) {
         })}
         {!problema && <span>{contar(dias, "dia", "dias")}</span>}
       </div>
-      {dados.leitura.ligada && (
-        <div className="rel-leitura"><Interruptor ligado={ler} aoMudar={setLer} rotulo="Ler as conversas" />
-          <span><b>Ler as conversas</b><small>É a leitura que acha os pontos de melhoria e os bons exemplos. O gasto aparece aqui, só para a LawChat.</small></span></div>
-      )}
       <div className="rel-gerar-pe">
         <p className={problema || vazio ? "rel-previa is-erro" : "rel-previa"} role="status">
           {problema ?? (!conta ? "Escolha a conta para ver o que teve no período."
@@ -137,7 +121,7 @@ function Gerar({ dados, recarregar }: { dados: Tela; recarregar: () => void }) {
                 : <><b>{contar(previa.leads ?? 0, "lead", "leads")}</b> · <b>{contar(previa.contratos ?? 0, "contrato", "contratos")}</b> · <b>{contar(previa.conversas ?? 0, "conversa", "conversas")}</b> com movimento no período</>)}
         </p>
         <button type="button" className="btn pri rel-botao" disabled={ocupado || !conta || Boolean(problema) || vazio || !dados.liberado} onClick={() => void pedir()}>
-          {lendo ? <Sparkles /> : <FileText />}Gerar relatório</button>
+          <FileText />Gerar relatório</button>
       </div>
       {existe && (
         <Modal titulo="Este relatório já existe" largura={480} aoFechar={() => setExiste(null)}
@@ -150,12 +134,9 @@ function Gerar({ dados, recarregar }: { dados: Tela; recarregar: () => void }) {
   );
 }
 
-const ROTULO: Record<Relatorio["situacao"], [string, string]> = {
-  na_fila: ["Na fila", ""], gerando: ["Gerando", "tipo"], para_revisar: ["Para revisar", "rel-revisar"], pronto: ["Aprovado", "ok"], erro: ["Não saiu", "erro"],
-};
-
+/** Onde o relatório está, nas palavras dos três passos. */
 export function Pilula({ r }: { r: Relatorio }) {
-  const [texto, classe] = ROTULO[r.situacao];
+  const [texto, classe] = r.situacao === "erro" ? ["Não saiu", "erro"] : vivo(r) ? ["Puxando os dados", "tipo"] : analisado(r) ? ["Pronto", "ok"] : ["Falta a análise do Claude", "rel-revisar"];
   return <span className={`rd-pill ${classe}`}>{texto}</span>;
 }
 
@@ -178,15 +159,14 @@ function resumoDaLinha(r: Relatorio): string {
     s.retornos ? `${contar(s.retornos, "lead", "leads")} para chamar` : ""].filter(Boolean).join(" · ");
 }
 
-function Linha({ r, tela, recarregar }: { r: Relatorio; tela: Tela; recarregar: () => void }) {
+function Linha({ r, recarregar }: { r: Relatorio; recarregar: () => void }) {
   const { ocupado, executar } = useAcao();
   const [confirmar, janela] = useConfirmar();
-  const andando = vivo(r), semLeitura = r.resumo?.leitura && r.resumo.leitura.situacao !== "lida";
-  const custo = gasto(r.custo, tela.cotacao);
+  const andando = vivo(r), pronto = analisado(r);
   const fazer = async (acao: () => Promise<unknown>, aviso: string) => { if ((await executar(acao, aviso)) !== undefined) recarregar(); };
   const gerar = async () => {
     if (r.tem_dados && !(await confirmar({ titulo: "Gerar de novo?", confirmar: "Gerar de novo",
-      texto: "Os números são refeitos com o que a conta tem agora. As conversas já lidas e o que você mudou na revisão continuam." }))) return;
+      texto: "Os números são refeitos com o que a conta tem agora. As conversas já lidas pelo Claude continuam valendo." }))) return;
     await fazer(() => enviar(`/relatorios-atendimento/${r.id}/gerar`, {}), "Gerando de novo.");
   };
   const cancelar = async () => {
@@ -195,7 +175,7 @@ function Linha({ r, tela, recarregar }: { r: Relatorio; tela: Tela; recarregar: 
   };
   const excluir = async () => {
     if (!(await confirmar({ titulo: "Excluir este relatório?", confirmar: "Excluir", perigo: true,
-      texto: <>{r.conta_nome}, {periodo(r.de, r.ate)}. O PDF, a revisão e a leitura das conversas somem daqui e não voltam.</> }))) return;
+      texto: <>{r.conta_nome}, {periodo(r.de, r.ate)}. O PDF e a análise das conversas somem daqui e não voltam.</> }))) return;
     await fazer(() => api(`/relatorios-atendimento/${r.id}`, { metodo: "DELETE" }), "Relatório excluído.");
   };
   return (
@@ -203,15 +183,14 @@ function Linha({ r, tela, recarregar }: { r: Relatorio; tela: Tela; recarregar: 
       {janela}
       <span className="rel-item-ic" aria-hidden><FileText size={18} /></span>
       <div className="rel-item-corpo">
-        <div className="rel-item-topo">{r.tem_dados && !andando ? <Link to={revisao(r.id)}>{r.conta_nome}</Link> : <b>{r.conta_nome}</b>}<Pilula r={r} />
-          {r.situacao !== "erro" && !andando && semLeitura && <span className="rd-pill rel-falta">{r.resumo?.leitura?.situacao === "parcial" ? "Leitura pela metade" : "Sem leitura das conversas"}</span>}</div>
-        <p className="rel-item-sub">{r.tipo_nome} · {periodo(r.de, r.ate)} · {andando || !r.concluido_em ? "pedido" : "gerado"} {feitoEm(r.concluido_em && !andando ? r.concluido_em : r.criado_em)}{r.criado_por ? ` por ${r.criado_por}` : ""}{custo ? ` · leitura: ${custo}` : ""}</p>
+        <div className="rel-item-topo"><Link to={revisao(r.id)}>{r.conta_nome}</Link><Pilula r={r} /></div>
+        <p className="rel-item-sub">{r.tipo_nome} · {periodo(r.de, r.ate)} · {andando || !r.concluido_em ? "pedido" : "gerado"} {feitoEm(r.concluido_em && !andando ? r.concluido_em : r.criado_em)}{r.criado_por ? ` por ${r.criado_por}` : ""}</p>
         {andando ? <Andamento r={r} /> : r.situacao === "erro" ? <p className="rel-item-erro" role="alert">{r.erro ?? "Deu erro ao gerar."}</p> : <><p className="rel-item-num">{resumoDaLinha(r)}</p>{r.erro && <p className="rel-item-erro">A nova geração falhou; esta é a versão anterior. {r.erro}</p>}</>}
       </div>
       <div className="rel-item-acoes">
         {andando ? <button type="button" className="btn sm" disabled={ocupado} onClick={() => void cancelar()}><Ban />Cancelar</button> : <>
-          {r.tem_dados && r.situacao !== "erro" && <><Link className="btn sm pri" to={revisao(r.id)}>{r.situacao === "pronto" ? "Abrir" : "Revisar"}</Link>
-            <a className="btn sm" href={linkDoPdf(r.id, true)}><Download />Baixar PDF</a></>}
+          {r.tem_dados && r.situacao !== "erro" && <>{pronto ? <><Link className="btn sm" to={revisao(r.id)}>Abrir</Link><a className="btn sm pri" href={linkDoPdf(r.id, true)}><Download />Baixar PDF</a></>
+            : <Link className="btn sm pri" to={revisao(r.id)}>Continuar</Link>}</>}
           {r.situacao === "erro" && <button type="button" className="btn sm pri" disabled={ocupado} onClick={() => void fazer(() => enviar(`/relatorios-atendimento/${r.id}/gerar`, {}), "Tentando de novo.")}><RefreshCw />Tentar de novo</button>}
           <DropdownMenu>
             <DropdownMenuTrigger asChild><button type="button" className="btn sm rel-mais" aria-label={`Mais opções de ${r.conta_nome}`}><MoreHorizontal /></button></DropdownMenuTrigger>
@@ -245,23 +224,15 @@ export function RelatoriosPdf({ titulo }: { titulo: string }) {
       <div className="cfg-cabeca"><h1 className="cfg-tit">{titulo}</h1></div>
       {!dados ? <div className="cfg-carregando">{erro ?? "Carregando…"}</div> : <>
         {!dados.liberado && <Alerta tipo="warn" titulo="Falta liberar no banco">{dados.aviso}</Alerta>}
-        <p className="rel-intro">Escolha a conta e os dias. O relatório mostra o que funcionou, onde a equipe e a IA podem melhorar e quem vale chamar de novo, com a conversa
-          que prova cada ponto. Você revisa, baixa o PDF e manda ao cliente: <b>nada sai daqui sozinho</b>.</p>
+        <p className="rel-intro">Escolha a conta e os dias e gere. O painel puxa os dados, você cola um texto no Claude, ele analisa as conversas e o PDF fica pronto para baixar.{" "}
+          <b>Nada vai ao cliente sozinho</b>.</p>
         <Gerar key={dados.hoje} dados={dados} recarregar={() => void recarregar()} />
-        {!dados.leitura.ligada && (
-          <details className="rel-ajuda"><summary><Sparkles size={15} />Como ler as conversas (sem custo de API)</summary>
-            <p>O botão gera os números do Placar, os contatos que faltaram e os erros da IA já confirmados. Os pontos que só aparecem lendo as conversas entram com a leitura do Claude Code:</p>
-            <ol><li>Gere o relatório e clique em <b>Copiar frase para o Claude Code</b>.</li>
-              <li>Cole a frase no Claude Code, neste computador, na pasta do projeto.</li>
-              <li>Quando ele terminar, volte para cá: o relatório aparece completo, para revisar e baixar.</li></ol>
-          </details>
-        )}
         <section className="rel-lista-bloco">
           <div className="rel-lista-topo"><h2 className="cfg-bloco-tit">Relatórios gerados</h2>
             {dados.relatorios.length > 6 && <label className="cfg-busca rel-filtro"><Search size={15} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Filtrar pela conta" aria-label="Filtrar pela conta" /></label>}</div>
           {!dados.relatorios.length ? <p className="rel-vazio">Nenhum relatório ainda. O primeiro que você gerar aparece aqui.</p>
             : !lista.length ? <p className="rel-vazio">Nenhum relatório de conta com "{busca}".</p>
-              : <ul className="rel-lista">{lista.map((r) => <Linha key={r.id} r={r} tela={dados} recarregar={() => void recarregar()} />)}</ul>}
+              : <ul className="rel-lista">{lista.map((r) => <Linha key={r.id} r={r} recarregar={() => void recarregar()} />)}</ul>}
         </section>
       </>}
     </div>

@@ -251,9 +251,10 @@
 .pl-prod-lista { list-style: none; margin: 0; padding: 4px 14px 10px; border-top: 1px solid var(--line); max-height: 320px; overflow-y: auto; }
 .pl-prod-lista li { padding: 9px 0; border-bottom: 1px dashed var(--line); }
 .pl-prod-lista li:last-child { border-bottom: 0; }
-.pl-prod-esc { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.pl-prod-esc b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-prod-esc span { flex: none; font-size: 11.5px; color: var(--ink-3); }
+/* 28/12 (dono): o nome do escritório aparece inteiro, na linha dele; os números vão embaixo */
+.pl-prod-esc { display: flex; flex-direction: column; gap: 1px; }
+.pl-prod-esc b { font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.pl-prod-esc span { font-size: 11.5px; color: var(--ink-3); }
 .pl-prod-esc em { font-style: normal; }
 .pl-prod-esc em.verde { color: #12803f; font-weight: 600; }
 .pl-prod-ags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }

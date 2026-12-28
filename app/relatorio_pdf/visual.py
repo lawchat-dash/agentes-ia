@@ -172,6 +172,12 @@ def lawchat() -> str:
     return f'<span class="marca"><img src="data:image/svg+xml;base64,{dados}" alt="">LawChat</span>'
 
 
+@lru_cache
+def inlead() -> str:
+    """A marca do Inlead que o painel já usa. Vai dentro da página, para o texto sair na Inter."""
+    return _arquivo("inlead.svg").decode("utf-8").strip().replace("<svg ", '<svg class="inmarca" aria-hidden="true" ', 1)
+
+
 def meta(texto: str = "Meta Ads") -> str:
     return f'<span class="marca meta">{svg("meta")}{e(texto)}</span>'
 
@@ -203,12 +209,12 @@ class Folhas:
     def capa(self, miolo: str) -> None:
         self._por(f"{lawchat()}{self.marca_direita}", miolo, e(self.rodape_capa), "capa")
 
-    def pagina(self, *blocos: str, aperta: float = 0.92, sozinha: bool = False) -> None:
+    def pagina(self, *blocos: str, aperta: float = 0.92, sozinha: bool = False, classe: str = "") -> None:
         """Uma parte do relatório. Cada bloco fica inteiro numa página; os que não couberem vão para a seguinte. Parte curta
         divide a página com a vizinha, menos a `sozinha`. Parte sem nenhum bloco não vira página."""
         if not any(blocos):
             return
-        self._por(f"{lawchat()}<span>{e(self.escritorio)} · {self.periodo}</span>", "".join(blocos), e(self.titulo), "", aperta, sozinha)
+        self._por(f"{lawchat()}<span>{e(self.escritorio)} · {self.periodo}</span>", "".join(blocos), e(self.titulo), classe, aperta, sozinha)
 
     def __len__(self) -> int:
         return len(self._paginas)

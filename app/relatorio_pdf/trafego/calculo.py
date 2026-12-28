@@ -547,14 +547,35 @@ def montar(leads: list[dict[str, Any]], de: date, ate: date, agora: datetime, es
     }
 
 
+def na_triagem(x: dict[str, Any]) -> int:
+    """Quem parou na triagem (o SDR): mandou só a primeira mensagem ou sumiu no meio das perguntas."""
+    return sum(m["n"] for m in x.get("motivos") or [] if m["codigo"] in ("so_abriu", "parou"))
+
+
+def pontos_de_atencao(d: dict[str, Any]) -> list[dict[str, Any]]:
+    """Os criativos que perdem gente demais na triagem (dono, 28/12): volume, mais da metade parada ali, acima dos outros
+    anúncios e com menos qualificados que eles. Do que mais perde ao que menos perde."""
+    t, total, saida = d["total"], na_triagem(d["total"]), []
+    for c in d["criativos"]:
+        n, k, fora = c["leads"], na_triagem(c), t["leads"] - c["leads"]
+        if n < MIN_VOLUME or c["situacao"] == "resultado":
+            continue
+        if fora < MIN_VOLUME:                         # anúncio sozinho, sem com quem comparar: só quando é claro
+            if n >= MIN_CONDENAR and k > 0.6 * n and (c["qualificacao_pct"] or 0) < 5:
+                saida.append({"chave": c["chave"], "nome": c["nome"], "leads": n, "parados": k, "pct": pct(k, n), "pct_outros": None, "qualificados": c["qualificados"]})
+            continue
+        q_fora = pct(t["qualificados"] - c["qualificados"], fora) or 0
+        if k > n / 2 and chance_maior(k, n, total - k, fora) >= 0.8 and (c["qualificacao_pct"] or 0) < q_fora:
+            saida.append({"chave": c["chave"], "nome": c["nome"], "leads": n, "parados": k, "pct": pct(k, n), "pct_outros": pct(total - k, fora), "qualificados": c["qualificados"]})
+    return sorted(saida, key=lambda c: (-c["parados"], c["nome"]))
+
+
 def fatos(d: dict[str, Any]) -> list[str]:
     """O que aconteceu no período e muda o jeito de ler os números. Vai na capa, em qualquer análise."""
     saida = []
     if (d["cobertura_pct"] or 0) < COBERTURA_BOA and d["todos"]["sem_anuncio"] >= 5:
         n, todos = d["total"]["leads"], d["total"]["leads"] + d["todos"]["sem_anuncio"]
         saida.append(f"Só {n} dos {todos} leads {'veio' if n == 1 else 'vieram'} com o anúncio identificado: este relatório fala {'dele' if n == 1 else 'deles'}.")
-    if quiz := (d.get("inlead") or {}).get("total"):
-        saida.append(f"Fora estes, o Inlead trouxe {plural(quiz['leads'], 'lead', 'leads')}" + (f" e {plural(quiz['contratos'], 'contrato', 'contratos')}" if quiz["contratos"] else "") + ": ver a página dele.")
     if v := d.get("novidade"):
         a, b, dia = v["novos"], v["antigos"], v["desde"]
         saida.append(f"{a['leads']} leads vieram de {plural(a['criativos'], 'criativo que estreou', 'criativos que estrearam')} a partir de {dia[8:10]}/{dia[5:7]}: "

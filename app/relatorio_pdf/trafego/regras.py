@@ -17,9 +17,8 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
-from app.relatorio_pdf.trafego import ideias
 from app.relatorio_pdf.trafego.motivos import simples
-from app.relatorio_pdf.trafego.calculo import (CERTEZA, COBERTURA_BOA, CONVERSAO_NENHUMA, DIAS_PARA_CONDENAR, MIN_COMPARACAO, MIN_CONDENAR, MIN_VOLUME, VOLUME_ALTO, cartoes,
+from app.relatorio_pdf.trafego.calculo import (CERTEZA, COBERTURA_BOA, CONVERSAO_NENHUMA, DIAS_PARA_CONDENAR, MIN_COMPARACAO, MIN_CONDENAR, MIN_VOLUME, VOLUME_ALTO, cartoes, na_triagem,
                                                chance_maior, curto, num, pc, pct, plural)
 
 GESTOR, EQUIPE, ESCRITORIO = "Gestor de tráfego", "Equipe do escritório", "Escritório"
@@ -147,7 +146,7 @@ def _criativo(d: dict[str, Any], c: dict[str, Any]) -> dict[str, str]:
         fazer = f"Criar um anúncio novo e {filtro}." + (f" O mesmo texto roda em {c['anuncios']} anúncios: deixar um só." if c["anuncios"] >= 3 else "")
     elif c["dias_no_ar"] < DIAS_PARA_CONDENAR and n >= MIN_CONDENAR and c["situacao"] != "promissor":
         dia = c["desde"]
-        por_que = f"Primeiro lead em {dia[8:10]}/{dia[5:7]}: ainda é cedo para julgar. {quali}." + (" Boa parte chegou no feriado." if _nos_feriados(d, c) >= 0.4 * n else "")
+        por_que = f"Primeiro lead em {dia[8:10]}/{dia[5:7]}, e {'o começo está fraco' if _qualifica_pouco(c) else 'ainda é cedo para julgar'}. {quali}." + (" Boa parte chegou no feriado." if _nos_feriados(d, c) >= 0.4 * n else "")
         fazer = (f"Analisar no Gerenciador o público e quanto ele já gastou. Se completar {DIAS_PARA_CONDENAR} dias com tão pouco lead qualificado, pausar." if _qualifica_pouco(c) else
                  f"Não editar nem desligar ainda. Decidir quando ele completar {DIAS_PARA_CONDENAR} dias no ar.")
     elif c["situacao"] == "trouxe":
@@ -318,59 +317,6 @@ def pontos_fortes(d: dict[str, Any]) -> list[dict[str, str]]:
     return saida[:5]
 
 
-# ------------------------------------------------------------------ próximos criativos para gravar
-_CHAMADO_AREA = {"Motoristas e entregadores": "Motorista ou motoboy", "Construção civil": "Pedreiro, servente ou pintor", "Indústria e produção": "Quem trabalha em fábrica",
-                 "Elétrica e mecânica": "Eletricista ou mecânico", "Limpeza e serviços gerais": "Quem trabalha com limpeza", "Comércio e atendimento": "Quem trabalha no comércio",
-                 "Cozinha e alimentação": "Quem trabalha em cozinha", "Segurança e portaria": "Vigilante ou porteiro", "Trabalho rural": "Quem trabalha na roça",
-                 "Saúde e cuidado": "Quem trabalha na saúde", "Costura e confecção": "Costureira", "Ajudante geral": "Ajudante ou carregador"}
-
-
-def _novos(d: dict[str, Any]) -> list[dict[str, Any]]:
-    """3 ideias do banco, nesta ordem: irmã do que avançou, a que filtra o motivo que mais tirou gente, a que fala com quem
-    mais aparece nas conversas; se faltar, assuntos que ainda não rodaram."""
-    t, tipo = d["total"], beneficio(d)
-    por = {p["codigo"]: p for p in d["perfil"]}
-    escolhidas: list[tuple[dict[str, Any], str]] = []
-
-    def juntar(ideia: dict[str, Any] | None, por_que: str) -> None:
-        if ideia and ideia["assunto"] not in {i["assunto"] for i, _ in escolhidas}:
-            escolhidas.append((ideia, por_que))
-    avancou = next((c for c in d["criativos"] if c["situacao"] in ("resultado", "trouxe", "promissor") and c["leads"] >= MIN_VOLUME), None)
-    if avancou:
-        banco = ideias.do_beneficio(beneficio(d, avancou))
-        irma = next((i for i in banco.values() if avancou["gancho"] in i["irma"]), None)
-        juntar(irma, f"Outra abertura para a ideia que mais avançou: {plural(avancou['contratos'], 'contrato', 'contratos')} e {plural(avancou['qualificados'], 'lead qualificado', 'leads qualificados')} em {avancou['leads']}.")
-    banco = ideias.do_beneficio(tipo)
-    usados = {g["nome"] for g in d["ganchos"]}
-    cheios = {g for g in usados if sum(c["gancho"] == g for c in d["criativos"]) >= 2}       # assunto que já tem criativo de sobra
-    if m := _motivo_de_fora(t):
-        # entre as que filtram esse motivo, a do assunto que o cliente já anuncia e a mais específica
-        juntar(next((i for i in sorted(banco.values(), key=lambda i: (not usados & set(i["irma"]), len(i["filtra"]))) if m["codigo"] in i["filtra"]), None),
-               f"Avisa já no anúncio a condição que mais tirou gente: {_miudo(m['nome'])} ({m['n']} leads).")
-    if tipo == "aa":
-        if (ac := por.get("acidente")) and (velho := _achar(ac["itens"], "Há mais de 10 anos", "nome"))["n"] >= 0.3 * ac["respostas"]:
-            juntar(ideias.IDEIAS["antigo"], f"{velho['n']} de {ac['respostas']} leads contaram de acidente com mais de 10 anos" + (f", e {velho['contratos']} assinaram." if velho["contratos"] > 1 else "."))
-        if (ar := por.get("area")) and ar["itens"][0]["n"] >= 5:
-            a = ar["itens"][0]
-            juntar(ideias.profissao(a["nome"], _CHAMADO_AREA.get(a["nome"], a["nome"])), f"{a['n']} de {ar['respostas']} leads que contaram a profissão são dessa área.")
-        if (doc := por.get("documento")) and (sem := _achar(doc["itens"], "Não", "nome"))["contratos"] >= 2:
-            juntar(ideias.IDEIAS["papeis"], f"{sem['contratos']} contratos são de quem não tinha documento médico da época.")
-    if _n(t, "so_abriu") >= 0.4 * t["leads"] and t["leads"] >= 20 and len(escolhidas) < 3:
-        juntar(ideias.IDEIAS["depois_da_mensagem"], f"{_n(t, 'so_abriu')} leads mandaram só a primeira mensagem. Mostrar o passo seguinte pode ajudar a pessoa a responder.")
-    enchimento = False
-    for i in sorted(banco.values(), key=lambda i: (i["beneficio"] == "todos", bool(usados & set(i["irma"])))):
-        if len(escolhidas) >= 3 or enchimento and escolhidas:                                # um assunto por testar basta
-            break
-        if cheios & set(i["irma"]):
-            continue
-        enchimento = True
-        juntar(i, "Assunto por testar: ainda não apareceu nos anúncios do período." if not usados & set(i["irma"]) else "Uma abertura nova para um assunto que já trouxe leads.")
-    if not escolhidas:
-        juntar(next(iter(banco.values())), "Uma abertura nova para um assunto que já trouxe leads.")
-    return [{"assunto": i["assunto"], "formato": i["formato"], "gancho": i["gancho"], "roteiro": i["roteiro"], "mensagem": i["mensagem"], "por_que": p}
-            for i, p in escolhidas[:3]]
-
-
 # ------------------------------------------------------------------ ajustes necessários
 def _versoes(c: dict[str, Any]) -> str:
     """Quando uma versão do anúncio bom vale: metade a mais que os outros anúncios."""
@@ -460,7 +406,7 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
     if fraco:
         por(f"Analisar o criativo “{curto(fraco['nome'], 40)}”",
             f"Trouxe {fraco['leads']} leads e só {plural(fraco['qualificados'], 'qualificado', 'qualificados')}. Nos outros anúncios, {pc(fraco['outros']['qualificacao_pct'])} dos leads são qualificados.",
-            "Verificar no Gerenciador quanto ele já gastou, a idade e a região de quem clica" + (f" e quais das {fraco['anuncios']} cópias dele gastam mais" if fraco["anuncios"] > 1 else "")
+            (f"{na_triagem(fraco)} pararam na triagem. " if na_triagem(fraco) > fraco["leads"] / 2 else "") + "Verificar no Gerenciador quanto ele já gastou, a idade e a região de quem clica" + (f" e quais das {fraco['anuncios']} cópias dele gastam mais" if fraco["anuncios"] > 1 else "")
             + ". Se ele tirou verba dos que fecham, baixar a dele.", GESTOR, terca, f"Mais qualificados até completar {DIAS_PARA_CONDENAR} dias. Se não, pausar" if fraco["dias_no_ar"] < DIAS_PARA_CONDENAR else "Mais qualificados no próximo relatório. Se não, pausar")
     if quiz := _quiz_fecha_mais(d):
         por("Testar mais verba no Inlead", f"O quiz fechou {quiz['contratos']} contratos em {quiz['leads']} leads ({pc(quiz['conversao'])}). O anúncio direto no WhatsApp fechou {t['contratos']} em {n} ({pc(t['conversao'])}).",
@@ -523,10 +469,7 @@ def ajustes(d: dict[str, Any]) -> list[dict[str, str]]:
         por("Retomar cedo os leads da noite", f"Depois das 18h chegaram {noite['leads']} leads e {plural(noite['contratos'], 'assinou', 'assinaram') if noite['contratos'] else 'nenhum assinou'}. De manhã e à tarde foram {base} leads e {k_dia} contratos.",
             "Começar a manhã pelos leads da noite anterior.", EQUIPE, f"Todo dia, até {sexta.lower()}", "Quantos leads da noite assinam no próximo relatório")
     # se faltar para fechar 4: o que serve a qualquer cliente, do mais útil ao menos
-    sumiu = _n(t, "parou") or t["grupos"]["sumiu"]
     reservas = [
-        ("Fazer um último contato com quem parou", f"{plural(sumiu, 'lead parou', 'leads pararam')} no meio da conversa, antes de ouvir a proposta.",
-         "Uma mensagem curta da equipe, citando o assunto que a pessoa contou e com uma pergunta só. Sem resposta, encerrar." + (" Começar pelos 30 mais recentes." if sumiu > 40 else ""), EQUIPE, quarta, "Quantos voltam a responder") if sumiu else None,
         None if d.get("investimento") else ("Mandar o gasto de cada anúncio", f"Sabemos de onde {'veio o lead' if n == 1 else f'vieram os {n} leads'}, mas não quanto cada um custou.",
          "No Gerenciador, aba Anúncios, marcar identificação do anúncio e valor usado e exportar a semana. Ou dar um acesso de leitura à conta, uma vez só.", GESTOR, sexta, "Custo por contrato de cada criativo no próximo relatório"),
         ("Gravar um vídeo que explica o atendimento", f"{plural(t['conversaram'], 'lead conversou', 'leads conversaram')} com o escritório no período.",
@@ -611,4 +554,4 @@ def analisar(d: dict[str, Any]) -> dict[str, Any]:
     return {"versao": 2, "por": "regras", "mensagem": mensagem,
             "resumo": {"funcionou": funcionou, "travou": travou, "proximo": _proximo(aj[0])},
             "criativos": {c["chave"]: _criativo(d, c) for grupo in cartoes(lista) for c in grupo},
-            "leads": _leads(d), "publico": _publico(d), "pontos_fortes": pontos_fortes(d), "novos_criativos": _novos(d), "ajustes": aj}
+            "leads": _leads(d), "publico": _publico(d), "pontos_fortes": pontos_fortes(d), "ajustes": aj}

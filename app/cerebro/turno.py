@@ -20,6 +20,7 @@ from typing import Any
 from app import supervisor, tempos
 from app.cerebro import agente, auditor, base_conhecimento, comando, contexto, espera, extrator, formatador, resposta_curta, salario_minimo
 from app.cerebro import situacoes, travas, triagem_bpc
+from app.cerebro import bpc_tod
 from app.cerebro import auxilio_acidente as aa
 from app.cerebro.produto import AuxilioAcidente, Produto
 from app.modelo import Chamada, ErroModelo, Modelo
@@ -712,6 +713,8 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
     # "Não entendi bem". Palavra do caso (eu, mãe, pai, ele) vale antes da conta de letras; plural também ("contratos").
     if any(_VOCABULARIO.fullmatch(p) or (p.endswith("s") and _VOCABULARIO.fullmatch(p[:-1])) for p in palavras):
         return "conteudo"
+    if bpc_tod.fala_do_caso(entrada):
+        return "conteudo"                   # "TOD", "opositor": o diagnóstico, no BPC TOD
     if _responde_o_nome(entrada, palavras):
         return "conteudo"                   # 13/12 (Coelho): "Lea" a "me diz seu nome?" virou "Não entendi bem"
     if _sim_digitado_errado(entrada, palavras):
@@ -892,6 +895,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                              entrada.novas_de_audio),
         "resposta": extracao.bruto,
     }
+    entrada = bpc_tod.para_os_detectores(entrada, produto)      # só o BPC TOD: o formulário não é fala do lead
     if catalogo:
         # Catálogo: só os sinais que o papel atual pode disparar; a videochamada tem prioridade (como no n8n).
         from app.cerebro import sinais as sinais_catalogo
@@ -899,6 +903,11 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         extracao.sinais = sinais_catalogo.ordenar([s for s in extracao.sinais if s in produto.sinais_do_papel(papel)])
         if papel == "desqualificado" and _ja_avisou_outro_beneficio(entrada):
             extracao.sinais = [s for s in extracao.sinais if s != "outro_beneficio"]     # o aviso já foi na passagem
+    if catalogo and "foto_contrato" in extracao.sinais and not _nosso_contrato_ja_foi(entrada):
+        # 28/12 (Sousa & Costa acbeb18b): na coleta dos dados, o contrato de TRABALHO dela virou "foto do contrato" e a IA parou.
+        extracao.sinais = [s for s in extracao.sinais if s != "foto_contrato"]
+        saida.eventos.append(_evento("sinal_recusado", "info", "lawchat", "Sinal foto_contrato não vale: o contrato do "
+                                     "escritório ainda não foi enviado a este lead.", sinal="foto_contrato"))
     if "deficiencia_auditiva" in extracao.sinais and _surdez_de_outra_pessoa(entrada.novas):
         # BPC Autismo P27 (conversas reais): "meu filho é surdo" é a condição de saúde do beneficiário, não o lead que
         # não ouve áudio. O sinal não vale (a conversa segue com áudio).
@@ -964,6 +973,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _renda_total_pela_fala(entrada, produto, saida)
         _renda_junta(entrada, produto, saida)
         if _e_bpc(_familia(produto)):
+            bpc_tod.fatos_do_quiz(entrada, produto, saida)
             _crianca_mora_com_pela_resposta(entrada, saida)
             _guarda_pela_resposta(entrada, saida)
             _limitacao_pela_resposta(entrada, saida)
@@ -1068,7 +1078,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.intencoes = extracao.intencoes
         saida.eventos.append(_evento("parar_recusado", "info", "lawchat", "O lead pediu sossego só por um período: a IA "
                                      "volta a chamar depois dele.", texto=" ".join(entrada.novas)[:200]))
-    if extracao.intencoes.get("engano") and not engano_explicito(entrada.novas):
+    if extracao.intencoes.get("engano") and not engano_explicito(entrada.novas) and not _engano_do_jeito_dele(entrada):
         # Dono (15/12, todos os clientes): "fui enganado" foi lido como "foi engano" e o lead foi encerrado. Só encerra
         # por engano com frase explícita do lead ("foi engano", "cliquei errado", "número errado"...).
         extracao.intencoes["engano"] = False
@@ -1419,8 +1429,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     regras_escritorio = _com_midias(entrada, (produto.config.get("catalogo") or {}).get("regras")) or None
     # Honorários do produto (transcrição do áudio): só em Closer, Contratos e Assinatura (montar_sistema decide).
     honorarios_texto = _com_midias(entrada, str((produto.config.get("conhecimento") or {}).get("honorarios") or ""))
-    if exemplo := _exemplo_dos_honorarios(entrada, produto):
-        honorarios_texto += "\n\n" + TITULO_EXEMPLO_DOS_HONORARIOS + "\n" + exemplo
+    if honorarios_texto:
+        exemplo = _exemplo_da_conta(produto)
+        honorarios_texto += "\n\n" + (SO_O_EXEMPLO_DA_CONTA + exemplo if exemplo else SEM_CONTA_DOS_HONORARIOS)
     sistema = catalogo.montar_sistema(
         prompt=prompt, nome_agente=entrada.agente, escritorio=entrada.escritorio,
         conhecimento_texto=conhecimento_texto, regras=regras_escritorio, destinos=destinos, acoes=acoes,
@@ -1479,6 +1490,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # da soma, "conta própria" de quem fez o pedido virando vínculo). A conversa vale mais.
         linhas.append(LINHA_FICHA_E_RASCUNHO)
     linhas.append("\n" + LINHA_RELEIA_A_CONVERSA)
+    if linha_do_quiz := bpc_tod.linha_do_quiz(entrada, produto, saida, etapa):
+        linhas.append("\n" + linha_do_quiz)
     if duvidosos := _dados_a_conferir(saida):
         linhas.append("\nPOSSÍVEIS DADOS QUE O SISTEMA NÃO CONFIRMOU (confira na CONVERSA ATÉ AQUI antes de perguntar de "
                       "novo; se o lead disse, use e siga): " + duvidosos)
@@ -1982,17 +1995,19 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (saida.contexto.get("esperando") or saida.contexto.get("espera_de_alguem")) and destino != "desqualificado" \
                 and (destino or espera.cobra(mensagens)) and not any("?" in str(t) for t in entrada.novas):
             guardas.append(_Guarda("cobrou_quem_espera", ORIENTACAO_COBROU_QUEM_ESPERA))      # conselho: refaz uma vez
-        if emocao := _emocao_ignorada(entrada.novas, [m["texto"] for m in mensagens if m["tipo"] == "texto"]):
+        if emocao := _emocao_ignorada(entrada.novas, [m["texto"] for m in mensagens if m["tipo"] == "texto"], produto):
             guardas.append(_Guarda("emocao_ignorada",
                                    f"O lead mostrou emoção (\"{emocao}\") e a resposta passou direto para o roteiro. Comece com "
                                    "1 frase calorosa sobre isso, com as palavras dele (ex.: \"Que alegria! …\", \"Entendo o "
                                    "seu medo…\"), e depois siga com a mesma resposta."))
         ja_informados = _pergunta_de_dado_informado([m["texto"] for m in mensagens if m["tipo"] == "texto"],
-                                                    saida.fatos_depois, entrada.novas)
+                                                    saida.fatos_depois, entrada.novas, bpc_tod.do_produto(produto))
         if _pergunta_de_quem_e_a_renda([m["texto"] for m in mensagens if m["tipo"] == "texto"], entrada, saida):
             ja_informados.append("que só ele(a) tem renda na casa")
         if _profissao_ja_respondida(entrada, [m["texto"] for m in mensagens if m["tipo"] == "texto"]):
             ja_informados.append("a profissão na época")
+        ja_informados += [r for r in bpc_tod.reperguntas([m["texto"] for m in mensagens if m["tipo"] == "texto"], entrada,
+                                                         saida.fatos_depois) if r not in ja_informados]
         if ja_informados:
             guardas.append(_Guarda("pergunta_de_dado_informado",
                                    "O lead já informou " + ", ".join(ja_informados) + " (veja DADOS JÁ INFORMADOS): não "
@@ -2053,7 +2068,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 and (resposta.get("notificacao") == "analise_humana" or destino == "desqualificado")
                 and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "sim"
                 and not _pode_ficar_fora_da_triagem(produto, saida.fatos_depois)
-                and _beneficio_nao_impede(saida.fatos_depois)):
+                and _beneficio_nao_impede(saida.fatos_depois)
+                and not (bpc_tod.do_produto(produto) and _bpc_para_equipe(produto, saida.fatos_depois))):
             guardas.append(_Guarda("renda_bpc_qualifica",
                                    "Pela conta do sistema, a renda por pessoa da casa está na faixa que qualifica. Não mande "
                                    "para a equipe nem desqualifique por renda ou gastos: siga o roteiro (advogado e, sem "
@@ -2342,8 +2358,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("desqualificacao_esquecida", esquecida))
         vai_ao_closer = destino == "closer" or _anuncia_o_closer([m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis)
         _lembrar_pedido_negado(entrada, saida)
-        if (vai_ao_closer or _fim_do_sdr_bpc(etapa, destino, saida.fatos_depois)) \
-                and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
+        if (vai_ao_closer or _fim_do_sdr_bpc(etapa, destino, saida.fatos_depois, produto, entrada)) \
+                and not bpc_tod.ja_foi_para_a_equipe(produto, resposta, vai_ao_closer) and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
             guardas.append(_Guarda("bpc_para_equipe", _orientacao_bpc_para_equipe(produto, para_equipe)))
         elif vai_ao_closer and _falta_pedido_bpc(produto, saida.fatos_depois, entrada):
             guardas.append(_Guarda("bpc_sem_situacao_do_pedido", ORIENTACAO_FALTA_PEDIDO_BPC))
@@ -2965,7 +2981,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if "conta_de_honorario_errada" in persistentes:
         mensagens = _com_a_conta_certa(entrada, produto, etapa, mensagens)
         saida.eventos.append(_evento("conta_de_honorario_errada", "aviso", "lawchat",
-                                     "A IA escreveu um valor de honorários que o sistema não calculou; foi a conta pronta no lugar.",
+                                     "A IA escreveu um valor de honorários que o sistema não calculou; a conta foi tirada.",
                                      etapa=etapa))
     if destino == "contratos" and "honorarios_antes_de_contratos" in persistentes:
         # Reteste real (B2020 r16-r17): a IA insistiu em passar para Contratos sem apresentar os honorários. A passagem
@@ -3056,13 +3072,13 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "(advogado no pedido, estatutária); virou análise da equipe.", etapa=etapa))
     vai_ao_closer = destino == "closer" or (etapa == "sdr" and _anuncia_o_closer(
         [m.get("texto", "") for m in mensagens if m.get("tipo") == "texto"], papeis))
-    if (vai_ao_closer or _fim_do_sdr_bpc(etapa, destino, saida.fatos_depois)) \
-            and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
+    if (vai_ao_closer or _fim_do_sdr_bpc(etapa, destino, saida.fatos_depois, produto, entrada)) \
+            and not bpc_tod.ja_foi_para_a_equipe(produto, resposta, vai_ao_closer) and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
         # 14/12 (Karina, teste real): o roteiro manda negado, cortado e renda acima do limite (total até R$ 4 mil) para a
         # equipe, e a IA seguia para o Closer e os honorários. A IA insistiu depois da CORRIJA: vira análise da equipe.
         destino = ""
         resposta = {**resposta, "transferir_para": "", "notificacao": "analise_humana"}
-        mensagens = [{"tipo": "texto", "texto": _frase_bpc_para_equipe(produto)}]
+        mensagens = [{"tipo": "texto", "texto": _frase_bpc_para_equipe(produto, para_equipe)}]
         saida.eventos.append(_evento("bpc_para_equipe", "info", "lawchat",
                                      f"BPC ({para_equipe}): pela regra do escritório o caso vai para a equipe, não para o "
                                      "Closer.", motivo=para_equipe, etapa=etapa))
@@ -3449,7 +3465,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         ferramenta = ""
         saida.mensagens = formatador.formatar([
             {"tipo": "texto", "texto": "Antes de gerar o seu contrato, veja como ficam os honorários do escritório."},
-            {"tipo": "texto", "texto": _exemplo_dos_honorarios(entrada, produto) or str(entrada.honorarios or "").strip()},
+            {"tipo": "texto", "texto": _condicoes_dos_honorarios(entrada, produto)},
             {"tipo": "texto", "texto": PERGUNTA_SEGUIR_NESSAS_CONDICOES}])
         saida.eventos.append(_evento("contratos_sem_honorarios", "aviso", "lawchat",
                                      "O contrato ia sair sem o lead conhecer os honorários: o sistema mostrou as condições e "
@@ -3558,7 +3574,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "Encerramento do Desqualificado concluído: a IA saiu da conversa. Se o lead voltar "
                                      "a escrever, a equipe responde."))
     _com_proximo_passo(entrada, saida, produto, etapa, ferramenta, acoes)
-    saida.mensagens = _com_exemplo_dos_honorarios(entrada, saida, produto, saida.mensagens)
+    saida.mensagens = _com_a_pergunta_dos_honorarios(entrada, saida, etapa, saida.mensagens)
     if etapa == "assinatura" and not saida.intencoes.get("diz_que_assinou"):
         if not saida.intencoes.get("pediu_link") and _prometeu_o_link(
                 [str(m.get("texto") or "") for m in saida.mensagens if m.get("tipo") == "texto"]):
@@ -4170,7 +4186,7 @@ def _falta_antes_do_closer_bpc(produto: Any, fatos: dict[str, Any], entrada: Ent
     if not _e_bpc(familia) or familia == "reativacao_bpc":
         return []
     faltam = []
-    if fatos.get("recebe_beneficio") in (None, ""):
+    if fatos.get("recebe_beneficio") in (None, "") and not bpc_tod.sem_pergunta_do_beneficio(produto, fatos):
         faltam.append("se quem vai receber já recebe algum benefício do INSS hoje (BPC, aposentadoria ou pensão)")
     if fatos.get("renda_total_reais") in (None, "") and fatos.get("renda_casa") in (None, "") \
             and str(fatos.get("renda_a_conferir") or "") != "sim":
@@ -5189,10 +5205,14 @@ def _lembrar_pedido_negado(entrada: Entrada, saida: Saida) -> None:
         _gravar_controle(saida, MARCA_PEDIDO_NEGADO_OU_CORTADO, valor)
 
 
-def _fim_do_sdr_bpc(etapa: str, destino: str, fatos: dict[str, Any]) -> bool:
+def _fim_do_sdr_bpc(etapa: str, destino: str, fatos: dict[str, Any], produto: Any = None,
+                    entrada: Entrada | None = None) -> bool:
     """O SDR do BPC já perguntou a última coisa (advogado: não) e a IA não passou: a regra da equipe vale aqui também.
     14/12 (Karina a5101c07): BPC cortado, advogado "não" e a IA ficou no SDR com "Tem mais alguma coisa...?"."""
-    return etapa == "sdr" and destino in ("", "sdr") and str(fatos.get("tem_advogado_no_caso") or "") == "nao"
+    return etapa == "sdr" and destino in ("", "sdr") and str(fatos.get("tem_advogado_no_caso") or "") == "nao" \
+        and bpc_tod.triagem_no_fim(produto, fatos, gastos_em_aberto=(
+            entrada is not None and _faixa_da_renda_bpc(produto, fatos) in ("gastos", "acima")
+            and not bpc_tod.passou_do_teto(produto, fatos) and not _gastos_perguntados(entrada, fatos)))
 
 
 # 22/12 (Fernando 5c75df0b, contrato assinado): 61 anos, "pressão alta, colesterol" e a IA fechou o BPC. Antes dos 65 só cabe
@@ -5232,6 +5252,8 @@ def _bpc_para_equipe(produto: Any, fatos: dict[str, Any]) -> str | None:
         pedido = str(fatos.get(MARCA_PEDIDO_NEGADO_OU_CORTADO)).strip().lower()
     if pedido and pedido in [str(p).lower() for p in opcao.get("pedido") or []]:
         return f"pedido {pedido}"
+    if motivo := bpc_tod.motivo_para_equipe(produto, opcao, fatos):
+        return motivo
     if str(fatos.get("recebe_beneficio") or "").strip().lower() == "bolsa_familia":
         return None                                   # Bolsa Família: a renda está atendida
     total, pessoas = _numero(fatos.get("renda_total_reais")), _numero(fatos.get("pessoas_na_casa"))
@@ -5273,14 +5295,14 @@ def _falta_pedido_bpc(produto: Any, fatos: dict[str, Any], entrada: Entrada | No
     return True
 
 
-def _frase_bpc_para_equipe(produto: Any) -> str:
-    return str(_opcao_bpc_para_equipe(produto).get("frase") or FRASE_BPC_PARA_EQUIPE)
+def _frase_bpc_para_equipe(produto: Any, motivo: str = "") -> str:
+    return bpc_tod.frase_para_equipe(produto, motivo) or str(_opcao_bpc_para_equipe(produto).get("frase") or FRASE_BPC_PARA_EQUIPE)
 
 
 def _orientacao_bpc_para_equipe(produto: Any, motivo: str) -> str:
     return (f"Pela regra do escritório este caso ({motivo}) não vai para o fechamento: vai para a equipe. Deixe "
             "transferir_para vazio, marque notificacao = \"analise_humana\", não fale de honorários nem diga "
-            f"\"Maravilha\", e envie só: \"{_frase_bpc_para_equipe(produto)}\"")
+            f"\"Maravilha\", e envie só: \"{_frase_bpc_para_equipe(produto, motivo)}\"")
 
 
 _ROTULO_DO_PEDIDO_BPC = {"primeiro": "primeiro pedido (nunca pediram)", "negado": "pedido negado pelo INSS",
@@ -5342,7 +5364,7 @@ def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str, menos: tuple
     from app.cerebro.extrator import _FALA_ENCAMINHADA
 
     familia = _familia(produto)
-    brutas = [str(t or "") for t in _novas_do_modelo(entrada)]
+    brutas = bpc_tod.textos_das_travas(produto, _novas_do_modelo(entrada))
     texto = normalizar_texto(_do_proprio_lead(brutas))
     achadas = [chave for chave, padrao in _SITUACOES if chave not in menos and padrao.search(texto)]
     if "golpe_e_dinheiro" in achadas and _so_link_solto(texto):
@@ -5737,7 +5759,7 @@ _ACOLHE = re.compile(r"\b(?:que bom|que alegria|que maravilha|que otimo|que lind
 _EMOJI_DE_CARINHO = re.compile("[💗❤️🥰😊🙏💕🤗✨]")
 
 
-def _emocao_ignorada(novas: list[str], textos: list[str]) -> str | None:
+def _emocao_ignorada(novas: list[str], textos: list[str], produto: Any = None) -> str | None:
     """O lead mostrou emoção (teste do dono, 29/11: "aí to feliz, vou conseguir comprar as roupinhas dele, vai me ajudar
     muito" e a IA mandou a lista de vantagens sem uma palavra sobre isso) e a 1ª frase da resposta não acolhe. Leve:
     a IA refaz uma vez; se insistir, segue. Devolve o trecho da emoção."""
@@ -5746,7 +5768,7 @@ def _emocao_ignorada(novas: list[str], textos: list[str]) -> str | None:
         return None
     primeira = next((f for t in textos for f in _FRASE.findall(t) if f.strip()), "")
     inicio = " ".join(textos)[:200]
-    if _ACOLHE.search(normalizar_texto(primeira)) or _EMOJI_DE_CARINHO.search(inicio):
+    if _ACOLHE.search(normalizar_texto(primeira)) or _EMOJI_DE_CARINHO.search(inicio) or bpc_tod.acolheu(produto, primeira):
         return None
     return achado.group(0)
 
@@ -6753,6 +6775,29 @@ def engano_explicito(novas: list[str]) -> bool:
         if texto and _ENGANO_EXPLICITO.search(texto) and not _ENGANO_NEGADO.search(texto) and not _MACHUCOU_SEM_QUERER.search(texto):
             return True
     return False
+
+
+# 28/12 (dono): em 10 dias a lista de frases recusou 41 leads que a IA leu como engano, e 34 eram mesmo ("Foi ingano",
+# "Desculpa foi.erro", "acessei sem querer", "perdi errado" no áudio); 24 ainda ouviram pergunta do acidente. Com a marca da
+# IA, na triagem, basta a palavra de engano escrita do jeito que der. "Fui enganado" e "se não me engano" seguem de fora.
+_PALAVRA_DE_ENGANO = re.compile(
+    r"\b[aei]ng[ae]n+[aou]\b|\berr?ad[oau]\b|\berrei\b|\bfoi\W{0,3}(?:um |so )?erro\b|\bsem (?:querer|qrer|quere|qerer|kerer|ver|perceber)\b|"
+    r"\b(?:crianca|bebe|filh\w+|net[oa]\w*|sobrinh\w+)\b.{0,40}\b(?:mex\w+|apert\w+|clic\w+|brinca\w+)|"
+    r"\bdedo (?:que )?(?:tocou|bateu|passou|esbarrou|encostou)\b")
+_ENGANO_DE_OUTRA_COISA = re.compile(
+    r"\bme engan\w*|\benganad\w*|\benganaram\b|\berro (?:medic\w*|d[oae]s?)\b|\b(?:data|ano|mes|cpf|nome|laudo|exame|remedio|diagnostico)\b.{0,15}\berrad[oa]\b")
+
+
+def _engano_do_jeito_dele(entrada: Entrada) -> bool:
+    """A IA marcou engano e o lead usou uma palavra de engano, na triagem, sem trazer assunto."""
+    if (entrada.etapa or "sdr") != "sdr":
+        return False
+    fala = "\n".join(_do_proprio_lead([str(f)]) for f in entrada.novas or [])
+    partes = [p for p in re.split(r"[\n.!?;]+", fala) if p.strip()]
+    ultima = max((i for i, p in enumerate(partes) if _PALAVRA_DE_ENGANO.search(normalizar_texto(p))), default=-1)
+    # O texto pronto do anúncio vem antes ("Sofri um acidente, tenho direito?" / "Sem querer"): só o que vem depois é assunto.
+    return (ultima >= 0 or bool(_PALAVRA_DE_ENGANO.search(normalizar_texto(fala)))) and not _traz_assunto(partes[ultima + 1:]) \
+        and not any(r.search(normalizar_texto(fala)) for r in (_ENGANO_DE_OUTRA_COISA, _ENGANO_NEGADO, _MACHUCOU_SEM_QUERER))
 
 
 # Só reabre com sinal claro de assunto: explicar o engano ("meu neto mexeu no celular"), despedida e negação não contam.
@@ -7850,6 +7895,8 @@ def _beneficiario_adulto_no_bpc_infantil(produto: Any, fatos: dict[str, Any]) ->
     idade = idade_do_titular(fatos)
     if idade is not None:
         return idade >= 18
+    if bpc_tod.no_formulario(produto, fatos, "adulto"):
+        return True
     return normalizar_texto(str(fatos.get("beneficiario_relacao") or "")) in (
         "proprio", "propria", "eu", "o proprio", "a propria", "eu mesmo", "eu mesma")
 
@@ -8789,6 +8836,19 @@ def _contrato_enviado_pela_equipe(entrada: Entrada, etapa: str) -> bool:
         # 24/12 (Sousa & Costa c91bd5f0): "ainda hoje irei fazer o seu contrato e encaminhar para sua assinatura" é promessa.
         and not situacoes.equipe_vai_fazer_o_contrato(m.get("texto"))
         for m in entrada.historico or [])
+
+
+_LINK_DO_NOSSO_CONTRATO = re.compile(r"zapsign\.com\.br/\S+|tramitacaointeligente\.com\.br/assinar/\S+", re.I)
+
+
+def _nosso_contrato_ja_foi(entrada: Entrada) -> bool:
+    """O contrato do escritório já chegou ao lead: pela etapa, pelo link na conversa ou mandado pela equipe."""
+    return entrada.etapa in ("assinatura", "contrato_assinado") or any(
+        m.get("autor") != "lead" and (_LINK_DO_NOSSO_CONTRATO.search(str(m.get("texto") or ""))
+                                      or (m.get("autor") == "atendente"
+                                          and _EQUIPE_MANDOU_O_CONTRATO.search(normalizar_texto(str(m.get("texto") or "")))
+                                          and not situacoes.equipe_vai_fazer_o_contrato(m.get("texto"))))
+        for m in [*_conversa_toda(entrada), *(entrada.historico or [])])
 
 
 # Fabrício e9963091: "ele sente dor ainda" / "A esposa dele, do Caio." e a IA perguntou do acidente "da esposa do Caio".
@@ -10461,25 +10521,27 @@ def _e_pergunta_do_dia_a_dia(pergunta: str) -> bool:
 def _dia_a_dia_perguntado_demais(entrada: Entrada, produto: Any, textos: list[str]) -> str | None:
     if not _e_bpc(_familia(produto)):
         return None
-    if not any(_e_pergunta_do_dia_a_dia(q) for t in textos for q in _PERGUNTA.findall(t or "")):
+    if not any(_e_pergunta_do_dia_a_dia(q) and not bpc_tod.pergunta_do_tratamento(produto, q)
+               for t in textos for q in _PERGUNTA.findall(t or "")):
         return None
     respondidas, ia_perguntou = 0, False
     for mensagem in entrada.historico or []:
         texto = str(mensagem.get("texto") or "")
         if mensagem.get("autor") == "você":
-            ia_perguntou = any(_e_pergunta_do_dia_a_dia(q) for q in _PERGUNTA.findall(texto))
+            ia_perguntou = any(_e_pergunta_do_dia_a_dia(q) and not bpc_tod.pergunta_do_tratamento(produto, q)
+                               for q in _PERGUNTA.findall(texto))
         elif mensagem.get("autor") == "lead" and ia_perguntou and texto.strip():
             respondidas += 1
             ia_perguntou = False
     if ia_perguntou and any(t.strip() for t in entrada.novas):
         respondidas += 1                     # a resposta do lead chega agora, neste turno
-    if respondidas < 1:
+    if respondidas < bpc_tod.limite_do_dia_a_dia(produto):
         return None
     # Decisão do dono (07/12): "não é uma regra para insistir: o que ele falar continua, e a análise vê". Qualquer
     # resposta sobre o dia a dia (mesmo vaga, "atrapalha muito") basta; não há segunda pergunta.
     return ("O lead já contou como a condição afeta o dia a dia, e o que ele disse basta (mesmo que seja pouco): não "
             "pergunte disso de novo nem peça exemplos. Acolha em poucas palavras, sem repetir o acolhimento anterior, e "
-            "siga para a próxima pergunta do roteiro (o laudo).")
+            "siga para a próxima pergunta do roteiro" + ("." if bpc_tod.do_produto(produto) else " (o laudo)."))
 
 
 # Mesmo lead (Maria Elena, 07/12, 18:38): "E a cuidadora recebe algum dinheiro por mês?" — a cuidadora estava em
@@ -10593,9 +10655,11 @@ def _grupo_antes_da_hora(entrada: Entrada, produto: Any, fatos: dict[str, Any], 
     perguntas_da_ia = normalizar_texto(" ".join(str(m.get("texto") or "") for m in entrada.historico or []
                                                 if m.get("autor") == "você"))
     falta = []
-    if fatos.get("beneficiario_idade") in (None, "") and not _IDADE_PERGUNTADA.search(perguntas_da_ia):
+    if fatos.get("beneficiario_idade") in (None, "") and not _IDADE_PERGUNTADA.search(perguntas_da_ia) \
+            and not bpc_tod.no_formulario(produto, fatos, "faixa"):
         falta.append("a idade de quem vai receber")
-    if fatos.get("recebe_beneficio") in (None, "") and not _BENEFICIO_PERGUNTADO.search(perguntas_da_ia):
+    if fatos.get("recebe_beneficio") in (None, "") and not _BENEFICIO_PERGUNTADO.search(perguntas_da_ia) \
+            and not bpc_tod.sem_pergunta_do_beneficio(produto, fatos):
         falta.append("se quem vai receber já recebe algum benefício do INSS")
     if not falta:
         return None
@@ -10751,6 +10815,8 @@ def _linha_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:
         return None
     if faixa != "qualifica" and _renda_a_conferir(fatos):
         return LINHA_RENDA_A_CONFERIR
+    if bpc_tod.passou_do_teto(produto, fatos):
+        return bpc_tod.LINHA_DO_TETO.format(total=fatos.get("renda_total_reais"))
     por_pessoa = _renda_por_pessoa_bpc(produto, fatos)
     abertura = (f"(sistema) Renda por pessoa da casa: R$ {por_pessoa:,.2f} ({fatos.get('renda_total_reais')} / "
                 f"{fatos.get('pessoas_na_casa')} pessoas). Conta interna, nunca mostre ao lead. ")
@@ -10787,7 +10853,7 @@ def _linha_moradores_fora_do_grupo(entrada: Entrada, produto: Any, fatos: dict[s
     if not _e_bpc(_familia(produto)):
         return None
     if _FORA_DO_GRUPO.search(normalizar_texto(" ".join(entrada.novas))):
-        return LINHA_MORADORES_FORA_DO_GRUPO
+        return bpc_tod.linha_do_parente(produto, entrada.novas) or LINHA_MORADORES_FORA_DO_GRUPO
     if fatos.get("pessoas_na_casa") in (None, "") and not fatos.get("moradores_fora_do_grupo"):
         antes = " ".join(str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead")
         if _FORA_DO_GRUPO.search(normalizar_texto(antes)):
@@ -11807,7 +11873,8 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
     from app.cerebro import resposta_curta
 
     assunto = resposta_curta.ASSUNTO.get(motivo[0]) if motivo else None
-    disse_com_palavras = bool(assunto and assunto.search(normalizar(" ".join(entrada.novas))))
+    disse_com_palavras = bool(assunto and assunto.search(normalizar(" ".join(entrada.novas)))) \
+        or bool(motivo and motivo[0] == "tem_advogado_no_caso" and bpc_tod.confirmou_o_advogado(produto, saida.fatos_depois, ultima))
     if motivo and not confirmou and not disse_com_palavras and any(
             f.get("chave") == motivo[0] and f.get("fonte", "extrator") != "sistema" for f in saida.fatos_novos):
         # O motivo apareceu NESTA mensagem e ninguém confirmou (reteste de 28/11: "Olha, moça, eu não sei de cabeça..."
@@ -11815,7 +11882,7 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
         return ("O motivo para desqualificar apareceu agora e ainda não foi confirmado com o lead. Antes de desqualificar, "
                 "confirme uma vez com uma pergunta curta de sim ou não sobre ESSE ponto, com as palavras dele, e deixe "
                 "transferir_para vazio. Se ele não disse isso, siga a qualificação.")
-    if motivo or confirmou:
+    if motivo or confirmou or bpc_tod.passou_do_teto(produto, saida.fatos_depois):
         return None
     return ("Você ia desqualificar o lead sem ele ter dito com clareza um motivo do roteiro. Releia a CONVERSA ATÉ AQUI: "
             "se ele disse um motivo, confirme uma vez com uma pergunta curta sobre ESSE ponto e não desqualifique ainda; "
@@ -12623,6 +12690,8 @@ def _renda_nao_desqualifica(entrada: Entrada, produto: Any, saida: Saida, destin
     if destino != "desqualificado" or not _e_bpc(_familia(produto)) or not pela_renda:
         return None
     fatos = saida.fatos_depois
+    if bpc_tod.passou_do_teto(produto, fatos):
+        return None
     por_pessoa = _renda_por_pessoa_bpc(produto, fatos)
     if por_pessoa is None:
         return ORIENTACAO_RENDA_SEM_CONTA
@@ -12659,7 +12728,7 @@ def _motivo_trocado(produto: Any, saida: Saida, tentativas: list["_Tentativa"], 
                 "beneficio": motivo in ("recebe_beneficio", "aposentado", "ja_recebe_auxilio_acidente")
                 or str(fatos.get("aposentado") or "") == "sim",
                 "aposentado": motivo == "aposentado" or str(fatos.get("aposentado") or "") == "sim",
-                "renda": _faixa_da_renda_bpc(produto, fatos) in ("acima", "gastos")}
+                "renda": _faixa_da_renda_bpc(produto, fatos) in ("acima", "gastos") or bpc_tod.passou_do_teto(produto, fatos)}
     return None if all(sustenta.get(m, True) for m in novos) else ORIENTACAO_MOTIVO_TROCADO
 
 
@@ -12744,7 +12813,8 @@ _PERGUNTA_DO_DADO: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 _NAO_SABE_RESPONDE = {"seguro_desemprego", "dez_anos_contribuicao"}
 
 
-def _pergunta_de_dado_informado(textos: list[str], fatos: dict[str, Any], novas: list[str] = ()) -> list[str]:
+def _pergunta_de_dado_informado(textos: list[str], fatos: dict[str, Any], novas: list[str] = (),
+                                tempo_das_dificuldades: bool = False) -> list[str]:
     """Rótulos dos dados que a resposta pergunta de novo, já estando nos fatos (28/11: "Em 2023 em maio" gravou mês e ano,
     e a IA perguntou "em qual mês de 2023 aconteceu o acidente?"). Só perguntas (com "?"); confirmar com "certo?" um
     dado não conta como pergunta nova quando o balão cita o valor (ex.: "foi em maio de 2023, certo?")."""
@@ -12762,6 +12832,8 @@ def _pergunta_de_dado_informado(textos: list[str], fatos: dict[str, Any], novas:
             valor = fatos.get(chave)
             if (valor in (None, "") or (valor == "nao_sabe" and chave not in _NAO_SABE_RESPONDE)
                     or rotulo in achados or not padrao.search(pergunta)):
+                continue
+            if chave == "beneficiario_idade" and tempo_das_dificuldades and bpc_tod.pergunta_desde_quando(fatos, pergunta):
                 continue
             if chave in ("acidente_mes", "acidente_ano") and _datas_do_acidente_antigo(fatos):
                 continue                      # a ficha guarda a data do acidente antigo
@@ -13657,8 +13729,7 @@ async def _supervisionar(modelo: Modelo, entrada: Entrada, produto: Any, saida: 
                         textos: list[str]) -> None:
     """Supervisor ativo: julga a troca antes de ela valer (app/supervisor.py). Falha do provedor: a troca segue como a IA
     decidiu (o supervisor nunca trava a conversa)."""
-    conversa = [*entrada.historico, *({"autor": "lead", "texto": t} for t in entrada.novas),
-                *({"autor": "ia", "texto": t} for t in textos)]
+    conversa = [*bpc_tod.conversa_do_supervisor(entrada, produto), *({"autor": "ia", "texto": t} for t in textos)]
     caso = str(getattr(produto, "nome", "") or _familia(produto) or "")
     try:
         with tempos.passo("supervisor"):
@@ -13667,7 +13738,8 @@ async def _supervisionar(modelo: Modelo, entrada: Entrada, produto: Any, saida: 
                                                                         roteiro=entrada.instrucoes.get(etapa), mensagens=conversa,
                                                                         regras=supervisor.regras_da_troca(
                                                                             getattr(produto, "config", None), saida.fatos_depois,
-                                                                            _regras_do_periodo(entrada, produto))),
+                                                                            _regras_do_periodo(entrada, produto))
+                                                                        + bpc_tod.nota_do_supervisor(produto)),
                                            modelo=entrada.modelo_supervisor or supervisor.modelo(), esforco="medium")
     except ErroModelo as erro:
         saida.chamadas.extend(getattr(erro, "chamadas", []))
@@ -17733,7 +17805,8 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
         if "pergunta_pela_terceira_vez" in codigos and _pergunta_pela_terceira_vez(entrada, [frase]):
             return True
         if "pergunta_de_dado_informado" in codigos and (
-                _pergunta_de_dado_informado([frase], saida.fatos_depois, entrada.novas)
+                _pergunta_de_dado_informado([frase], saida.fatos_depois, entrada.novas,
+                                            bpc_tod.do_produto(entrada.produto))
                 or _pergunta_de_quem_e_a_renda([frase], entrada, saida)):
             return True
         if "ja_mandou_igual" in codigos and _ja_mandou_igual(entrada, [frase]):
@@ -18016,6 +18089,8 @@ def _proxima_pergunta_do_sdr(produto: Any, etapa: str, fatos: dict[str, Any],
     familia = _familia(produto)
     lista = _PROXIMAS_DO_SDR.get("bpc" if _e_bpc(familia) and familia != "reativacao_bpc" else familia)
     for chaves, pergunta in lista or ():
+        if chaves[0] == "recebe_beneficio" and bpc_tod.sem_pergunta_do_beneficio(produto, fatos):
+            continue
         if all(fatos.get(c) in (None, "") for c in chaves) and not _ia_ja_perguntou(chaves[0], historico):
             # Elson 68280ae0 (16/12): "Quem vai receber já recebe...?" para quem pede para si.
             return _PERGUNTA_AO_PROPRIO.get(chaves[0], pergunta) if fatos.get("beneficiario_relacao") == "proprio" else pergunta
@@ -18163,7 +18238,7 @@ def _falta_do_advogado(entrada: Entrada, saida: Saida) -> str | None:
         _PERGUNTA_DO_ADVOGADO.search(normalizar_texto(q)) or "com algum advogado" in normalizar_texto(q)
         for q in _PERGUNTA.findall(texto))]
     if not feitas:
-        return "Você já tem advogado cuidando desse pedido?"
+        return bpc_tod.pergunta_do_advogado(entrada.produto, saida.fatos_depois)
     respostas = []
     for autor, texto in conversa[feitas[-1] + 1:]:
         if autor == "lead":
@@ -18346,9 +18421,11 @@ def _laudo_ou_cadunico_faltando(entrada: Entrada, fatos: dict[str, Any], produto
                                           *map(str, entrada.novas or [])]))
     idade, regra = _numero(fatos.get("beneficiario_idade")), _triagem(produto)
     if fatos.get("condicao_saude") not in (None, "") and (idade is None or idade < (regra.idade_idoso if regra else 65)) \
-            and not re.search(r"\blaudo\w*|\brelatorio\w*", conversa):
+            and not re.search(r"\blaudo\w*|\brelatorio\w*", conversa) \
+            and not bpc_tod.no_formulario(produto, fatos, "documentos"):
         return triagem_bpc.PERGUNTA_DO_LAUDO if regra and regra.laudo_com_cid else PERGUNTA_DO_LAUDO
-    return None if _FALA_DE_CADUNICO.search(conversa) else PERGUNTA_DO_CADUNICO
+    return None if _FALA_DE_CADUNICO.search(conversa) or bpc_tod.no_formulario(produto, fatos, "cadunico") \
+        else PERGUNTA_DO_CADUNICO
 
 
 def _falta_para_o_closer_bpc(entrada: Entrada, saida: Saida, produto: Any) -> str | None:
@@ -18364,7 +18441,7 @@ def _falta_para_o_closer_bpc(entrada: Entrada, saida: Saida, produto: Any) -> st
             or fatos.get("recebe_beneficio") in ("auxilio_doenca", "outro")
             or (fatos.get("beneficiario_idade") in (None, "") and fatos.get("condicao_saude") in (None, ""))):
         return None
-    if fatos.get("recebe_beneficio") in (None, ""):
+    if fatos.get("recebe_beneficio") in (None, "") and not bpc_tod.sem_pergunta_do_beneficio(produto, fatos):
         return _uma_vez(entrada, PERGUNTA_BENEFICIO_DE_NOVO)
     if fatos.get("renda_total_reais") in (None, ""):
         if _RENDA_SEM_MES.search(normalizar_texto(str(fatos.get("renda_casa") or ""))):
@@ -18677,7 +18754,8 @@ def _linha_da_midia_do_roteiro(entrada: Entrada, produto: Any, etapa: str, permi
     pergunta = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))
     novas = normalizar_texto(" ".join(entrada.novas))
     partes = []
-    if _FALA_DO_LAUDO.search(pergunta) and novas and (laudo := links(r"\blaudo\b")):
+    if _FALA_DO_LAUDO.search(pergunta) and novas and not bpc_tod.perguntou_outra_coisa(
+            produto, " ".join(_ultima_resposta_da_ia(entrada.historico))) and (laudo := links(r"\blaudo\b")):
         opcoes = " ou ".join(laudo)
         partes.append("o lead respondeu sobre o laudo: mande agora o áudio do laudo do roteiro que combina com o que ele "
                       f"disse (pelo nome: quem tem o laudo, quem ainda não tem, quem tem um simples ou incompleto): "
@@ -18809,6 +18887,7 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
     if (_FALA_DO_LAUDO.search(pergunta) and _FALA_DO_LAUDO.search(normalizar_texto(" ".join(entrada.novas)))
             or _FALA_DO_LAUDO.search(pergunta) and re.search(r"\b(?:sim|tenho|tem|nao)\b",
                                                              normalizar_texto(" ".join(entrada.novas)))) \
+            and not bpc_tod.perguntou_outra_coisa(produto, " ".join(_ultima_resposta_da_ia(entrada.historico))) \
             and falta(r"\blaudo\b"):
         return ("O lead respondeu sobre o laudo: mande o áudio do laudo do roteiro que combina com o que ele disse (o "
                 "link exato, sozinho no balão), uma vez, com a próxima pergunta na mesma resposta.")
@@ -18917,7 +18996,7 @@ def _tem_honorarios_no_roteiro(entrada: Entrada, permitidas: set[str]) -> bool:
 
 LINHA_HONORARIOS_FALTAM = (
     "(sistema) Este lead chegou à ficha sem saber quanto o escritório cobra. Nesta resposta, antes de pedir outro dado, explique "
-    "os honorários em poucas palavras, só com as condições do cadastro, copie o EXEMPLO PRONTO DOS HONORÁRIOS, se houver, e "
+    "os honorários em poucas palavras, só com as condições do cadastro, sem conta em reais, e "
     "pergunte se ficou claro. Quando ele responder, continue a ficha de onde parou.")
 
 
@@ -18925,7 +19004,7 @@ def _na_ficha_sem_honorarios(entrada: Entrada, produto: Any, mensagens: list[dic
     """Lead que chegou à ficha por outro caminho (sistema antigo, troca feita à mão) e nunca viu os honorários. Com alguém da
     equipe na conversa não vale: pode ter explicado por telefone."""
     return not entrada.conversa_cortada and not any(m.get("autor") == "atendente" for m in _conversa_toda(entrada)) \
-        and bool(_exemplo_dos_honorarios(entrada, produto) or str(entrada.honorarios or "").strip()) \
+        and bool(_condicoes_dos_honorarios(entrada, produto)) \
         and not _honorarios_apresentados(entrada, mensagens)
 
 
@@ -18940,40 +19019,52 @@ def _ficha_antes_dos_honorarios(entrada: Entrada, etapa: str, mensagens: list[di
         and _tem_honorarios_no_roteiro(entrada, permitidas) and not _honorarios_apresentados(entrada, mensagens)
 
 
-# 26/12 (dono): "sempre fazer a conta certa". A IA não calcula: o sistema lê a regra do cadastro, faz a conta e manda o
-# exemplo pronto depois do áudio de honorários. Valor em reais que não veio daí (nem do cadastro ou do lead) não sai.
-TITULO_EXEMPLO_DOS_HONORARIOS = (
-    "# EXEMPLO PRONTO DOS HONORÁRIOS (conta feita pelo sistema)\nO sistema já envia este exemplo logo depois do áudio de "
-    "honorários: junto com o áudio, não escreva conta nenhuma. Se o lead não puder ouvir, não entender ou perguntar quanto fica, "
-    "copie o exemplo igual. É a única conta permitida: nunca faça outra, nem com o valor que o lead disser.")
+# 28/12 (dono): "vamos voltar atrás, tá ficando muito confuso". O exemplo em reais que o sistema mandava depois do áudio (26/12)
+# saiu: vão a mídia e a pergunta. Continua valendo que valor em reais fora do cadastro ou da fala do lead não sai.
+SEM_CONTA_DOS_HONORARIOS = (
+    "Não faça conta nem dê exemplo em reais, nem com o valor que o lead disser, e o sistema também não manda exemplo: explique só "
+    "com as condições acima.")
+SO_O_EXEMPLO_DA_CONTA = (
+    "O único exemplo em reais permitido é o deste escritório; copie igual, sem mudar número, se o lead não puder ouvir, não "
+    "entender ou perguntar quanto fica, e não faça outra conta: ")
 ORIENTACAO_CONTA_DE_HONORARIO = (
-    "Você escreveu um valor de honorários em reais que o sistema não calculou. Tire essa conta. Se houver o EXEMPLO PRONTO DOS "
-    "HONORÁRIOS, copie igual, sem mudar nenhum número; se não houver, explique as condições sem valor em reais.")
+    "Você escreveu um valor de honorários em reais que não está no cadastro. Tire essa conta e explique as condições sem valor em "
+    "reais.")
 TEXTO_SEM_CONTA = "O valor exato só dá para saber quando o INSS aprovar o benefício."
 
 
-def _exemplo_dos_honorarios(entrada: Entrada, produto: Any) -> str | None:
-    from app.cerebro import catalogo, conta_honorarios
+def _exemplo_da_conta(produto: Any) -> str:
+    """O exemplo em reais que o próprio escritório pediu (ajuste interno da conta, depois da mídia dos honorários), ou ""."""
+    from app import ajustes
+
+    midia = ajustes.do_agente(getattr(produto, "config", None))["midias"].get("honorarios") or {}
+    frase = str(midia.get("frase_depois") or "").strip()
+    return frase if "R$" in frase else ""
+
+
+def _condicoes_dos_honorarios(entrada: Entrada, produto: Any) -> str:
+    """O texto do cadastro do escritório, pronto para o lead: sem a linha que é recado para a IA nem a que ficou sem número."""
+    from app.cerebro import catalogo
 
     config = getattr(produto, "config", None) or {}
     valores = catalogo.valores_das_variaveis(entrada.agente, entrada.escritorio, entrada.honorarios, config)
-    texto, faltam = catalogo.preencher_variaveis(str((config.get("conhecimento") or {}).get("honorarios") or ""), valores)
-    if faltam:
-        return None
-    card = catalogo.preencher_variaveis(str(entrada.honorarios or ""), valores)[0].strip()
-    if card and conta_honorarios.ler_regra(card) != conta_honorarios.ler_regra(texto):
-        return None                                  # dois cadastros que não batem: nenhuma conta
-    return conta_honorarios.exemplo(texto, _familia(produto), contexto.agora_em_brasilia(entrada.agora))
+    for texto in (entrada.honorarios, (config.get("conhecimento") or {}).get("honorarios")):
+        pronto, faltam = catalogo.preencher_variaveis(str(texto or ""), valores)
+        linhas = [linha for linha in pronto.strip().splitlines() if not re.search(r"\bdiga isso\b|\baté x\b", linha, re.I)]
+        if not faltam and "".join(linhas).strip():
+            return "\n".join(linhas).strip()
+    return ""
 
 
 def _valores_permitidos(entrada: Entrada, produto: Any, etapa: str) -> set[Any]:
     from app.cerebro import conta_honorarios
 
     config = getattr(produto, "config", None) or {}
-    fontes = [_exemplo_dos_honorarios(entrada, produto), entrada.honorarios, (config.get("conhecimento") or {}).get("honorarios"),
+    fontes = [_exemplo_da_conta(produto), entrada.honorarios, (config.get("conhecimento") or {}).get("honorarios"),
               entrada.instrucoes.get(etapa), (config.get("catalogo") or {}).get("regras"),
               agente.montar_conhecimento(entrada.conhecimento), *(entrada.novas or []),
-              *(m.get("texto") for m in entrada.historico or [] if m.get("autor") != "você")]
+              *(m.get("texto") for m in entrada.historico or []
+                if m.get("autor") != "você" or conta_honorarios.ABERTURA in str(m.get("texto") or ""))]
     minimo = conta_honorarios.salario_minimo(contexto.agora_em_brasilia(entrada.agora))
     return {v for f in fontes if f for v in conta_honorarios.valores_em_reais(str(f))} | ({minimo} if minimo else set())
 
@@ -18987,16 +19078,9 @@ def _conta_de_honorario_errada(texto: str, permitidos: set[Any]) -> bool:
     return bool(_ASSUNTO_HONORARIO.search(normalizar_texto(texto))) and bool(conta_honorarios.valores_em_reais(texto) - permitidos)
 
 
-def _ja_mandou_o_exemplo(entrada: Entrada, mensagens: list[dict[str, Any]]) -> bool:
-    from app.cerebro import conta_honorarios
-
-    marca = normalizar_texto(conta_honorarios.ABERTURA)
-    return any(marca in normalizar_texto(str(m.get("texto") or "")) for m in [*(entrada.historico or []), *mensagens])
-
-
 def _com_a_conta_certa(entrada: Entrada, produto: Any, etapa: str, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """A IA insistiu numa conta que não é do sistema: no lugar dela vai o exemplo pronto; a pergunta do balão fica."""
-    permitidos, exemplo = _valores_permitidos(entrada, produto, etapa), _exemplo_dos_honorarios(entrada, produto)
+    """A IA insistiu numa conta que não é do sistema: ela sai; a pergunta do balão fica."""
+    permitidos = _valores_permitidos(entrada, produto, etapa)
     saem, trocou = [], False
     for m in mensagens:
         texto = str(m.get("texto") or "")
@@ -19004,27 +19088,53 @@ def _com_a_conta_certa(entrada: Entrada, produto: Any, etapa: str, mensagens: li
             saem.append(m)
             continue
         if not trocou:
-            saem.append({**m, "texto": exemplo or TEXTO_SEM_CONTA})
+            saem.append({**m, "texto": TEXTO_SEM_CONTA})
             trocou = True
         saem += [{**m, "texto": q.strip()} for q in _PERGUNTA.findall(texto) if not _conta_de_honorario_errada(
             "honorários " + q, permitidos)][-1:]
     return saem
 
 
-def _com_exemplo_dos_honorarios(entrada: Entrada, saida: Saida, produto: Any,
-                                mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """O áudio de honorários sai com a conta pronta logo depois dele, uma vez por conversa."""
+_FALA_ENTRE_ASPAS = re.compile(r"[“\"]([^”\"\n]{8,240})[”\"]")
+
+
+def _falas_depois_dos_honorarios(entrada: Entrada, etapa: str) -> tuple[str, str]:
+    """(frase, pergunta) que o roteiro deste escritório manda logo depois da mídia dos honorários. A frase só existe onde ele
+    escreve "No balão seguinte" (Sousa & Costa, o 12x) ou no ajuste interno da conta; sem pergunta no roteiro, vale a de sempre."""
+    achado = re.search(r"\[\[[^\]\n]*honor[aá]ri[^\]\n]*\]\]|https?://\S*honorari\S*", str(entrada.instrucoes.get(etapa) or ""), re.I)
+    if not achado:
+        return "", PERGUNTA_ENTENDEU_OS_HONORARIOS
+    bloco = re.split(r"\n\s*(?:#|- )", str(entrada.instrucoes.get(etapa))[achado.end():achado.end() + 900])[0]
+    falas = [f.strip() for f in _FALA_ENTRE_ASPAS.findall(bloco)]
+    seguinte = re.search(r"(?:no bal[aã]o seguinte|em outro bal[aã]o, diga exatamente):?\s*\**[“\"]([^”\"\n?]{8,240})[”\"]", bloco, re.I)
+    return (seguinte[1].strip() if seguinte else ""), next((f for f in falas if f.endswith("?")), PERGUNTA_ENTENDEU_OS_HONORARIOS)
+
+
+def _com_a_pergunta_dos_honorarios(entrada: Entrada, saida: Saida, etapa: str,
+                                   mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """28/12 (dono): a IA mandava só o áudio ou o vídeo e a conversa parava sem pergunta (8 de 65,
+    cinco escritórios). Depois da mídia dos honorários vai sempre a pergunta do roteiro (e a frase dele, onde houver)."""
     onde = next((i for i, m in enumerate(mensagens) if m.get("tipo") == "midia" and "honorari" in str(m.get("url") or "").lower()), None)
-    if onde is None or saida.estado_lead or _ja_mandou_o_exemplo(entrada, mensagens) \
-            or not (exemplo := _exemplo_dos_honorarios(entrada, produto)):
+    if onde is None or etapa != "closer" or saida.estado_lead or saida.etapa_depois != etapa or entrada.novas_antes_da_pergunta \
+            or _nao_cabe_pergunta(entrada, saida):
         return mensagens
-    return [*mensagens[:onde + 1], {"tipo": "texto", "texto": exemplo, "espera_s": 2.0}, *mensagens[onde + 1:]]
+    frase, pergunta = _falas_depois_dos_honorarios(entrada, etapa)
+    ficam, depois = list(mensagens[:onde + 1]), list(mensagens[onde + 1:])
+    if frase and normalizar_texto(frase)[:40] not in normalizar_texto(" ".join(str(m.get("texto") or "") for m in depois)):
+        antes = next((i for i, m in enumerate(depois) if "?" in str(m.get("texto") or "")), len(depois))
+        depois.insert(antes, {"tipo": "texto", "texto": frase})
+    if not _resposta_pede_algo(depois):
+        depois.append({"tipo": "texto", "texto": pergunta})
+    if len(depois) != len(mensagens) - onde - 1:
+        saida.eventos.append(_evento("pergunta_dos_honorarios_incluida", "info", "lawchat",
+                                     "Os honorários saíram sem o fecho do roteiro: o sistema completou.", etapa=etapa))
+    return ficam + depois
 
 
 def _apresenta_os_honorarios(entrada: Entrada, mensagens: list[dict[str, Any]], permitidas: set[str], produto: Any,
                              sem_audio: bool) -> list[dict[str, Any]]:
-    """A IA insistiu em passar para Contratos sem os honorários: o motor apresenta (a mídia do roteiro, o card ou o exemplo
-    pronto) e pergunta se pode seguir. Se eles já estão nesta resposta, ela fica e só falta a pergunta."""
+    """A IA insistiu em passar para Contratos sem os honorários: o motor apresenta (a mídia do roteiro ou o texto do
+    cadastro) e pergunta se pode seguir. Se eles já estão nesta resposta, ela fica e só falta a pergunta."""
     from app.cerebro import catalogo
 
     fecho = {"tipo": "texto", "texto": PERGUNTA_SEGUIR_NESSAS_CONDICOES}
@@ -19042,9 +19152,9 @@ def _apresenta_os_honorarios(entrada: Entrada, mensagens: list[dict[str, Any]], 
                     {"tipo": "midia", "url": url}, fecho]
     if card := str(entrada.honorarios or "").strip():
         return [{"tipo": "texto", "texto": f"Antes de seguirmos, os honorários do escritório: {card}"}, fecho]
-    if exemplo := _exemplo_dos_honorarios(entrada, produto):
+    if condicoes := _condicoes_dos_honorarios(entrada, produto):
         return [{"tipo": "texto", "texto": "Antes de seguirmos, veja como ficam os honorários do escritório."},
-                {"tipo": "texto", "texto": exemplo}, fecho]
+                {"tipo": "texto", "texto": condicoes}, fecho]
     return [{"tipo": "texto", "texto": PERGUNTA_DOS_HONORARIOS}]
 
 

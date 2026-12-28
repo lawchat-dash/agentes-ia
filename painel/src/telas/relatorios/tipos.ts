@@ -20,37 +20,12 @@ export interface Tela {
   liberado: boolean; aviso: string | null; relatorios: Relatorio[];
 }
 
-interface DoLead { lead: string; nome: string; etapa: string; link: string }
-export interface Fala { id: string; autor: string; quando: string; tipo: string; texto: string }
-export interface Ponto extends DoLead {
-  id: string; quando: string; em: string; o_que_houve: string; detalhe: string | null; o_que_fazer: string | null; peso: "alto" | "medio" | "baixo";
-  origem: "medido" | "leitura" | "registrado"; incluir: boolean; mensagens: string[]; falas: Fala[]; corrigido: boolean | null;
-}
-export interface Grupo { tipo: string; lado: Lado; titulo: string; explica: string; fazer: string; pontos: Ponto[] }
-export interface Retorno extends DoLead { prioridade: "alta" | "media"; motivo: string; mensagem: string; ultima: string; incluir: boolean }
-export interface Exemplo extends DoLead { id: string; tipo: string; titulo: string; quando: string; em: string; o_que_houve: string; mensagens: string[]; falas: Fala[]; incluir: boolean }
-export interface Item { titulo: string; texto: string }
-export interface Textos {
-  resumo: { funcionou: string; travou: string; proximo: string }; grupos: Record<string, { explica?: string; fazer?: string }>;
-  bons: Item[]; plano_equipe: Item[]; plano_lawchat: Item[];
-}
-export interface Revisao {
-  lados: { codigo: Lado; titulo: string }[]; textos: Textos; textos_recusados: string[]; grupos: Grupo[]; retornos: Retorno[]; exemplos: Exemplo[];
-  descartados: (DoLead & { titulo: string; por_que: string })[]; conferir: (DoLead & { resumo: string })[];
-  leitura: { situacao: Resumo["leitura"]["situacao"]; escolhidas: number; lidas: number; motivo: string; modelo?: string; recusados?: string[] };
-  lido_em: string; conversas: number;
-}
-/** Só o que mudou na revisão (o mesmo formato do PUT /edicoes). */
-export interface Edicoes {
-  textos?: { resumo?: Partial<Textos["resumo"]>; grupos?: Record<string, { explica?: string; fazer?: string }>; bons?: Item[]; plano_equipe?: Item[]; plano_lawchat?: Item[] };
-  pontos?: Record<string, { incluir?: boolean; o_que_houve?: string; detalhe?: string }>;
-  retornos?: Record<string, { incluir?: boolean; motivo?: string; mensagem?: string }>;
-  bons?: Record<string, { incluir?: boolean; o_que_houve?: string }>;
-}
-export interface Completo { relatorio: Relatorio; revisao: Revisao | null; edicoes: Edicoes; leitura: Leitura; cotacao: number | null }
+export interface Completo { relatorio: Relatorio }
 
 export const vivo = (r: Relatorio) => r.situacao === "na_fila" || r.situacao === "gerando";
 export const linkDoPdf = (id: number, baixar = false) => `/api/relatorios-atendimento/${id}/pdf${baixar ? "?baixar=1" : ""}`;
+/** O Claude já leu as conversas (ou não havia nenhuma para ler): o PDF pode ser baixado. */
+export const analisado = (r: Relatorio) => r.resumo?.leitura?.situacao === "lida" || r.resumo?.conversas === 0;
 /** A frase que faz o Claude Code ler o relatório neste computador (skill relatorio-atendimento). */
 export const fraseDoClaude = (id: number) => `Leia o relatório de atendimento ${id}`;
 
@@ -80,10 +55,5 @@ export function mesPassado(hoje: string): [string, string] {
   return [`${ate.slice(0, 8)}01`, ate];
 }
 
-export function gasto(custo: Relatorio["custo"], cotacao: number | null): string | null {
-  if (!custo?.usd) return null;
-  const f = (n: number, moeda: string) => n.toLocaleString("pt-BR", { style: "currency", currency: moeda });
-  return cotacao ? `${f(custo.usd * cotacao, "BRL")} (${f(custo.usd, "USD")})` : f(custo.usd, "USD");
-}
 /** "às 22:28" no mesmo dia, "em 26/12, 22:28" nos outros. */
 export const feitoEm = (data: string | null | undefined) => { const q = quando(data); return q.includes("/") ? `em ${q}` : `às ${q}`; };

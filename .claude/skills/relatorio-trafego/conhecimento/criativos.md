@@ -115,21 +115,6 @@ O Meta proíbe afirmar ou perguntar condição pessoal (saúde, deficiência, re
 | Regra explicada | “Quem voltou a trabalhar com limitação ainda pode pedir” | “Mãe sem emprego quando o bebê nasceu: entenda a regra” |
 
 Troca rápida: `você ficou com sequela?` vira “Quando a limitação do acidente fica”; `seu BPC foi negado?` vira “BPC negado pela renda: o que dá para conferir”.
-### 6.2 Como escolher no banco (códigos de `ideias.py`)
-1. Pegue o motivo que mais tira gente **fora do perfil** no anúncio ou no cliente. 2. Veja qual condição falta. 3. Escolha a ideia que põe essa condição na abertura.
-4. Descarte a que repete a pessoa e a cena do que já roda. 5. Adapte profissão, lesão e palavras às conversas do cliente, sem nada que identifique alguém.
-| Problema | Comece por |
-|---|---|
-| Aposentado em primeiro lugar | `voltou`, `quem_tem`, `carteira`; no BPC, `idoso_65` |
-| Sem carteira, autônomo, MEI | `carteira`, `dedo`, `moto`, `tres_perguntas` |
-| Sem acidente ou sem sequela | `mao`, `raio_x`, `tres_perguntas` |
-| Renda acima ou já recebe BPC | `conta_renda`, `so_laudo`, `idoso_65`; renda negada, `negado_renda` |
-| Motivos espalhados | `quem_tem`, `tres_perguntas` e um benefício por anúncio |
-| Só a primeira mensagem, medo de golpe, contrato parado | `depois_da_mensagem`, `conferir_oab`; antes, conferir o atendimento |
-| Deu resultado ou Bom sinal | Original intocado e um irmão: mesma ideia, outra lesão, profissão ou pessoa |
-| Todos com advogado de terno no escritório | `fora_do_servico`, `papeis`, `extrato`: outro objeto e outro lugar |
-
-Fora do banco, para adaptar: motorista e a embreagem, saída recente do emprego (advogado confere), o que levar para a perícia, papéis da roça, idoso que mora com o filho.
 ### 6.3 Estrutura de 20 a 40 segundos
 **Cena com a condição (0 a 3 s) > regra em uma frase > condições, uma por vez, na tela > para quem não é > fecho.** Frases de até 15 palavras, fala calma, legenda sempre.
 Fecho igual em todos: rosto, nome do escritório, nome e número da OAB, cidade e o que acontece depois da mensagem.

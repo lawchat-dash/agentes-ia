@@ -6,6 +6,7 @@ import { FiltroPilula } from "@/components/placar/FiltroPilula";
 import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
 import { CasosEstudo } from "@/components/placar/CasosEstudo";
 import { NaoResponderam } from "@/components/placar/NaoResponderam";
+import { RespostaDaEquipe } from "@/components/placar/RespostaDaEquipe";
 import { PlacarSupervisor } from "@/components/placar/PlacarSupervisor";
 import { ListaContratos } from "@/components/placar/ListaContratos";
 import { ConversaDoDefeito, type ExemploDefeito } from "@/components/placar/ConversaDoDefeito";
@@ -500,6 +501,8 @@ export function TelaAdminPlacar() {
           <Produtos produtos={produto ? (dados.produtos ?? []) : produtosTodos} ativo={produto} aoEscolher={setProduto} />
           {/* 18/12: % de leads que não responderam (nunca responderam ou pararam), onde pararam e por escritório */}
           <NaoResponderam filtros={caminho.split("?")[1] ?? ""} aoEscolher={escritorio ? undefined : setEscritorio} />
+          {/* 28/12: a IA chamou a equipe: em quanto tempo alguém respondeu e quantos assinaram */}
+          <RespostaDaEquipe filtros={caminho.split("?")[1] ?? ""} aoEscolher={escritorio ? undefined : setEscritorio} />
           {/* 10/12: equipe × IA (onde a equipe entra, contratos da equipe com ajuda da IA, cards movidos) */}
           <CartaoEquipeIA admin escritorio={escritorio || null} produtos={produtosTodos} />
           {janela && <JanelaDoPlacar qual={janela.qual} causa={janela.causa} aoFechar={() => setJanela(null)} nomeEscritorio={(id) => opcoes.find((o) => o.id === id)?.nome ?? "Escritório"}

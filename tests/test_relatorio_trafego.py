@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.relatorio_pdf import visual
-from app.relatorio_pdf.trafego import calculo, conferencia, criativos, desenho, ideias, motivos, oab, regras
+from app.relatorio_pdf.trafego import calculo, conferencia, criativos, desenho, motivos, oab, regras
 
 BRASILIA = timezone(timedelta(hours=-3))
 DE, ATE = date(2026, 12, 19), date(2026, 12, 25)                    # sábado a sexta
@@ -245,7 +245,6 @@ def test_conferencia_barra_o_que_nao_pode_ir_ao_cliente():
         (lambda a: a["resumo"].update(travou="O CPL de R$ 12 subiu."), "conta do Meta não está conectada"),
         (lambda a: a["resumo"].update(travou="O público está saturado."), "só dá para dizer com a conta do Meta"),
         (lambda a: a["leads"]["achados"].append("Ligar para o lead no 27 99999-1234."), "dado de pessoa"),
-        (lambda a: a["novos_criativos"][0].update(gancho="Receba até R$ 90 mil do INSS, garantido!"), "em anúncio de advogado"),
         (lambda a: a.update(ajustes=a["ajustes"][:3]), "precisa de 4 a 6"),
         (lambda a: a["ajustes"].__setitem__(1, copy.deepcopy(a["ajustes"][0])), "repete outro ajuste"),
         (lambda a: a["criativos"].pop(chave), "falta analisar"),
@@ -298,14 +297,6 @@ def test_filtro_da_oab_nas_frases_do_estudo():
     assert [f for f, onde in FRASES["passar_meta"] if barra(f, onde)] == []
 
 
-def test_ideias_de_anuncio_passam_no_filtro():
-    todas = dict(ideias.IDEIAS) | {"profissão": ideias.profissao("Construção civil", "Pedreiro, servente ou pintor")}
-    for nome, i in todas.items():
-        achados = [x for campo in ("gancho", "mensagem") for x in oab.validar(i[campo])]
-        achados += [x for passo in i["roteiro"] for x in oab.validar(passo) + oab.validar(passo, "imagem")]
-        assert [x for x in achados if x[0] == oab.BARRA] == [], nome
-
-
 # ------------------------------------------------------------------ imagem dos criativos
 INSTAGRAM = ('<div data-media-type="GraphVideo"><img class="EmbeddedMediaImage" alt="x" src="https://scontent.cdninstagram.com/v/t51/a.jpg?stp=1&amp;oh=2"></div>'
              '<script>{"video_url\\":\\"https:\\\\/\\\\/scontent.cdninstagram.com\\\\/v\\\\/b.mp4\\",\\"video_duration\\": 31.54}</script>')
@@ -323,7 +314,7 @@ def test_desenho_e_a_mesma_pagina_na_previa_e_no_pdf():
     a = regras.analisar(d)
     pdf, tela = desenho.desenhar(d, a, {}, False), desenho.desenhar(d, a, {}, True)
     for pagina in (pdf, tela):
-        assert "Escritório Exemplo" in pagina and "19/12" in pagina and "O advogado aprova antes de publicar" in pagina
+        assert "Escritório Exemplo" in pagina and "19/12" in pagina and "Ajustes necessários" in pagina and "Próximos criativos" not in pagina
         assert "http://" not in pagina.replace("http://www.w3.org", "") and 'src="http' not in pagina       # nada de fora: fonte e imagem embutidas
         assert not re.search(r"[\U0001F000-\U0001FAFF\u2190-\u21FF]", pagina)
         assert not re.search(r">\s*(None|nan|undefined)\s*<", pagina)
@@ -365,7 +356,7 @@ def test_a_semana_que_mudou_aparece_no_relatorio():
     c = por_id(d, "999")
     assert (c["dias_no_ar"], c["estreou"], c["situacao"]) == (4, True, "observar") and d["novidade"]["novos"]["leads"] == 60
     a = regras.analisar(d)
-    assert "cedo para julgar" in a["criativos"][c["chave"]]["por_que"] and not any("no lugar de" in x["acao"] for x in a["ajustes"])
+    assert "começo está fraco" in a["criativos"][c["chave"]]["por_que"] and not any("no lugar de" in x["acao"] for x in a["ajustes"])
     assert "estre" in calculo.fatos(d)[0]
     mais_velho = montar(antigos + [l | {"id": f"v{i}", "criado_em": l["criado_em"] - timedelta(days=6)} for i, l in enumerate(novo)] + novo)
     assert por_id(mais_velho, "999")["situacao"] == "sem_retorno"
@@ -412,6 +403,22 @@ def test_pagina_do_inlead_so_para_quem_usa():
     assert [x["nome"] for x in quiz["anuncios"]] == ["betim", "Anúncio de número final 2210208", "<b>x</b>", "Sem identificação"]
     assert {x["nome"] for x in quiz["posicoes"]} == {"Instagram Reels", "Facebook Feed"}
     pagina = desenho.desenhar(d | {"inlead": quiz}, a, {}, False)
+    assert pagina.index('class="inl') < pagina.index("Inlead, à parte") < pagina.index("pg quizpg") < pagina.index("Por que o lead não virou")      # na capa e nas métricas do começo
     assert "Leads do Inlead" in pagina and "{{ad.name}}" in pagina and "Analisar primeiro “betim”" in pagina and "<b>x</b>" not in pagina
     assert conferencia.conferir(d | {"inlead": quiz}, regras.analisar(d | {"inlead": quiz}))["problemas"] == []
     assert any("Inlead" in x["acao"] for x in regras.analisar(d | {"inlead": quiz})["ajustes"])
+
+
+def test_ponto_de_atencao_e_o_criativo_que_perde_gente_na_triagem():
+    """Dono, 28/12: muitos leads parados no SDR apontam o anúncio ruim, e o relatório mostra qual."""
+    bom = [lead(i, "111", "Moto", "Acidente de moto", dia=i % 7, nivel=2, resp=5) for i in range(30)]
+    ruim = [lead(100 + i, "222", "Mão", "Perda de dedo", dia=i % 7, nivel=1, resp=0) for i in range(30)]
+    d = montar(bom + ruim)
+    achou = calculo.pontos_de_atencao(d)
+    assert [(c["leads"], c["parados"]) for c in achou] == [(30, 30)]
+    a = regras.analisar(d)
+    pagina = desenho.desenhar(d, a, {}, False)
+    assert "Leads parados na triagem (SDR)" in pagina and "Ponto de atenção" in pagina and conferencia.conferir(d, a)["problemas"] == []
+    assert calculo.pontos_de_atencao(montar(bom)) == []
+    sozinho = montar(ruim)                                                          # um anúncio só na conta (Renata, 28/12)
+    assert calculo.pontos_de_atencao(sozinho)[0]["parados"] == 30 and "Ponto de atenção" in desenho.desenhar(sozinho, regras.analisar(sozinho), {}, False)

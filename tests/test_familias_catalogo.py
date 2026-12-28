@@ -61,6 +61,7 @@ def tipos(saida):
 # ---------------------------------------------------------------------------- família pelo slug
 @pytest.mark.parametrize("slug, familia", [
     ("auxilio-acidente", "auxilio_acidente"), ("auxilio-acidente-midia", "auxilio_acidente"),
+    ("bpc-loas-tod-v2", "bpc_infantil"),
     ("bpc-loas-autismo", "bpc_infantil"), ("bpc-loas-autismo-v2", "bpc_infantil"), ("bpc-loas-infantil", "bpc_infantil"),
     ("bpc-loas-idoso", "bpc_idoso"), ("bpc-loas-geral", "bpc_geral"), ("bpc-loas-geral-idoso", "bpc_geral"),
     ("bpc-deficiente", "bpc_geral"), ("bpc", "bpc_geral"), ("aposentadoria-especial", "previdenciario"), ("", "previdenciario"),

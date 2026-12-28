@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.relatorio_pdf.trafego import oab
-from app.relatorio_pdf.trafego.calculo import COBERTURA_BOA, DIAS_PARA_CONDENAR, MIN_CONDENAR, MIN_VOLUME, cartoes, pct
+from app.relatorio_pdf.trafego.calculo import COBERTURA_BOA, DIAS_PARA_CONDENAR, MIN_CONDENAR, MIN_VOLUME, cartoes, na_triagem, pct, pontos_de_atencao
 from app.relatorio_pdf.trafego.motivos import simples
 
 MIN_AJUSTES, MAX_AJUSTES = 4, 6
@@ -29,7 +29,6 @@ LIMITES = {
     "leads": {"texto": 280, "achado": 240},
     "publico": {"texto": 240, "achado": 220},
     "ponto": {"titulo": 80, "texto": 240},
-    "novo": {"assunto": 60, "formato": 70, "gancho": 130, "mensagem": 130, "passo": 200, "por_que": 200},
     "ajuste": {"acao": 90, "porque": 230, "como": 280, "quem": 40, "prazo": 40, "medir": 130},
     "retro": {"ajuste": 100, "texto": 200},
     "mensagem": 700,
@@ -175,6 +174,9 @@ def permitidos(d: dict[str, Any], criativo: dict[str, Any] | None = None) -> Num
             s.etapas["contratos"] |= _jeitos(pct(i["contratos"], i["n"]))
         s.par(p["respostas"], t["leads"])
         s.par(p["assinaram"], p["respostas"])
+    s.par(na_triagem(t), t["leads"], True)
+    for c in pontos_de_atencao(d):
+        s.par(c["parados"], c["leads"], True)
     if quiz := d.get("inlead"):
         for x in (quiz["total"], *quiz["anuncios"], *quiz["posicoes"]):
             _linha(s, x, quiz["total"])
@@ -344,13 +346,6 @@ def conferir(d: dict[str, Any], a: Any) -> dict[str, list[str]]:
 
     for i, x in enumerate(lista(a.get("pontos_fortes"), "pontos_fortes", 0, 5)):
         campos(x, f"pontos_fortes[{i}]", LIMITES["ponto"])
-
-    for i, x in enumerate(lista(a.get("novos_criativos"), "novos_criativos", 1, 3)):
-        onde, lim = f"novos_criativos[{i}]", LIMITES["novo"]
-        campos(x, onde, {k: lim[k] for k in ("assunto", "formato", "gancho", "mensagem", "por_que")}, livres=("formato", "gancho", "assunto", "mensagem"),
-               anuncio=("gancho", "mensagem"), opcionais=("mensagem",))
-        for j, passo in enumerate(lista(x.get("roteiro") if isinstance(x, dict) else None, f"{onde}.roteiro", 3, 5)):
-            texto(passo, f"{onde}.roteiro[{j}]", lim["passo"], None, anuncio=True)
 
     vistos: set[str] = set()
     for i, x in enumerate(lista(a.get("ajustes"), "ajustes", MIN_AJUSTES, MAX_AJUSTES)):

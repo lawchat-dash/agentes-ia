@@ -38,6 +38,7 @@ from pydantic import BaseModel
 from app.gestao.cache_curto import CacheCurto
 from app.gestao.leads_de_teste import lead_da_lawchat
 from app.gestao.rotas import TODOS, Contexto, _repo
+from app.gestao.supervisao import REABERTO, RESOLVIDO
 from app.notificacoes import NOMES_DE_EVENTO
 
 api = APIRouter(prefix="/api/central-notificacoes")
@@ -105,6 +106,11 @@ with itens as (
      and not @@TESTE_LAWCHAT@@
 )
 """
+
+# "Já resolvi" na lista "Fale agora" do Atendimento (27/12) vale como a equipe ter falado; desfeito, o pedido volta.
+_RESOLVIDO_EM = f"""(select case when a.acao = '{RESOLVIDO}' then a.criado_em end from agentesia_alteracoes a
+                      where a.tabela = 'agentesia_leads' and a.id_registro = i.id_lead and a.acao in ('{RESOLVIDO}', '{REABERTO}')
+                      order by a.criado_em desc limit 1)"""
 
 
 def _grupo(tipo: str) -> str:
@@ -280,8 +286,8 @@ async def listar(pedido: Request, desde: datetime | None = None, limite: int = Q
         _lido_ate(pool, ctx.id_usuario, id_escritorio),
         pool.fetch(
             _SQL + """ select i.*, l.id_sessao_helena as sessao,
-                              (select max(m.enviada_em) from agentesia_mensagens m
-                                where m.id_lead = i.id_lead and m.id_escritorio = $1::uuid and m.autor = 'humano') as ultima_equipe
+                              greatest((select max(m.enviada_em) from agentesia_mensagens m
+                                where m.id_lead = i.id_lead and m.id_escritorio = $1::uuid and m.autor = 'humano'), """ + _RESOLVIDO_EM + """) as ultima_equipe
                          from itens i join agentesia_leads l on l.id = i.id_lead
                         where i.momento is not null order by i.momento desc limit $5""",
             *params, limite),
@@ -295,6 +301,7 @@ async def listar(pedido: Request, desde: datetime | None = None, limite: int = Q
                     where (i.tipo = any($5::text[]) or i.tipo like 'sinal\\_%')
                       and not exists (select 1 from agentesia_mensagens m where m.id_lead = i.id_lead
                                          and m.id_escritorio = $1::uuid and m.autor = 'humano' and m.enviada_em >= i.momento)
+                      and coalesce(""" + _RESOLVIDO_EM + """, '-infinity') < i.momento
                     order by i.momento desc limit $6""", *params, sorted(PEDEM_ACAO), PRECISAM_MAX)
     base_nao_lidas = lido or sem_leitura
 
