@@ -216,10 +216,11 @@ def conferir_retorno(criado: dict[str, Any]) -> tuple[dict[str, str], list[str]]
     divergencias = []
     if not criado.get("id"):
         divergencias.append("o retorno não tem id do painel")
-    if len(passos) != 6:
-        divergencias.append(f"o retorno tem {len(passos)} etapas (esperadas 6)")
+    esperadas = len(painel_crm_padrao.TITULOS_DAS_ETAPAS)
+    if len(passos) != esperadas:
+        divergencias.append(f"o retorno tem {len(passos)} etapas (esperadas {esperadas})")
     titulos = [p.get("title") if isinstance(p, dict) else None for p in passos]
-    if len(passos) == 6 and titulos != painel_crm_padrao.TITULOS_DAS_ETAPAS:
+    if len(passos) == esperadas and titulos != painel_crm_padrao.TITULOS_DAS_ETAPAS:
         divergencias.append("os títulos das etapas não são os esperados")
     mapa = {tipo: str(p["id"]) for tipo, p in zip(painel_crm_padrao.TIPOS_NA_ORDEM, passos)
             if isinstance(p, dict) and p.get("id")}

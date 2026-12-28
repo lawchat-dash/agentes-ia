@@ -1378,6 +1378,11 @@ class Atendimento:
                 await conciliar()
             except Exception:
                 log.exception("falha ao conciliar a etiqueta de IA pausada")
+            if conciliar_card := getattr(self.repo, "conciliar_analise_manual", None):
+                try:                                     # card na etapa "Análise Manual" x lead em análise (dono, 27/12)
+                    await conciliar_card()
+                except Exception:
+                    log.exception("falha ao conciliar a etapa Análise Manual")
         retomados = 0
         for id_lead, quando in await self.repo.leads_aguardando():
             tarefa = self._esperas.get(id_lead)
@@ -1994,6 +1999,11 @@ class Atendimento:
             passos.append(seguro("nota_dados_contrato", self._nota_dados_contrato(escritorio, agente, lead, saida)))
         with tempos.passo("pos_envio"):
             await _em_paralelo(*passos)              # cada um já se protege; no máximo 3 ao mesmo tempo
+        if (modo != "laboratorio" and saida.estado_lead == "pausado" and lead.estado == "ativo"
+                and (para_analise := getattr(self.repo, "card_para_analise_manual", None))):
+            # Dono, 27/12: o card também vai para a etapa "Análise Manual". Depois dos outros passos: se a etapa trocou
+            # neste mesmo turno, o card passa por ela e termina em Análise Manual (a fila segue a ordem de criação).
+            await seguro("card_analise_manual", para_analise(lead.id))
         await self._insistir(lambda: self._fechar(id_turno, saida, saida.situacao, saida.motivo))
         return saida, False
 

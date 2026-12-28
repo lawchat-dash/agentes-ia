@@ -31,6 +31,8 @@ A cada AGENTESIA_VIGIA_INTERVALO_MIN (padrão 10) minutos, com uma trava no banc
    tem de ficar com follow-up agendado.
 6. Contrato mandado pela equipe: o link da ZapSign que a equipe colou no chat foi assinado? (app/contrato/links_da_equipe.py;
    dono, 20/12). A cada AGENTESIA_LINKS_EQUIPE_MIN minutos (padrão 60; 0 desliga).
+7. Etapa "Análise Manual" do CRM (app/analise_manual.py; dono, 27/12): conta sem a etapa ligada (acha pelo nome e liga; senão, 1 aviso por semana) e leads em
+   análise há mais de 24 h sem fala da equipe (1 aviso por dia e por conta). Só para a LawChat.
 """
 
 from __future__ import annotations
@@ -78,7 +80,8 @@ async def rodar_se_for_hora(pool: Any) -> dict[str, int] | None:
 
 async def rodar(pool: Any) -> dict[str, int] | None:
     feito = {"modelos_de_contrato_excluidos": 0, "contratos_da_equipe_conferindo": 0, "followups_recuperados": 0, "followups_depois_da_equipe": 0, "cadencias_retomadas": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
-             "leads_retomados": 0, "avisos_ia_em_falha": 0, "avisos_followup_atrasado": 0}
+             "leads_retomados": 0, "avisos_ia_em_falha": 0, "avisos_followup_atrasado": 0,
+             "avisos_sem_analise_manual": 0, "avisos_analise_esperando": 0}
     tamanho = getattr(pool, "get_max_size", None)
     if callable(tamanho) and tamanho() < 2:
         # Pool de 1 conexão (teste, servidor local): a trava ocuparia a única conexão e cada varredura esperaria por
@@ -95,15 +98,19 @@ async def rodar(pool: Any) -> dict[str, int] | None:
 
 
 def _so_banco() -> list[tuple[str, Any]]:
+    from app import analise_manual
     return [("followups_recuperados", followup_ausente), ("followups_depois_da_equipe", followup_depois_da_equipe),
             ("cadencias_retomadas", cadencia_interrompida), ("avisos_followup_desligado", followup_desligado),
             ("avisos_sem_webhook", escritorio_sem_webhook), ("leads_retomados", lead_sem_resposta),
-            ("avisos_ia_em_falha", ia_falhando), ("avisos_followup_atrasado", followup_atrasado)]
+            ("avisos_ia_em_falha", ia_falhando), ("avisos_followup_atrasado", followup_atrasado),
+            ("avisos_analise_esperando", analise_manual.leads_esperando)]
 
 
 def _com_rede() -> list[tuple[str, Any]]:
+    from app import analise_manual
     return [("webhooks_conferidos", webhooks_ligados), ("modelos_de_contrato_excluidos", modelos_de_contrato),
-            ("contratos_da_equipe_conferindo", contratos_da_equipe)]
+            ("contratos_da_equipe_conferindo", contratos_da_equipe),
+            ("avisos_sem_analise_manual", analise_manual.contas_sem_etapa)]
 
 
 async def _varrer(pool: Any, feito: dict[str, int], varreduras: list[tuple[str, Any]]) -> dict[str, int]:
