@@ -157,6 +157,8 @@ const nLeads = (n: number) => `${n} ${n === 1 ? "lead" : "leads"}`;
 const semPais = (t: string | null) => formatarTelefone(t).replace(/^\+55 /, "");
 const quem = (l: Pessoa) => (l.nome !== "Sem nome" ? l.nome : semPais(l.telefone) || l.nome);
 const primeiroNome = (l: Pessoa) => (l.nome !== "Sem nome" ? l.nome.trim().split(/\s+/)[0] : quem(l));
+/** "Dra. Ana Souza" vira "Dra. Ana": só o título não diz quem é. */
+const nomeCurto = (n: string) => n.trim().match(/^(?:(?:dra?|sra?|adv)\.?\s+)?\S+/i)?.[0] ?? n;
 const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 /** A pessoa casa com a busca? `termo` já vem sem acento. */
 function casa(l: Pessoa, termo: string): boolean {
@@ -253,8 +255,9 @@ const CHAVE_PAINEL = "lc-supervisao:painel";       // "dia|painel" que ficou abe
 const DEITADO = "(max-width: 700px)";              // celular: o trilho vira uma faixa em cima da conversa
 // O painel já vem aberto: só divide a tela com a conversa quando sobra espaço para ela. Abaixo disso abre por cima e sai
 // sozinho quando a pessoa abre a conversa (no lugar dele fica a faixa com o que fazer e quem é a próxima).
-// 1440: com o painel ao lado, a Central ainda fica com 960 px; com menos que isso ela vira tela de celular.
-const CABE_AO_LADO = "(min-width: 1440px)";
+// 1364 (notebook comum): com o painel ao lado, a Central fica com 940 px, o mesmo de antes em 1440 com o painel largo; com menos
+// que isso ela vira tela de celular.
+const CABE_AO_LADO = "(min-width: 1364px)";
 
 function painelInicial(atual: Tela, encaixado: boolean): Painel | null {
   if (atual === "tempo") return null;
@@ -897,7 +900,7 @@ function PainelEquipe({ sup, leadAberto, abrir, ...vista }: Vista & { sup: Super
   const outras = useOutrasConversas(termo, naLista);
   return (
     <Moldura titulo="Com a equipe" {...vista}>
-      <Pilulas itens={pessoas.map(([p, n], i) => ({ id: p, rotulo: p === "Você" || p.startsWith("Sem") || p.startsWith("Outra") ? p : p.split(" ")[0], n, classe: `sup-p${i % 6}` }))} escolhida={filtro} escolher={setPessoa} />
+      <Pilulas itens={pessoas.map(([p, n], i) => ({ id: p, rotulo: p === "Você" || p.startsWith("Sem") || p.startsWith("Outra") || pessoas.some(([o]) => o !== p && nomeCurto(o) === nomeCurto(p)) ? p : nomeCurto(p), n, classe: `sup-p${i % 6}` }))} escolhida={filtro} escolher={setPessoa} />
       <Busca valor={busca} mudar={setBusca} />
       <div className="aov-mon-lista" onScroll={aoRolar}>
         <SemAtualizar sup={sup} />
@@ -909,7 +912,7 @@ function PainelEquipe({ sup, leadAberto, abrir, ...vista }: Vista & { sup: Super
           const quando = haQuanto(l.ultima_em ?? null, agora), parou = l.ultimo_autor === "humano" && agora - new Date(l.ultima_em ?? agora).getTime() > 86_400_000;
           return (
             <CartaoLead key={l.id} l={doCartao(l)} ordem={i} etapa={etapaDe(l)} botao={l.id === leadAberto ? "Abrir de novo" : "Abrir conversa"} aberto={l.id === leadAberto} alerta={!!l.espera_desde} aoAbrir={() => abrir(l)}
-              etiquetas={<span className="aov-tag t-equipe">{l.com_voce || l.atendente || l.alguem_pegou ? `Com ${l.com_voce ? "você" : l.atendente?.split(" ")[0] ?? "a equipe"}` : "Com a equipe"}</span>}
+              etiquetas={<span className="aov-tag t-equipe">{l.com_voce || l.atendente || l.alguem_pegou ? `Com ${l.com_voce ? "você" : l.atendente ? nomeCurto(l.atendente) : "a equipe"}` : "Com a equipe"}</span>}
               rodape={l.ultimo_autor === "humano" ? `Equipe respondeu ${quando}` : l.ultimo_autor === "ia" ? `IA respondeu ${quando}` : `Lead respondeu ${quando}`}>
               {l.espera_desde ? <p className="aov-cartao-recado tom-alerta"><Clock3 size={13} />Lead sem resposta {haQuanto(l.espera_desde, agora)}</p>
                 : parou && <p className="aov-cartao-recado tom-neutro"><Clock3 size={13} />O lead não respondeu: chame de novo</p>}

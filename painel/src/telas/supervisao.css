@@ -68,8 +68,8 @@
   color: #fff; background: #d92d20; box-shadow: 0 0 0 2px var(--surface); }
 
 /* a coluna dos leads é estreita e com texto pequeno: quem manda na tela é a conversa ao lado (dono, 28/12) */
-.aov-pop-lado.compacto { width: min(312px, calc(100vw - 100px)); }
-.aov-encaixe.compacto.aberto { width: 327px; }
+.aov-pop-lado.compacto { width: min(304px, calc(100vw - 100px)); }
+.aov-encaixe.compacto.aberto { width: 319px; }
 .compacto .aov-pop-lado-topo { padding: 9px 8px 7px 12px; }
 .compacto .aov-pop-lado-topo b { font-size: 14px; }
 .compacto .aov-score { margin: 0 10px 8px; padding: 6px 9px; gap: 2px 8px; border-radius: 10px; }
