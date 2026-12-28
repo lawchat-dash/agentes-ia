@@ -51,7 +51,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .lig { min-height: 36px; padding: 0 10px; border-radius: 9px; font-weight: 600; font-size: 13px; color: var(--ink-2); transition: background-color .15s; }
 .lig:not(:disabled):hover { background: var(--surface-3); color: var(--ink); }
 
-.ficha { margin-top: 20px; animation: subir .36s var(--ease-out) both; }
+.ficha { margin-top: 20px; }
 .quem { display: flex; align-items: center; gap: 14px; padding: 0 4px; }
 .letra {
   width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font-weight: 700; font-size: 18px;
@@ -71,21 +71,34 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .luz { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--desligado); }
 .luz.bom { background: var(--brand); } .luz.atencao { background: #E0860F; } .luz.ruim { background: #D9442D; }
 .luz.piscando { animation: piscar .8s ease-in-out infinite alternate; }
+.luz.viva { position: relative; }                    /* a IA ligada respira: a única coisa que se mexe com a tela parada */
+.luz.viva::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: onda 2.6s var(--ease-out) infinite; }
 
 .titulo { margin: 20px 4px 8px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
-.andares { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-3); }
+.andares { isolation: isolate; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-3); }
 .andares li { flex: 1 1 auto; }
-.andar { width: 100%; min-height: 36px; padding: 6px 11px; border-radius: 10px; font-size: 13px; color: var(--ink-2); white-space: nowrap; transition: background-color .15s, color .15s; }
+.andar { position: relative; width: 100%; min-height: 36px; padding: 6px 11px; border-radius: 10px; font-size: 13px; color: var(--ink-2); white-space: nowrap; transition: background-color .15s, color .25s; }
 .andar:not(:disabled):hover { background: var(--surface); color: var(--ink); }
-.andar[aria-current] { background: var(--ink); color: #fff; font-weight: 600; }
+.andar[aria-current] { color: #fff; font-weight: 600; }
+/* O fundo escuro mora atrás de todas as etapas: ao mudar, ele desliza da antiga para a nova. */
+.andar[aria-current]::before { content: ""; position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 100%; border-radius: inherit; background: var(--ink); }
 .andares .fora { margin-left: 5px; padding-left: 9px; border-left: 1px solid var(--line-2); }
-.fora .andar[aria-current] { background: var(--bad); }
+.fora .andar[aria-current]::before { background: var(--bad); }
 
 /* Comandos: uma linha por assunto, com o que faz, como está agora e só os botões que valem neste momento. */
-.linhas-cmd { border: 1.5px solid var(--line); border-radius: var(--r-lg); overflow: hidden; animation: subir .4s var(--ease-out) backwards; }
+.linhas-cmd { border: 1.5px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .cmd { display: grid; grid-template-columns: 40px minmax(0, 1fr) 180px 242px; gap: 14px; align-items: center; padding: 10px 12px 10px 14px; transition: background-color .15s; }
 .cmd + .cmd { border-top: 1px solid var(--line); }
 .cmd:hover { background: var(--surface-2); }
+.cmd:hover .anel { transform: scale(1.06); }
+/* O que mudou fica marcado de verde e apaga devagar. Com o pop-up aberto por cima, espera ele fechar para dar para ver. */
+.mudou { animation: marca-verde 1.5s ease-out; }
+.mudou .agora span { animation: trocar .4s var(--ease-out) backwards; }
+body:has(dialog[open]) :is(.mudou, .mudou .agora span) { animation-play-state: paused; }
+/* A entrada, uma vez só, de cima para baixo. */
+.entrando > * { animation: subir .42s var(--ease-out) backwards; }
+.entrando > :nth-child(2) { animation-delay: .05s; } .entrando > nav { animation-delay: .1s; } .entrando > nav ~ * { animation-delay: .15s; } .entrando > .linhas-cmd ~ * { animation-delay: .3s; }
+.entrando .cmd { animation: subir .4s var(--ease-out) calc(.17s + var(--i, 0) * 45ms) backwards; }
 .cmd .anel { width: 40px; height: 40px; } .cmd .anel svg { width: 20px; height: 20px; }
 .cmd h3 { font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
 .cmd .faz { color: var(--ink-3); font-size: 13px; line-height: 1.35; }
@@ -97,7 +110,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .bolas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .bola {
   display: flex; align-items: center; gap: 13px; min-width: 0; padding: 14px; text-align: left; border: 1.5px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
-  transition: border-color .18s, box-shadow .2s, transform .18s; animation: subir .4s var(--ease-out) calc(var(--i, 0) * 35ms) backwards;
+  transition: border-color .18s, box-shadow .2s, transform .18s;
 }
 .bola:hover { border-color: var(--line-2); box-shadow: var(--sombra); transform: translateY(-2px); }
 .bola:active { transform: scale(.985); }
@@ -120,10 +133,20 @@ dialog {
   width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); padding: 0; border: 0;
   border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 60px -24px rgba(30, 41, 59, .5); overflow: hidden;
 }
+/* Abre subindo e fecha descendo, mais rápido na saída. */
+dialog, dialog::backdrop { opacity: 0; transition: opacity .16s ease-in, transform .16s ease-in, display .16s allow-discrete, overlay .16s allow-discrete; }
+dialog { transform: translateY(8px) scale(.98); }
 dialog::backdrop { background: rgb(12 24 17 / .42); }
-dialog[open] { display: flex; flex-direction: column; }
-dialog.abrindo { animation: saltar .24s var(--ease-out); }
-dialog.abrindo::backdrop { animation: surgir .24s ease-out; }
+dialog[open] { display: flex; flex-direction: column; transform: none; }
+dialog[open], dialog[open]::backdrop { opacity: 1; transition-duration: .28s; transition-timing-function: var(--ease-out); }
+@starting-style {
+  dialog[open], dialog[open]::backdrop { opacity: 0; }
+  dialog[open] { transform: translateY(16px) scale(.965); }
+}
+dialog:not([open]) { pointer-events: none; }
+dialog.crescendo .corpo { overflow-y: hidden; }
+.corpo > *, #campos > * { animation: surgir .26s ease-out; }
+.falha > * { animation: trocar .26s var(--ease-out); }
 .cabeca { flex: none; display: grid; grid-template-columns: auto 1fr auto; gap: 13px; align-items: center; padding: 16px 12px 14px 18px; border-bottom: 1px solid var(--line); }
 .cabeca h2 { font-size: 18px; font-weight: 700; line-height: 1.2; }
 .cabeca h2:focus { outline: none; }                  /* recebe o foco só para o leitor de tela dizer onde está */
@@ -212,12 +235,14 @@ input[type="datetime-local"].caixa { max-width: 270px; }
 
 .feito { display: grid; justify-items: center; text-align: center; gap: 4px; padding-top: 8px; color: var(--ink-2); }
 .feito .anel { width: 56px; height: 56px; margin-bottom: 10px; background: var(--brand-700); color: #fff; animation: marcar .45s var(--ease-spring) both; }
-.feito .anel svg { width: 26px; height: 26px; }
+.feito .anel svg { width: 26px; height: 26px; stroke-dasharray: 20; animation: riscar .34s ease-out .2s backwards; }
+.feito h3, .feito p { animation: subir .36s var(--ease-out) .14s backwards; }
 .feito h3 { font-size: 19px; font-weight: 700; letter-spacing: -.025em; color: var(--ink); margin: 0; }
 .andamento { padding: 13px 15px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); font-size: 14px; }
 .andamento > div:first-child { display: flex; align-items: center; gap: 10px; }
 .andamento > p { color: var(--ink-3); margin: 3px 0 0 18px; }
 .andamento .falas { margin-top: 12px; }
+.andamento > * { animation: trocar .3s var(--ease-out); }
 .andamento .fala { justify-self: stretch; max-width: none; }
 
 /* ---------------------------------------------------------------- entrada e avisos de tela inteira */
@@ -230,14 +255,17 @@ input[type="datetime-local"].caixa { max-width: 270px; }
 .cartao form { display: grid; gap: 15px; }
 .cartao .marcar { border: 0; padding: 0; align-items: center; }
 .cartao .acao { width: 100%; min-height: 48px; font-size: 15px; }
-.osso { border-radius: 9px; background: var(--surface-3); animation: piscar .8s ease-in-out infinite alternate; }
-.osso.t { height: 26px; width: 74%; } .osso.l { height: 15px; width: 52%; } .osso.g { height: 74px; }
+.osso { border-radius: 9px; background: var(--surface-3); animation: piscar .9s ease-in-out calc(var(--i, 0) * 90ms) infinite alternate; }
+.osso.t { height: 26px; width: 74%; } .osso.l { height: 15px; width: 52%; } .osso.g { height: 74px; border-radius: var(--r-lg); }
 .ossos { display: grid; gap: 12px; }
 .painel[aria-busy] .ficha .ossos { max-width: 420px; padding: 4px; }
-.painel[aria-busy] .bolas { margin-top: 24px; }
+.painel[aria-busy] > .ossos { margin-top: 24px; }
 
 @keyframes subir { from { opacity: 0; transform: translateY(10px); } }
-@keyframes saltar { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+@keyframes trocar { from { opacity: 0; transform: translateY(5px); } }
+@keyframes marca-verde { from { background-color: #D3EEDC; } }
+@keyframes onda { from { opacity: .5; } 70%, to { opacity: 0; transform: scale(2.6); } }
+@keyframes riscar { from { stroke-dashoffset: 20; } }
 @keyframes surgir { from { opacity: 0; } }
 @keyframes marcar { from { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } }
 @keyframes piscar { from { opacity: .45; } }
@@ -318,6 +346,7 @@ function pintar(no, cor) {
 }
 const anel = (nome) => el('span', { class: 'anel' }, icone(nome));
 const marca = () => el('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'L', el('b', {}, '.'));
+const semMovimento = matchMedia('(prefers-reduced-motion: reduce)');
 const espera = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 function chaveNova() {
   const b = crypto.getRandomValues(new Uint8Array(16));
@@ -432,7 +461,11 @@ const topo = (...direita) => el('header', { class: 'top' }, marca(),
 function telaCarregando() {
   tela.replaceChildren(el('main', { class: 'painel', 'aria-busy': 'true' }, topo(),
     el('section', { class: 'ficha', 'aria-label': 'Abrindo o lead' }, el('div', { class: 'ossos' }, el('div', { class: 'osso t' }), el('div', { class: 'osso l' }))),
-    el('div', { class: 'bolas' }, Array.from({ length: 4 }, () => el('div', { class: 'osso g' })))));
+    el('div', { class: 'ossos' }, Array.from({ length: 4 }, (_, i) => {
+      const osso = el('div', { class: 'osso g' });
+      osso.style.setProperty('--i', i);
+      return osso;
+    }))));
 }
 
 // ------------------------------------------------------------------ o painel
@@ -468,7 +501,9 @@ function desenharPainel() {
   const { lead, funcoes, etapas } = painel;
   atualizadoEm = Date.now();
   const ids = JSON.stringify([funcoes.map((f) => f.id), etapas.map((e) => e.codigo), lead.id]);
-  if (tela.firstChild?.dataset?.ids !== ids) montarPainel(ids);
+  const nova = tela.firstChild?.dataset?.ids !== ids;
+  if (nova) montarPainel(ids);
+  const antes = nova ? null : estados(), etapaAntes = nova ? null : document.querySelector('.andar[aria-current]');
   // Só troca o que muda: o foco e as luzes ficam onde estão.
   document.getElementById('visor').replaceChildren(...visorDoLead());
   for (const f of funcoes) {
@@ -480,23 +515,38 @@ function desenharPainel() {
   const focado = document.activeElement?.dataset?.funcao;
   document.getElementById('comandos').replaceChildren(...linhasDeComando().map(linhaDeComando));
   if (focado) document.querySelector(`#comandos [data-funcao="${focado}"]`)?.focus();
+  if (antes) for (const [chave, no] of estados()) if (antes.has(chave) && antes.get(chave).dataset.estado !== no.dataset.estado) mudancas.add(chave);
+  for (const [chave, no] of estados()) no.classList.toggle('mudou', mudancas.has(chave));
+  if (!popup.open) mudancas.clear();                       // com o pop-up aberto, a marca espera ele fechar
   for (const [codigo, no] of andares) {
     const atual = etapas.some((e) => e.codigo === codigo && e.atual);
     no.disabled = atual;
     no.title = atual ? 'Etapa atual' : `Mudar para ${no.textContent}`;
     if (atual) no.setAttribute('aria-current', 'step'); else no.removeAttribute('aria-current');
   }
+  deslizar(etapaAntes, document.querySelector('.andar[aria-current]'));
+}
+
+const mudancas = new Set();                                // o que mudou desde o último desenho, para marcar na tela
+const estados = () => new Map([...document.querySelectorAll('[data-chave]')].map((no) => [no.dataset.chave, no]));
+let deslizando = null;
+function deslizar(de, para) {                              // o fundo da etapa sai da antiga e chega na nova
+  if (!de || !para || de === para || semMovimento.matches) return;
+  const a = de.getBoundingClientRect(), b = para.getBoundingClientRect();
+  deslizando = para.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)`, width: a.width + 'px', height: a.height + 'px' },
+    { transform: 'none', width: b.width + 'px', height: b.height + 'px' }], { duration: 460, easing: 'cubic-bezier(.22, 1, .36, 1)', pseudoElement: '::before' });
+  if (popup.open) deslizando.pause();
 }
 
 function visorDoLead() {
   const { lead, escritorio } = painel;
   const fala = !lead.ultima ? ['', 'Ainda não escreveu', '']
     : lead.esperando ? ['atencao', 'Esperando resposta', `Escreveu ${faz(lead.ultima)}`] : ['bom', 'Respondido', `Escreveu ${faz(lead.ultima)}`];
-  const sinal = (tom, texto, detalhe, dito) => el('li', { class: tom }, el('i', { class: 'luz ' + tom }), el('b', {}, texto),
+  const sinal = (chave, tom, texto, detalhe, dito) => el('li', { class: tom, 'data-chave': chave, 'data-estado': texto }, el('i', { class: `luz ${tom}${chave === 'ia' && tom === 'bom' ? ' viva' : ''}` }), el('b', {}, texto),
     detalhe && el('span', {}, detalhe), dito && el('span', { class: 'dito' }, `“${dito}”`));
   return [el('div', { class: 'quem' }, el('span', { class: 'letra', 'aria-hidden': 'true' }, (lead.nome.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase()),
       el('div', {}, el('h1', {}, lead.nome), el('p', {}, `${lead.telefone} · agente ${lead.agente} · ${escritorio}`))),
-    el('ul', { class: 'sinais' }, sinal(lead.ia_tom, `IA ${lead.ia[0].toLowerCase()}${lead.ia.slice(1)}`, lead.ia_motivo), sinal(...fala, lead.fala))];
+    el('ul', { class: 'sinais' }, sinal('ia', lead.ia_tom, `IA ${lead.ia[0].toLowerCase()}${lead.ia.slice(1)}`, lead.ia_motivo), sinal('fala', ...fala, lead.fala))];
 }
 
 // Ligar e desligar são o mesmo assunto, e marcar e cancelar também: cada par vira uma linha, com o botão que vale agora.
@@ -522,32 +572,33 @@ function linhasDeComando() {
   }
   return linhas;
 }
-function linhaDeComando(l) {
-  return pintar(el('li', { class: 'cmd' }, anel(l.icone), el('div', {}, el('h3', {}, l.nome), el('p', { class: 'faz' }, l.frase)),
+function linhaDeComando(l, i) {
+  const linha = pintar(el('li', { class: 'cmd', 'data-chave': 'cmd ' + l.nome, 'data-estado': l.agora }, anel(l.icone), el('div', {}, el('h3', {}, l.nome), el('p', { class: 'faz' }, l.frase)),
     el('p', { class: 'agora ' + l.tom }, l.agora && el('i', { class: 'luz ' + l.tom }), el('span', {}, l.agora)),
     el('div', { class: 'acoes' }, l.botoes.filter(Boolean).map(([f, texto, principal]) => el('button', { class: 'acao' + (principal ? '' : ' outra'),
       type: 'button', title: f.frase, 'data-funcao': f.id, 'aria-label': texto === f.nome ? null : `${texto}: ${f.nome}`,
-      onclick: () => abrirFuncao(f.id, {}, true) }, texto)))), l.cor);
+      onclick: () => abrirFuncao(f.id, {}) }, texto)))), l.cor);
+  linha.style.setProperty('--i', i);
+  return linha;
 }
 
 function montarPainel(ids) {
   const { funcoes, etapas, usuario } = painel;
   bolas = new Map();
-  funcoes.filter((f) => f.consulta).forEach((f, i) => {
-    const bola = pintar(el('button', { class: 'bola', type: 'button', title: f.frase, onclick: () => abrirFuncao(f.id, {}, bola.firstChild) },
+  funcoes.filter((f) => f.consulta).forEach((f) => {
+    const bola = pintar(el('button', { class: 'bola', type: 'button', title: f.frase, onclick: () => abrirFuncao(f.id, {}) },
       anel(f.icone), el('span', { class: 'tx' }, el('span', { class: 'nome' }, f.nome), el('span', { class: 'legenda' }))), f.cor);
-    bola.style.setProperty('--i', i);
     bolas.set(f.id, bola);
   });
   // As etapas na ordem do funil; o desqualificado fica separado, no fim.
   andares = new Map();
   const andar = (e) => {
-    const no = el('button', { class: 'andar', type: 'button', onclick: () => abrirFuncao('mudar_etapa', { etapa: e.codigo }, no) }, e.nome);
+    const no = el('button', { class: 'andar', type: 'button', onclick: () => abrirFuncao('mudar_etapa', { etapa: e.codigo }) }, e.nome);
     andares.set(e.codigo, no);
     return el('li', { class: e.codigo === 'desqualificado' ? 'fora' : '' }, no);
   };
   const funil = [...etapas].sort((a, b) => (a.codigo === 'desqualificado') - (b.codigo === 'desqualificado'));
-  const principal = el('main', { class: 'painel' },
+  const principal = el('main', { class: 'painel entrando' },
     topo(el('div', { class: 'pessoa' }, el('span', {}, usuario),
       el('button', { class: 'lig', type: 'button', onclick: async ({ target }) => {
         target.disabled = true; target.textContent = 'Atualizando…';
@@ -562,6 +613,7 @@ function montarPainel(ids) {
     el('p', { id: 'recado', role: 'status' }));
   principal.dataset.ids = ids;
   tela.replaceChildren(principal);
+  setTimeout(() => principal.classList.remove('entrando'), 1000);          // atualizar não repete a entrada
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - atualizadoEm > 30000 && !popup.open) atualizar(); });
@@ -569,7 +621,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && Da
 // ------------------------------------------------------------------ o pop-up
 let aberto = null;                                         // a função aberta: dados preenchidos, prévia, resultado
 
-function abrirFuncao(id, dados, origem) {
+function abrirFuncao(id, dados) {
   const f = painel?.funcoes.find((x) => x.id === id);
   if (!f) return;
   clearTimeout(aberto?.relogio);
@@ -585,15 +637,11 @@ function abrirFuncao(id, dados, origem) {
       el('button', { class: 'fechar', type: 'button', 'aria-label': 'Fechar', onclick: () => popup.close() }, icone('fechar'))),
     a.corpo, a.falha, a.rodape);
   desenhar();
-  if (!popup.open) {
-    popup.showModal();
-    if (origem) popup.classList.add('abrindo');
-  }
+  if (!popup.open) popup.showModal();
   popup.querySelector('h2').focus();
   pedirPrevia();
 }
-popup.addEventListener('animationend', () => popup.classList.remove('abrindo'));
-popup.addEventListener('close', () => { clearTimeout(aberto?.relogio); aberto = null; if (Date.now() - atualizadoEm > 15000) atualizar(); });
+popup.addEventListener('close', () => { clearTimeout(aberto?.relogio); aberto = null; mudancas.clear(); deslizando?.play(); deslizando = null; if (Date.now() - atualizadoEm > 15000) atualizar(); });
 popup.addEventListener('click', (e) => { if (e.target === popup && !aberto?.enviando && !aberto?.dados.texto) popup.close(); });
 
 async function pedirPrevia(erro) {
@@ -668,12 +716,24 @@ const falas = (lista) => el('div', { class: 'falas' }, lista.map((f) => el('div'
   el('small', {}, `${f.nome}, ${f.quando}${f.falhou ? ' (não foi entregue)' : ''}`), el('p', {}, f.texto))));
 const linhas = (lista) => el('dl', { class: 'linhas' }, lista.map((i) => el('div', {}, el('dt', {}, i.rotulo), el('dd', { class: i.tom }, i.valor))));
 
+// O pop-up cresce e encolhe até o tamanho do que entrou, em vez de pular.
+let crescendo = null;
 function desenhar() {
+  const antes = popup.open ? popup.offsetHeight : 0;
+  crescendo?.cancel();
+  preencher();
+  const depois = popup.offsetHeight;
+  if (!antes || semMovimento.matches || Math.abs(depois - antes) < 6) return;
+  popup.classList.add('crescendo');
+  const esta = crescendo = popup.animate([{ height: antes + 'px' }, { height: depois + 'px' }], { duration: 280, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+  esta.onfinish = esta.oncancel = () => { if (crescendo === esta || !crescendo) { popup.classList.remove('crescendo'); crescendo = null; } };
+}
+function preencher() {
   const a = aberto, q = a.quadro;
   a.corpo.classList.toggle('calculando', a.calculando && !!q);
   a.corpo.setAttribute('aria-busy', String(a.calculando || !!a.enviando));
   a.falha.replaceChildren(...(a.erro ? [nota(a.erro, 'ruim')] : []));
-  if (a.feito) a.corpo.replaceChildren(...resultado(a));
+  if (a.feito) resultado(a);
   else if (!q) a.corpo.replaceChildren(...(a.calculando ? [el('div', { class: 'ossos' }, el('div', { class: 'osso l' }), el('div', { class: 'osso g' }), el('div', { class: 'osso t' }))] : []));
   else {
     if (!a.partes) {
@@ -694,20 +754,24 @@ function desenhar() {
   desenharRodape();
 }
 
+// O resultado entra uma vez; depois só o acompanhamento é redesenhado, e só quando a IA muda de passo.
 function resultado(a) {
   const { feito, andamento } = a;
-  const partes = [el('div', { class: 'feito', role: 'status' }, anel('certo'), el('h3', {}, feito.titulo),
-    feito.texto && !andamento?.fim && el('p', {}, feito.texto))];
-  if (feito.linhas.length) partes.push(linhas(feito.linhas));
-  if (feito.acompanhar) {
-    const s = andamento || { titulo: 'Na fila da IA', texto: '', falas: [], fase: 'fila' };
-    const tom = { erro: 'ruim', respondeu: 'bom' }[s.fase] || 'atencao';
-    partes.push(el('div', { class: 'andamento', role: 'status' },
-      el('div', {}, el('i', { class: `luz ${tom}${s.fim ? '' : ' piscando'}` }), el('b', {}, s.demorou ? 'Está demorando mais que o normal' : s.titulo)),
-      s.demorou ? el('p', {}, 'Confira a conversa antes de pedir de novo.') : s.texto && el('p', {}, s.texto),
-      s.falas.length > 0 && falas(s.falas)));
+  if (!a.pronto) {
+    a.pronto = { texto: feito.texto && el('p', {}, feito.texto), quadro: feito.acompanhar && el('div', { class: 'andamento', role: 'status' }), como: '' };
+    a.corpo.replaceChildren(...[el('div', { class: 'feito', role: 'status' }, anel('certo'), el('h3', {}, feito.titulo), a.pronto.texto),
+      feito.linhas.length > 0 && linhas(feito.linhas), a.pronto.quadro].filter(Boolean));
   }
-  return partes;
+  if (a.pronto.texto) a.pronto.texto.hidden = !!andamento?.fim;
+  if (!a.pronto.quadro) return;
+  const s = andamento || { titulo: 'Na fila da IA', texto: '', falas: [], fase: 'fila' }, como = JSON.stringify(s);
+  if (como === a.pronto.como) return;
+  a.pronto.como = como;
+  const tom = { erro: 'ruim', respondeu: 'bom' }[s.fase] || 'atencao';
+  a.pronto.quadro.replaceChildren(...[
+    el('div', {}, el('i', { class: `luz ${tom}${s.fim ? '' : ' piscando'}` }), el('b', {}, s.demorou ? 'Está demorando mais que o normal' : s.titulo)),
+    s.demorou ? el('p', {}, 'Confira a conversa antes de pedir de novo.') : s.texto && el('p', {}, s.texto),
+    s.falas.length > 0 && falas(s.falas)].filter(Boolean));
 }
 
 function desenharRodape() {
