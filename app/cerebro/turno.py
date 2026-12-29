@@ -9199,6 +9199,8 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
     if etapa in ("contratos", "assinatura"):
         linhas.append(situacoes.linha_copia_do_contrato(entrada.novas))
     linhas.append(situacoes.linha_quer_gente(entrada.novas))
+    if etapa == "sdr" and familia == "auxilio_acidente":
+        linhas.append(situacoes.linha_outro_assunto(entrada.historico, entrada.novas))
     if situacoes.aceitou_por_texto(entrada.historico, entrada.novas):
         linhas.append(situacoes.LINHA_POR_TEXTO)
     if etapa in ("sdr", "periododegraca", "closer", "contratos"):       # causas de 24/12
