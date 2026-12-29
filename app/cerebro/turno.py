@@ -1651,6 +1651,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     nao_entendeu = _nao_entendeu(entrada)
     if not linha_outro and notificacoes and _duvida_que_voltou(entrada):
         linhas.append("\n" + LINHA_DUVIDA_QUE_VOLTOU)
+    elif nao_entendeu and _so_nao_pode_ouvir(entrada):
+        linhas.append("\n" + _linha_por_escrito(entrada))
     elif nao_entendeu and not linha_outro:
         linhas.append("\n" + (LINHA_NAO_ENTENDEU if _PERGUNTA_SE_ENTENDEU.search(normalizar_texto(
             _ultima_pergunta(entrada.historico or []) or "")) else LINHA_NAO_ENTENDEU_CLARO))
@@ -2306,7 +2308,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 destino == "closer" and any(_PERGUNTOU_SE_PODE_EXPLICAR.search(normalizar_texto(t)) for t in textos_ditos)):
             # Para o contrato é falta de aceite, e segura; nas outras passagens é conselho (20/12).
             guardas.append(_Guarda("contrato_sem_entender" if destino == "contratos" else "nao_entendeu",
-                                   ORIENTACAO_NAO_ENTENDEU))
+                                   _linha_por_escrito(entrada) if _so_nao_pode_ouvir(entrada) else ORIENTACAO_NAO_ENTENDEU))
         if etapa == "periododegraca" and destino == "desqualificado" and _familia(produto) == "auxilio_acidente" \
                 and ferramentas["calculadora"] and (sem_conta := _periodo_sem_conta(entrada, produto, saida, regras)):
             guardas.append(_Guarda("periodo_desqualifica_sem_conta", sem_conta))
@@ -5666,6 +5668,29 @@ LINHA_DUVIDA_QUE_VOLTOU = ("(sistema) O lead não entendeu ou insiste, e você j
                            "analise_humana (aqui a equipe é avisada de verdade).")
 
 
+# 29/12 (teste do Burnout, vale para todos): "não consigo ouvir áudio agora" recebia "Qual parte ficou confusa?". Ele não
+# ouviu, não é dúvida: a passagem segue segurada, mas a IA explica por escrito e faz a pergunta seguinte do roteiro.
+_NAO_DA_PARA_OUVIR = re.compile(r"\b(?:nao|num|n) (?:(?:estou|to|tou) (?:conseguindo|podendo)|consigo|posso|consegui|"
+                                r"da (?:pra|para)|deu (?:pra|para)) (?:\w+ )?(?:ouvir|escutar)\b")
+LINHA_EXPLIQUE_POR_ESCRITO = ("(sistema) O lead não ouviu o áudio que você acabou de mandar; ele não disse que ficou com "
+                              "dúvida. {assunto} Não mande áudio, não pergunte qual parte ficou confusa e deixe "
+                              "transferir_para vazio.")
+ASSUNTO_DO_AUDIO = ("Explique por escrito, em 2 ou 3 frases curtas, SÓ o que esse áudio explica (como o benefício funciona) e "
+                    "termine com a próxima pergunta do roteiro. Ainda não fale dos honorários.")
+ASSUNTO_DOS_HONORARIOS = ("Explique por escrito as condições dos honorários, com todos os números do card do escritório, e "
+                          "termine perguntando se ficou claro.")
+
+
+def _linha_por_escrito(entrada: Entrada) -> str:
+    honorarios = re.search(r"\bhonorarios?\b", normalizar_texto(_ultima_pergunta(entrada.historico or []) or ""))
+    return LINHA_EXPLIQUE_POR_ESCRITO.format(assunto=ASSUNTO_DOS_HONORARIOS if honorarios else ASSUNTO_DO_AUDIO)
+
+
+def _so_nao_pode_ouvir(entrada: Entrada) -> bool:
+    fala = normalizar_texto(" ".join(str(t) for t in entrada.novas or []))
+    return bool(_NAO_DA_PARA_OUVIR.search(fala)) and not re.search(r"\b(?:entend\w*|compreend\w*|duvidas?)\b", fala)
+
+
 def _diz_que_nao_entendeu(entrada: Entrada) -> bool:
     falas = [_do_proprio_lead([str(t)]) for t in entrada.novas or []]
     fala = normalizar_texto(" ".join(falas))
@@ -5704,6 +5729,8 @@ def _nao_entendeu(entrada: Entrada) -> bool:
     pergunta = normalizar_texto(_ultima_pergunta(entrada.historico or []) or "")
     if not novas or not _PERGUNTA_SE_ENTENDEU.search(pergunta):
         return False
+    if _so_nao_pode_ouvir(entrada):
+        return True
     fala = normalizar_texto(" ".join(novas))
     if len(fala.split()) > 25:
         # 20/12 (46590b15): num relato longo, "como eu não entendo sobre esses direitos" é do caso dele, não da explicação.
@@ -12026,6 +12053,11 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
         return None                         # criança no Auxílio: o motivo é a idade (o lead contou), já marcado
     if _adulto_so_hiv_ou_dependencia(produto, saida.fatos_depois):
         return None                         # decisão do dono (07/12): adulto só com HIV/dependência no BPC infantil
+    if _familia(produto) == "auxilio_acidente" and saida.fatos_depois.get("vinculo_na_data") == "mei_autonomo_ci" \
+            and _sem_carteira_antes(entrada, saida) and saida.fatos_depois.get(MARCA_NUNCA_TEVE_CARTEIRA):
+        # 29/12: MEI na data que diz "nunca trabalhei registrada" já respondeu com todas as letras (regra do dono, 10/12). A
+        # trava pedia um "sim" e a IA repetia a pergunta.
+        return None
     ultima = _ultima_resposta_da_ia(entrada.historico)
     confirmou = any(_CONFIRMACAO_FEITA.search(normalizar(t)) for t in ultima)
     # Já pediu a confirmação duas vezes seguidas: a 3ª seria laço (teste real, 29/11: "você não tinha outra renda?" ->
