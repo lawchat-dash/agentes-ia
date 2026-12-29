@@ -210,3 +210,26 @@ def test_a_de_teste_da_equipe_e_igual_a_de_contrato_assinado():
     assert n["title"] == "Escritório de exemplo" and n["body"] == "Contrato assinado (teste)"
     assert n["tag"].startswith("teste:")
     assert json.loads(push.mensagem_de_teste(False))["notification"]["title"] == "Notificações ligadas"
+
+
+@pg
+async def test_de_teste_vai_para_todos_os_aparelhos_da_pessoa_e_diz_a_resposta(ambiente, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("AGENTESIA_PUSH_CHAVE", push._b64(os.urandom(32)))
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(rotas_push_celular.api)
+    pool = banco._pool
+    await pool.execute("delete from agentesia_push_inscricoes")
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    um, dois, servico = _aparelho("um"), _aparelho("dois"), _Servico()
+    real = httpx.AsyncClient
+    monkeypatch.setattr(push.httpx, "AsyncClient", lambda **_: real(transport=httpx.MockTransport(servico)))
+    assert (await cliente.post("/api/notificacoes-celular/testar", json={})).json() == {"ok": False, "aparelhos": []}
+    for a in (um, dois):
+        await cliente.post("/api/notificacoes-celular/ligar", json=a)
+    r = (await cliente.post("/api/notificacoes-celular/testar", json={})).json()
+    assert r["ok"] and [a["resposta"] for a in r["aparelhos"]] == [201, 201]
+    assert {str(p.url) for p in servico.pedidos} == {um["endereco"], dois["endereco"]} and um["endereco"] not in json.dumps(r)
+    assert len((await cliente.post("/api/notificacoes-celular/testar", json={"endereco": um["endereco"]})).json()["aparelhos"]) == 1
+    servico.situacao = 403
+    assert (await cliente.post("/api/notificacoes-celular/testar", json={"endereco": um["endereco"]})).status_code == 502
+    assert (await cliente.post("/api/notificacoes-celular/testar", json={})).json()["aparelhos"][0]["resposta"] == 403

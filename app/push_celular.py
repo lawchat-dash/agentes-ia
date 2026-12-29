@@ -177,7 +177,7 @@ def mensagem(titulo: str, detalhe: str, caminho: str, marca: str) -> bytes:
 _esperar_ate: dict[str, float] = {}          # serviço que pediu para esperar (429): host -> até quando
 
 
-async def enviar(http: httpx.AsyncClient, minha: Chave, aparelho: Any, corpo: bytes) -> str:
+async def enviar(http: httpx.AsyncClient, minha: Chave, aparelho: Any, corpo: bytes, codigos: list[int] | None = None) -> str:
     """'ok' | 'apagar' (o aparelho saiu) | 'depois' (falha passageira)."""
     endereco = aparelho["endereco"]
     host = urlsplit(endereco).netloc
@@ -190,6 +190,8 @@ async def enviar(http: httpx.AsyncClient, minha: Chave, aparelho: Any, corpo: by
     except httpx.HTTPError as erro:
         log.warning("notificação no celular: sem resposta de %s (%s)", host, type(erro).__name__)
         return "depois"
+    if codigos is not None:
+        codigos.append(r.status_code)
     if r.status_code in (200, 201, 202):
         return "ok"
     if r.status_code in (404, 410):
@@ -201,9 +203,10 @@ async def enviar(http: httpx.AsyncClient, minha: Chave, aparelho: Any, corpo: by
     return "depois"
 
 
-async def _entregar(pool: Any, http: httpx.AsyncClient, minha: Chave, aparelhos: list[Any], corpo: bytes) -> bool:
+async def _entregar(pool: Any, http: httpx.AsyncClient, minha: Chave, aparelhos: list[Any], corpo: bytes,
+                    codigos: list[int] | None = None) -> bool:
     """Manda para todos os aparelhos da pessoa. True se chegou a pelo menos um serviço."""
-    respostas = await asyncio.gather(*(enviar(http, minha, a, corpo) for a in aparelhos))
+    respostas = await asyncio.gather(*(enviar(http, minha, a, corpo, codigos) for a in aparelhos))
     por = {r: [a["id"] for a, x in zip(aparelhos, respostas) if x == r] for r in ("ok", "apagar", "depois")}
     if por["ok"]:
         await pool.execute("update agentesia_push_inscricoes set enviado_em = now(), falhas = 0 where id = any($1::uuid[])", por["ok"])
@@ -328,15 +331,23 @@ def mensagem_de_teste(lawchat: bool) -> bytes:
     return mensagem("Notificações ligadas", "É assim que os avisos vão chegar.", "/atendimento", marca)
 
 
-async def testar(pool: Any, id_usuario: str, endereco: str, lawchat: bool = False) -> bool:
+async def testar(pool: Any, id_usuario: str, endereco: str | None = None, lawchat: bool = False) -> list[dict[str, Any]]:
+    """Manda a de teste para um aparelho da pessoa ou, sem endereço, para todos os dela (dono, 29/12: "dispara agora").
+    Devolve o que o serviço de cada aparelho respondeu (201 = aceitou; quem mostra é o celular). Nunca devolve o endereço."""
     minha = chave()
-    aparelho = await pool.fetchrow(
-        "select id, endereco, chave, segredo from agentesia_push_inscricoes where id_usuario = $1::uuid and endereco = $2",
-        id_usuario, endereco)
-    if minha is None or aparelho is None:
-        return False
+    if minha is None:
+        return []
+    aparelhos = await pool.fetch(
+        """select id, endereco, chave, segredo, aparelho, criado_em from agentesia_push_inscricoes
+            where id_usuario = $1::uuid and ($2::text is null or endereco = $2) order by criado_em desc""", id_usuario, endereco)
+    saida = []
     async with httpx.AsyncClient(timeout=10) as http:
-        return await _entregar(pool, http, minha, [aparelho], mensagem_de_teste(lawchat))
+        for a in aparelhos:
+            codigos: list[int] = []
+            ok = await _entregar(pool, http, minha, [a], mensagem_de_teste(lawchat), codigos)
+            saida.append({"aparelho": a["aparelho"], "ligado_em": a["criado_em"].isoformat(), "ok": ok,
+                          "resposta": codigos[0] if codigos else None})
+    return saida
 
 
 async def rodar(pool: Any) -> None:

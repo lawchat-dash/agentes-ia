@@ -5,7 +5,7 @@
   POST /api/notificacoes-celular/conferir      este aparelho ainda é desta pessoa? (o de outra é apagado)
   POST /api/notificacoes-celular/desligar      apaga este aparelho (também ao sair do painel)
   PUT  /api/notificacoes-celular/preferencias  o que recebe e, para a equipe LawChat, de quais contas
-  POST /api/notificacoes-celular/testar        manda uma de teste para este aparelho
+  POST /api/notificacoes-celular/testar        manda uma de teste para este aparelho (sem endereço: para todos os da pessoa)
 """
 
 from __future__ import annotations
@@ -26,6 +26,10 @@ APARELHOS_MAX = 10
 
 class Aparelho(BaseModel):
     endereco: str = Field(min_length=10, max_length=1000)
+
+
+class Teste(BaseModel):
+    endereco: str | None = Field(default=None, min_length=10, max_length=1000)
 
 
 class NovoAparelho(Aparelho):
@@ -138,7 +142,8 @@ async def preferencias(pedido: Request, dados: Preferencias, ctx: Contexto = Dep
 
 
 @api.post("/testar")
-async def testar(pedido: Request, dados: Aparelho, ctx: Contexto = Depends(_guarda)) -> dict[str, Any]:
-    if not await push_celular.testar(_repo(pedido).pool, ctx.id_usuario, dados.endereco, bool(ctx.lawchat)):
+async def testar(pedido: Request, dados: Teste, ctx: Contexto = Depends(_guarda)) -> dict[str, Any]:
+    aparelhos = await push_celular.testar(_repo(pedido).pool, ctx.id_usuario, dados.endereco, bool(ctx.lawchat))
+    if dados.endereco and not any(a["ok"] for a in aparelhos):
         raise HTTPException(502, "Não deu para mandar a notificação de teste. Desligue e ligue de novo neste celular.")
-    return {"ok": True}
+    return {"ok": any(a["ok"] for a in aparelhos), "aparelhos": aparelhos}
