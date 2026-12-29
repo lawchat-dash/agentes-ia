@@ -216,7 +216,7 @@ async def atalhos(pedido: Request, id_lead: str = "", ctx: Contexto = Depends(TO
     return {"id_lead": id_lead.strip(), "nome": linha["nome"] or "Sem nome", "sessao": linha["sessao"], "contato": linha["contato"], "apps": apps}
 
 
-RECENTES = 15
+RECENTES = 40
 _FALOU_EM = "greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em)"
 _NOME_SEM_ACENTO = "translate(lower(coalesce(c.nome, '')), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')"
 

@@ -48,13 +48,14 @@ html.celular:not(.deitado) .aov-trilho { width: 100%; margin: 0; flex-direction:
 html.celular:not(.deitado) :is(.aov-trilho-sep, .aov-trilho-cadeado) { display: none; }
 html.celular:not(.deitado) .aov-trilho-i svg { width: 17px; height: 17px; }
 html.celular:not(.deitado) .aov-trilho-i:is(*, [data-dica]:hover)::after { position: static; order: 1; transform: none; padding: 0; background: none; color: inherit; font: inherit; }
-html.celular:not(.deitado) .aov-trilho-i:nth-of-type(1)::after { content: "Conversas"; }
-html.celular:not(.deitado) .aov-trilho-i:nth-of-type(2)::after { content: "Ao vivo"; }
-html.celular:not(.deitado) .aov-trilho-i:nth-of-type(3)::after { content: "Potencial"; }
-html.celular:not(.deitado) .aov-trilho-i:nth-of-type(4)::after { content: "Análise"; }
-html.celular:not(.deitado) .aov-trilho-i:nth-of-type(5)::after { content: "IA desativada"; }
-html.celular:not(.deitado) .aov-trilho-i:nth-of-type(6)::after { content: "Follow-up"; }
-html.celular:not(.deitado) .aov-trilho-i:nth-of-type(7)::after { content: "Tempo real"; }
+html.celular:not(.deitado) .aov-trilho-i[data-i="central"]::after { content: "Conversas"; }
+html.celular:not(.deitado) .aov-trilho-i[data-i="recentes"]::after { content: "Recentes"; }
+html.celular:not(.deitado) .aov-trilho-i[data-i="vivo"]::after { content: "Ao vivo"; }
+html.celular:not(.deitado) .aov-trilho-i[data-i="potencial"]::after { content: "Potencial"; }
+html.celular:not(.deitado) .aov-trilho-i[data-i="analise"]::after { content: "Análise"; }
+html.celular:not(.deitado) .aov-trilho-i[data-i="off"]::after { content: "IA desativada"; }
+html.celular:not(.deitado) .aov-trilho-i[data-i="followup"]::after { content: "Follow-up"; }
+html.celular:not(.deitado) .aov-trilho-i[data-i="tempo"]::after { content: "Tempo real"; }
 html.celular:not(.deitado) .aov-trilho-i b { position: static; order: 2; min-width: 20px; height: 20px; border: 0; font-size: 12px; font-weight: 600; }
 html.deitado .aov-trilho { width: 50px; margin: 4px; padding: 6px 0; overflow-y: auto; scrollbar-width: none; }
 html.deitado .aov-trilho-i[data-dica]:hover::after { display: none; }
@@ -620,6 +621,7 @@ html.deitado .rod { transform: scale(.94); margin: -6px 0; }
 .rod-veu { background: rgb(8 16 11 / .84); }
 body:has(.rod-veu) .rod-circulo { visibility: hidden; }
 /* Rodinha: escolher a conversa. A busca fica parada no topo e a lista rola por baixo. */
+.rod-rola { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px calc(20px + env(safe-area-inset-bottom)); }
 .rod-escolha { display: flex; flex-direction: column; }
 .rod-busca { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-3); }
 .rod-busca input, .rod-busca input:is(:focus, :focus-visible) { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; box-shadow: none; background: none; color: var(--ink); font-size: 16px; -webkit-appearance: none; appearance: none; }

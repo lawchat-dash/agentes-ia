@@ -231,6 +231,8 @@
   @media (max-width: 460px) { .pessoa h1 { font-size: 19px; } .botoes .btn, .link .btn { width: 100%; } .link .linha { flex-direction: column; } .link .inp { flex: none; width: 100%; } .cartao { padding: 28px 16px; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
     .folha i { animation: none; } }
+  /* iPhone: campo com letra menor que 16 px dá zoom sozinho ao tocar e a tela fica torta (dono, 29/12). */
+  @media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
 </style>
 </head>
 <body>

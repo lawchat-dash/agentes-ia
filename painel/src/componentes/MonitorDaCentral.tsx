@@ -9,10 +9,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BotOff, Check, ChevronDown, Clock3, Headset, Lock, MessageCircle, MessagesSquare, Radio, Repeat, Search, TrendingUp, UserCheck, X } from "lucide-react";
+import { Bell, BotOff, Check, ChevronDown, Clock3, Headset, History, Lock, MessageCircle, MessagesSquare, Radio, Repeat, Search, TrendingUp, UserCheck, X } from "lucide-react";
 import { api } from "../api";
 import { useSessao } from "../sessao";
 import { pedirConversaNaCentral } from "./camadaLawChat";
+import { Folha } from "./celular/Folha";
+import { EscolherConversa } from "./celular/RodinhaDaConversa";
 import { prepararConversas } from "./conversasProntas";
 import {
   ETAPAS, FASES, Numero, haQuanto, useNovidades, useVisivel,
@@ -202,6 +204,10 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
   // 17/12 (dono): o pop-up flutua por cima (portal no body, position fixed ao lado do trilho). Dentro da tela ele
   // empurrava e espremia a Central. A posição segue o trilho quando a janela muda de tamanho.
   const encaixado = useEncaixado();
+  // Celular: a conversa aberta por esta lista já chega na rodinha, sem escolher a pessoa (dono, 29/12).
+  const celular = useEncaixado("(max-width: 700px)");
+  const [recentes, setRecentes] = useState(false);
+  const abrirRecente = (id: string, nome: string) => { setRecentes(false); pedirConversaNaCentral(id, nome); navegar(`/atendimento?lead=${encodeURIComponent(id)}`); };
   const trilho = useRef<HTMLElement>(null);
   const [lugar, setLugar] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
@@ -217,7 +223,7 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
   }, [aberto]);
 
   const item = (chave: string, rotulo: string, Icone: typeof Radio, ativo: boolean, clique: () => void, n?: number, tom = "") => (
-    <button key={chave} className={`aov-trilho-i ${ativo ? "on" : ""}`} onClick={clique} aria-label={rotulo}
+    <button key={chave} data-i={chave} className={`aov-trilho-i ${ativo ? "on" : ""}`} onClick={clique} aria-label={rotulo}
       // Com o painel aberto a etiqueta preta saía por trás dele (sobrava um pedaço): fica só a dica do navegador.
       data-dica={aberto ? undefined : rotulo} title={aberto ? rotulo : undefined}>
       <Icone size={20} />
@@ -230,7 +236,8 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
   return (
     <>
       <nav ref={trilho} className="aov-trilho" aria-label="IA ao vivo">
-        {item("central", "Atendimento", Headset, atual === "central" && !aberto, () => { setAberto(null); navegar("/atendimento"); })}
+        {item("central", "Atendimento", Headset, atual === "central" && !aberto && !recentes, () => { setAberto(null); navegar("/atendimento"); })}
+        {celular && item("recentes", "Recentes", History, recentes, () => { setAberto(null); setRecentes(true); })}
         <span className="aov-trilho-sep" />
         {item("vivo", "Ao vivo com a IA", MessagesSquare, aberto === "todos", () => alternar("todos"), leads.length, "verde")}
         {item("potencial", "Leads com potencial (Proposta em diante)", TrendingUp, aberto === "potencial", () => alternar("potencial"), potencial, "verde")}
@@ -241,6 +248,9 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
         {item("tempo", "Tempo real", Radio, atual === "tempo" && !aberto, () => { setAberto(null); navegar("/atendimento/tempo-real"); })}
         {bloqueado && <span className="aov-trilho-cadeado" title={dados?.aviso}><Lock size={13} /></span>}
       </nav>
+      <Folha aberta={recentes} aoFechar={() => setRecentes(false)} titulo="Conversas recentes" cheia classe="rod-folha">
+        <EscolherConversa aoEscolher={(l) => abrirRecente(l.id_lead, l.nome)} />
+      </Folha>
       {/* O lugar do painel dentro da tela: abre e fecha junto com ele, e quem está ao lado encolhe e volta. */}
       <span className={`aov-encaixe${aberto && encaixado ? " aberto" : ""}`} aria-hidden />
       {createPortal(
