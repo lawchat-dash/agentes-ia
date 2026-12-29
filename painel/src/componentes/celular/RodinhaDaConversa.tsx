@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
-import { Bot, CalendarClock, ExternalLink, FileDown, LayoutGrid, Loader2, MessagesSquare, ScrollText, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
+import { Bot, CalendarClock, ExternalLink, FileDown, LayoutGrid, Loader2, MessagesSquare, ScrollText, Search, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
 import { api } from "../../api";
 import { useTelaCheia } from "@/lib/telaCheia";
-import { BuscaDeLead, PainelDoLead, useLeadIA } from "../ControleIA";
+import { PainelDoLead, useLeadIA, type LeadIA } from "../ControleIA";
 import { Folha } from "./Folha";
 
 /*
  * Botão flutuante do Atendimento no celular (dono, 29/12). No computador a plataforma mostra os botões da conversa (desativar
  * IA, resumo, agendar...); no celular ela esconde. O círculo abre uma rodinha com os mesmos apps, já com os dados da conversa.
  *  - conversa aberta por uma lista do painel: o painel sabe quem é;
- *  - aberta pela lista da própria plataforma: ele não tem como saber (é outro site dentro do quadro), então pergunta quem é.
+ *  - aberta pela lista da própria plataforma: ele não tem como saber (é outro site dentro do quadro), então mostra as
+ *    últimas conversas para a pessoa só tocar no nome (a busca fica de apoio e não abre o teclado sozinha).
  * O nome fica sempre no meio da rodinha, para ninguém mexer na conversa errada.
  */
 interface Atalhos { id_lead: string; nome: string; sessao: string | null; contato: string | null; apps: { codigo: string; url: string }[] }
+type Conversa = LeadIA & { falou_em?: string | null };
 interface Quem { id: string; nome: string }
 
 const APPS: Record<string, { rotulo: string; titulo: string; Icone: LucideIcon; cor: string }> = {
@@ -72,9 +74,8 @@ export function RodinhaDaConversa({ escritorio }: { escritorio: string }) {
   return (
     <>
       <Circulo aoTocar={() => { if (quem) setAberta(true); else setPerguntando(true); }} />
-      <Folha aberta={perguntando} aoFechar={() => setPerguntando(false)} titulo="De quem é a conversa?" cheia classe="rod-folha">
-        <p className="cel-nota">Busque pelo nome ou telefone da pessoa. Quem você abre pelas listas do painel já vem sozinho.</p>
-        <BuscaDeLead aoEscolher={(l) => { setEscolhido({ id: l.id_lead, nome: l.nome }); setPerguntando(false); setAberta(true); }} />
+      <Folha aberta={perguntando} aoFechar={() => setPerguntando(false)} titulo="Escolha a conversa" cheia classe="rod-folha">
+        <EscolherConversa aoEscolher={(l) => { setEscolhido({ id: l.id_lead, nome: l.nome }); setPerguntando(false); setAberta(true); }} />
       </Folha>
       {aberta && quem && createPortal(
         <div className="rod-veu" role="dialog" aria-modal="true" aria-label={`Ações da conversa de ${quem.nome}`} onClick={() => setAberta(false)}>
@@ -100,6 +101,58 @@ export function RodinhaDaConversa({ escritorio }: { escritorio: string }) {
         </div>, document.body)}
       <AbreApp app={app} quem={quem} atalhos={atalhos} link={link} aoFechar={() => setApp(null)} />
     </>
+  );
+}
+
+const haQuanto = (iso?: string | null) => {
+  if (!iso) return "";
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  return min < 1 ? "agora" : min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`;
+};
+
+/** As últimas conversas, prontas para tocar. Digitou: procura em todas (com ou sem acento, telefone com ou sem o 9). */
+function EscolherConversa({ aoEscolher }: { aoEscolher: (l: LeadIA) => void }) {
+  const [q, setQ] = useState("");
+  const [recentes, setRecentes] = useState<Conversa[] | null>(null);
+  const [achados, setAchados] = useState<{ termo: string; lista: Conversa[] } | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [vez, setVez] = useState(0);
+  const termo = q.trim();
+  const procurando = termo.length >= 2;
+  useEffect(() => {
+    let vale = true;
+    const t = window.setTimeout(() => {
+      setErro(null);
+      api<Conversa[]>(procurando ? `/controle-ia/buscar?q=${encodeURIComponent(termo)}` : "/controle-ia/recentes")
+        .then((lista) => { if (!vale) return; if (procurando) setAchados({ termo, lista }); else setRecentes(lista); })
+        .catch((e) => { if (vale) setErro((e as Error).message || "Não deu para carregar as conversas."); });
+    }, procurando ? 300 : 0);
+    return () => { vale = false; window.clearTimeout(t); };
+  }, [termo, procurando, vez]);
+  const lista = procurando ? (achados?.termo === termo ? achados.lista : null) : recentes;
+  return (
+    <div className="rod-escolha">
+      <label className="rod-busca">
+        <Search size={18} aria-hidden />
+        <input type="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" value={q} onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} placeholder="Nome ou telefone" aria-label="Buscar conversa" />
+      </label>
+      <h3>{procurando ? "Resultado da busca" : "Últimas conversas"}</h3>
+      {erro ? <div className="rod-vazio" role="alert"><p>{erro}</p><button type="button" className="btn" onClick={() => setVez((v) => v + 1)}>Tentar de novo</button></div>
+        : !lista ? <div className="rod-vazio"><Loader2 className="cia-gira" size={22} aria-label="Carregando" /></div>
+        : !lista.length ? <div className="rod-vazio"><p>{procurando ? "Ninguém com esse nome ou telefone. Conversas de um número sem IA não aparecem aqui." : "Nenhuma conversa com a IA ainda."}</p></div>
+        : <ul>
+          {lista.map((l) => (
+            <li key={l.id_lead}>
+              <button type="button" onClick={() => aoEscolher(l)}>
+                <i aria-hidden>{(l.nome || "?").trim().charAt(0).toUpperCase()}</i>
+                <span><b>{l.nome}</b><small>{l.telefone ?? "Sem telefone"} · {l.encerrado ? "encerrada" : l.ia_ligada ? "IA ligada" : "IA desativada"}</small></span>
+                <time>{haQuanto(l.falou_em)}</time>
+              </button>
+            </li>
+          ))}
+        </ul>}
+    </div>
   );
 }
 

@@ -7,6 +7,7 @@
   POST /api/controle-ia/reativar  {id_lead}
   GET  /api/controle-ia/atalhos?id_lead=                  rodinha do celular: os apps da conversa que a conta tem, com o link
   GET  /api/controle-ia/buscar?q=                         plano B: até 10 leads do escritório por nome ou telefone
+  GET  /api/controle-ia/recentes                          rodinha do celular: as últimas conversas, para tocar no nome
 
 Link da conversa (link FIXO cadastrado na plataforma de atendimento, aberto como popup na conversa, SEM login):
   GET  /api/controle-ia/publico/lead?id_da_conta=&segredo=&id_do_atendimento=&id_do_contato=&telefone_do_contato=
@@ -48,6 +49,7 @@ from app.canal.helena import normalizar_telefone, so_digitos
 from app.canal.webhook import segredo_do_escritorio
 from app.gestao.rotas import NOMES_ETAPAS, TODOS, Contexto, _repo
 from app.gestao.rotas_execucoes import mascarar_telefone
+from app.gestao.supervisao import sem_acento
 
 api = APIRouter(prefix="/api/controle-ia")
 
@@ -214,18 +216,34 @@ async def atalhos(pedido: Request, id_lead: str = "", ctx: Contexto = Depends(TO
     return {"id_lead": id_lead.strip(), "nome": linha["nome"] or "Sem nome", "sessao": linha["sessao"], "contato": linha["contato"], "apps": apps}
 
 
+RECENTES = 15
+_FALOU_EM = "greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em)"
+_NOME_SEM_ACENTO = "translate(lower(coalesce(c.nome, '')), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')"
+
+
+@api.get("/recentes")
+async def recentes(pedido: Request, ctx: Contexto = Depends(TODOS)) -> list[dict[str, Any]]:
+    """Rodinha do celular (dono, 29/12): as conversas que falaram por último, para a pessoa só tocar no nome."""
+    linhas = await _repo(pedido).pool.fetch(
+        _SELECAO.replace("select l.id,", f"select {_FALOU_EM} as falou_em, l.id,", 1)
+        + f""" and coalesce(l.motivo_estado, '') <> 'produto_trocado'
+               order by {_FALOU_EM} desc nulls last limit {RECENTES}""", ctx.escritorio())
+    return [{**_resumo(linha), "falou_em": _iso(linha["falou_em"])} for linha in linhas]
+
+
 @api.get("/buscar")
 async def buscar(pedido: Request, q: str = "", conta: str = "", ctx: Contexto = Depends(TODOS)) -> list[dict[str, Any]]:
-    """Plano B (a conversa aberta não foi identificada): até 10 leads por nome ou telefone."""
-    termo = re.sub(r"[%_\\]", "", q.strip())[:60]
+    """Plano B (a conversa aberta não foi identificada): até 10 leads por nome (com ou sem acento) ou telefone. Telefone
+    inteiro vale pelos 8 últimos dígitos: com ou sem 55, DDD e o 9 a mais."""
+    termo = sem_acento(re.sub(r"[%_\\]", "", q.strip())[:60]).strip()
     digitos = so_digitos(termo)
     if len(termo) < 2:
         return []
     pool = _repo(pedido).pool
     linhas = await pool.fetch(
-        _SELECAO + """ and (c.nome ilike '%' || $2 || '%' or ($3::text <> '' and c.telefone_normalizado like '%' || $3 || '%'))
-        order by (l.estado = 'encerrado'), l.ultima_mensagem_lead_em desc nulls last, l.criado_em desc limit 10""",
-        await _escritorio(pool, ctx, conta), termo, digitos if len(digitos) >= 4 else "")
+        _SELECAO + f""" and ({_NOME_SEM_ACENTO} like '%' || $2 || '%' or ($3::text <> '' and c.telefone_normalizado like '%' || $3 || '%'))
+        order by (l.estado = 'encerrado'), {_FALOU_EM} desc nulls last, l.criado_em desc limit 10""",
+        await _escritorio(pool, ctx, conta), termo, digitos[-8:] if len(digitos) >= 4 else "")
     return [_resumo(linha) for linha in linhas]
 
 

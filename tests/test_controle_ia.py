@@ -162,6 +162,12 @@ async def test_achar_desativar_reativar_e_buscar(ambiente):  # noqa: F811
     assert [a["id_lead"] for a in (await cliente.get("/api/controle-ia/buscar", params={"q": fone[-8:]},
                                                         headers=h)).json()] == [id_lead]
     assert (await cliente.get("/api/controle-ia/buscar", params={"q": f"Controle {marca}"}, headers=h2)).json() == []
+    # Rodinha do celular (29/12): sem acento acha com acento (e o contrário), e o telefone inteiro vale com ou sem o 9.
+    for q, quem in ((f"joao encerrado {marca}", encerrado), (f"JOÃO ENCERRADO {marca}", encerrado), (f"({fone[2:4]}) 9{fone[4:]}", id_lead)):
+        assert [a["id_lead"] for a in (await cliente.get("/api/controle-ia/buscar", params={"q": q}, headers=h)).json()] == [quem], q
+    ultimas = (await cliente.get("/api/controle-ia/recentes", headers=h)).json()
+    assert id_lead in [a["id_lead"] for a in ultimas] and "falou_em" in ultimas[0]
+    assert id_lead not in [a["id_lead"] for a in (await cliente.get("/api/controle-ia/recentes", headers=h2)).json()]
     assert (await cliente.get("/api/controle-ia/buscar", params={"q": "%"}, headers=h)).json() == []
 
 
