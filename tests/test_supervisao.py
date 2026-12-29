@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app import atendimento_helena
 from app.cerebro import comando, sinais
 from app.gestao import rotas_central_notificacoes, rotas_supervisao, supervisao as regra
 from tests.test_gestao import _entrar, ambiente  # noqa: F401  (fixture)
@@ -283,6 +284,9 @@ def _sem_restos(monkeypatch):
     monkeypatch.setattr(rotas_supervisao, "_atendendo", {})
     monkeypatch.setattr(rotas_supervisao, "_sem_lista", {})
     monkeypatch.setattr(rotas_supervisao, "_lista_provada", set())
+    for nome in ("_avisados", "_avisos_em", "_avisos_ate", "_empurrado"):
+        monkeypatch.setattr(rotas_supervisao, nome, {})
+    monkeypatch.setattr(atendimento_helena, "_vistos", {})
 
 
 async def _preparar(ambiente, **kwargs):  # noqa: F811
@@ -1118,3 +1122,88 @@ async def test_lista_de_quem_esta_atendendo_confere_a_situacao():
             return paginas[kw["params"]["PageNumber"]]
     assert await Falsa().em_atendimento() == ({"a": "u1", "d": "u2"}, True)
     assert await Falsa().em_atendimento(max_paginas=1) == ({"a": "u1"}, False)
+
+
+# ------------------------------------------------------------------ os avisos da plataforma (dono, 29/12)
+def _aviso(id_sessao, status="IN_PROGRESS", quem=None, evento="SESSION_UPDATE", **mais):
+    return {"eventType": evento, "date": "2026-12-29T15:00:00Z", "content": {"id": id_sessao, "status": status, "userId": quem, **mais}}
+
+
+def test_aviso_de_atendimento_em_qualquer_formato():
+    ler = atendimento_helena.ler_evento
+    assert ler({"eventType": "MESSAGE_SENT", "content": {"id": "m1"}}) is None and ler({}) is None
+    a = ler(_aviso("s1", quem="u1", companyId="ABC"))
+    assert (a["id_sessao"], a["situacao"], a["id_usuario"], a["id_conta"], a["completo"]) == ("s1", "IN_PROGRESS", "u1", "abc", True)
+    assert ler({"eventType": "SESSION_UPDATE", "content": {"session": {"id": "s2", "status": "PENDING", "user": {"id": "u2"}}}})["id_usuario"] == "u2"
+    # encerrou: não importa o que mais veio. Sem dizer com quem está: só "mudou"
+    assert ler({"eventType": "SESSION_COMPLETE", "content": {"sessionId": "s3"}})["completo"]
+    pobre = ler({"eventType": "SESSION_UPDATE", "content": {"id": "s4", "status": "IN_PROGRESS"}})
+    assert not pobre["completo"] and pobre["campos"] == ["id", "status"]
+    assert ler({"eventType": "SESSION_UPDATE", "content": None})["id_sessao"] is None
+
+
+@pytest.mark.parametrize("url_certa, eventos_de_antes, fica", [
+    (True, "base", "ja_estava_certa"), (False, "base", "corrigida"), (None, None, "criada")])
+async def test_plataforma_que_recusa_os_avisos_nao_derruba_as_mensagens(url_certa, eventos_de_antes, fica):
+    from app.canal.helena_conta import EVENTOS_DA_EQUIPE, EVENTOS_DO_ATENDIMENTO, ErroHelenaApi, HelenaConta, NOME_DA_ASSINATURA
+    gravados = []
+
+    class Falsa(HelenaConta):
+        def __init__(self):
+            pass
+
+        async def _pedir(self, metodo, caminho, *, params=None, json=None, **k):  # noqa: A002
+            if metodo == "GET":
+                return [] if url_certa is None else [{"id": "w", "name": NOME_DA_ASSINATURA, "url": "https://a" if url_certa else "https://velha",
+                                                      "enabled": True, "events": EVENTOS_DO_ATENDIMENTO}]
+            if set(EVENTOS_DA_EQUIPE) & set(json["events"]):
+                raise ErroHelenaApi("erro_helena", "evento desconhecido", 400)
+            gravados.append(json["events"])
+            return {"id": "w"}
+
+    assert (await Falsa().garantir_assinatura("https://a"))["acao"] == fica
+    assert gravados == ([] if url_certa else [EVENTOS_DO_ATENDIMENTO])
+
+
+@pg
+async def test_a_aba_anda_junto_com_a_plataforma(ambiente):  # noqa: F811
+    cliente, c, h = await _preparar(ambiente)
+    paula, sessao = "usuario-paula", "s-" + uuid.uuid4().hex
+    a = await c.lead("Espera", [(3 * H, "lead", "me liga")], motivo="sinal:ligacao_telefonica", sessao=sessao)
+
+    async def marca():
+        return (await cliente.get("/api/supervisao/pulso", headers=h)).json()["marca"]
+
+    async def onde():
+        d = await _ver(cliente, h)
+        return "fila" if a in [i["id"] for i in d["fila"] if i["grupo"] != "encerrada"] else "equipe" if a in [i["id"] for i in d["equipe"]] else None
+
+    async def chega(corpo):
+        return (await atendimento_helena.receber(c.pool, str(c.id), corpo))["feito"]
+
+    antes = await marca()
+    assert await onde() == "fila"
+    assert await chega(_aviso(sessao, quem=paula)) == "atendimento" and await chega(_aviso(sessao, quem=paula)) == "ignorado"      # repetido
+    depois = await marca()
+    assert depois != antes and await marca() == depois and await onde() == "equipe"
+    assert await chega(_aviso(sessao, "PENDING")) == "atendimento"                      # devolveu para "Novos": volta a esperar alguém
+    assert await marca() > depois and await onde() == "fila"
+    assert await chega(_aviso(sessao, evento="SESSION_COMPLETE")) == "atendimento" and await onde() is None
+
+    # Uma linha por atendimento, sem dado do contato; de outra conta não entra.
+    linhas = await c.pool.fetch("select payload from agentesia_eventos_recebidos where id_escritorio = $1::uuid and tipo = 'atendimento'", str(c.id))
+    assert len(linhas) == 1 and set(json.loads(linhas[0]["payload"])) == {"situacao", "id_usuario", "completo"}
+    assert await chega(_aviso("s-outra", quem=paula, companyId=str(uuid.uuid4()))) == "ignorado"
+    # Aviso que não diz com quem ficou: a leitura da lista é adiantada.
+    rotas_supervisao._proxima_rodada[str(c.id)] = rotas_supervisao.time.monotonic() + 25
+    await chega({"eventType": "SESSION_UPDATE", "content": {"id": "s-pobre"}})
+    await marca()
+    assert rotas_supervisao._proxima_rodada[str(c.id)] <= rotas_supervisao.time.monotonic()
+
+
+async def test_aviso_nunca_derruba_o_webhook():
+    class Fora:
+        async def execute(self, *a):
+            raise ConnectionError
+    assert (await atendimento_helena.receber(Fora(), str(uuid.uuid4()), _aviso("s-x")))["motivo"] == "atendimento_nao_gravado"
+    assert await atendimento_helena.receber(Fora(), str(uuid.uuid4()), {"eventType": "MESSAGE_RECEIVED"}) is None

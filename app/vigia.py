@@ -382,7 +382,7 @@ async def escritorio_sem_webhook(pool: Any, *, horas: float | None = None, momen
     linhas = await pool.fetch(
         """select e.id, e.nome, e.config,
                   (select max(r.recebido_em) from agentesia_eventos_recebidos r where r.id_escritorio = e.id
-                     and r.recebido_em > now() - interval '14 days') as ultima
+                     and r.tipo is distinct from 'atendimento' and r.recebido_em > now() - interval '14 days') as ultima
            from agentesia_escritorios e
            where e.situacao = 'ativo' and not e.ia_desligada
              and exists (select 1 from agentesia_agentes a join agentesia_canais c on c.id = a.id_canal and c.ativo
@@ -445,7 +445,8 @@ async def webhooks_ligados(pool: Any, *, helena_por_token: Any = None, url_helen
                           "webhook_conectado": True, "webhook_erro": None})
             if assinatura.get("id"):
                 mudar["id_assinatura"] = assinatura["id"]
-            if assinatura.get("acao") in ("criada", "corrigida"):
+            # "so_eventos": as mensagens já chegavam, só entrou um aviso novo na assinatura. Não é queda.
+            if assinatura.get("acao") in ("criada", "corrigida") and not assinatura.get("so_eventos"):
                 await pool.execute(
                     """insert into agentesia_eventos (id_escritorio, tipo, gravidade, responsavel, descricao, detalhe)
                        values ($1::uuid, 'webhook_refeito', 'aviso', 'lawchat', $2, $3::jsonb)""",

@@ -12,10 +12,9 @@
 .sup-i.on::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); }
 .sup-i-ic { position: relative; display: grid; place-items: center; }
 .sup-i-t { display: none; }
-/* cada aba com a sua cor no ícone (dono, 28/12) */
-.a-agora svg { color: #ff8a80; } .a-contratos svg { color: #f5c451; } .a-equipe svg { color: #8fb4ff; } .a-todos svg { color: #4ade80; }
-.a-potencial svg { color: #5fd4c4; } .a-analise svg { color: #ffb066; } .a-desativada svg { color: #f49ab0; } .a-tempo svg { color: #c6a4f7; }
-.sup-i b { position: absolute; right: -13px; top: -11px; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
+/* ícones brancos e iguais; a cor fica só no número (dono, 29/12) */
+.sup-i svg { color: #fff; stroke-width: 1.9; }
+.sup-i b { position: absolute; right: -15px; top: -12px; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
   font-size: 10.5px; font-weight: 700; line-height: 1; color: #fff; background: #3a4a40; box-shadow: 0 0 0 2px #101a14; animation: sup-chega .35s ease-out; }
 .sup-i b.urgente { background: #d92d20; }
 .sup-i b.atrasado { background: var(--warn); }

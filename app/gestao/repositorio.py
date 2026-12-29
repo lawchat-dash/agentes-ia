@@ -492,7 +492,8 @@ class RepositorioGestao:
                     and iniciado_em > now() - interval '24 hours') as turnos_com_erro_24h,
                  (select count(*) from agentesia_eventos where id_escritorio = $1::uuid and resolvido_em is null
                     and gravidade in ('erro', 'critico')) as erros_abertos,
-                 (select max(recebido_em) from agentesia_eventos_recebidos where id_escritorio = $1::uuid) as ultimo_webhook""",
+                 (select max(recebido_em) from agentesia_eventos_recebidos where id_escritorio = $1::uuid
+                    and tipo is distinct from 'atendimento') as ultimo_webhook""",
             id_escritorio), self.pool.fetch(
             """select coalesce(e.codigo, '-') as etapa, l.estado, count(*) as leads
                from agentesia_leads l left join agentesia_agente_etapas e on e.id = l.id_etapa

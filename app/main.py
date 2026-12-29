@@ -443,6 +443,11 @@ async def webhook_helena_do_escritorio(id_escritorio: str, pedido: Request) -> d
     corpo = await pedido.json()
     if not isinstance(corpo, dict):
         raise HTTPException(status_code=400, detail="corpo inválido")
+    from app import atendimento_helena
+    atendimento = (await atendimento_helena.receber(app.state.gestao.pool, id_escritorio, corpo)
+                   if app.state.gestao is not None else None)
+    if atendimento is not None:                                 # a equipe assumiu, transferiu ou encerrou a conversa na Helena
+        return {"ok": True, **atendimento}
     from app import ia_controle
     etiqueta = (await ia_controle.receber_evento_de_etiqueta(app.state.gestao.pool, id_escritorio, corpo)
                 if app.state.gestao is not None else None)

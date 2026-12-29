@@ -88,7 +88,7 @@ async def conferir_uma(repo: Any, helena_url: str, esc: dict[str, Any]) -> dict[
         itens.append(_item("atendimento", "Aba Atendimento", "aviso", "não conferida (falta conta, chave ou usuário com e-mail)"))
 
     ultimo = await repo.pool.fetchval(
-        "select max(recebido_em) from agentesia_eventos_recebidos where id_escritorio = $1::uuid", id_esc)
+        "select max(recebido_em) from agentesia_eventos_recebidos where id_escritorio = $1::uuid and tipo is distinct from 'atendimento'", id_esc)
     if ultimo is None:
         itens.append(_item("mensagens", "Mensagens chegando", "aviso", "nenhum evento recebido da plataforma ainda"))
     else:

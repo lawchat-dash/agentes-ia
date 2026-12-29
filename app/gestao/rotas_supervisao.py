@@ -3,6 +3,7 @@ em app/gestao/supervisao.py; aqui é a leitura do banco e as rotas.
 
 GET    /api/supervisao/versao               a versão nova está liberada para quem pede? Qual abre primeiro?
 GET    /api/supervisao                      quem espera uma pessoa ("Fale agora") e os contratos que ainda não fecharam
+GET    /api/supervisao/pulso                mudou alguma coisa na plataforma desde a última vez?
 GET    /api/supervisao/busca?q=             qualquer lead da conta, por nome ou telefone, e onde ele está
 GET    /api/supervisao/{id_lead}            o que já sabemos do caso e o que falta
 POST   /api/supervisao/{id_lead}/resolvido  tira o lead da lista (volta sozinho se ele escrever de novo)
@@ -25,8 +26,8 @@ próprio escritório.
 
 Só leitura do banco; as escritas são as marcas de "Já resolvi" e "Lembrar depois", no histórico (agentesia_alteracoes), sem
 tabela nova. Devolver para a IA passa pelo mesmo serviço do botão da conversa (app/ia_controle.mudar_ia).
-A situação da conversa na plataforma (já encerrada? com quem está?) é lida em segundo plano, pouca coisa por vez; se ela
-não responder, a lista sai só com o banco.
+A situação da conversa na plataforma (já encerrada? com quem está?) chega na hora pelos avisos dela (dono, 29/12:
+app/atendimento_helena.py) e é conferida em segundo plano, pouca coisa por vez; se ela não responder, a lista sai só com o banco.
 
 Quem vê: todas as contas com o Ao vivo (Ouro para cima), desde 28/12 (dono). A tela de antes saiu do painel.
 Config "supervisao": "atual" no escritório segura uma conta no trilho simples; AGENTESIA_SUPERVISAO_NOVA=0 segura todas.
@@ -35,6 +36,7 @@ Config "supervisao": "atual" no escritório segura uma conta no trilho simples; 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -47,7 +49,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from app import conclusao
+from app import atendimento_helena, conclusao
 from app.followup.servico import _voltou_a_conversar
 from app.gestao import placar_base, progresso_ia, supervisao as regra
 from app.gestao.cache_curto import CacheCurto
@@ -473,20 +475,79 @@ async def _ler(pool: Any, id_escritorio: str) -> dict[str, Any]:
 POR_RODADA, JUNTOS, ENTRE_RODADAS_S, VALE_S, DESCANSO_S = 12, 3, 30.0, 600.0, 600.0
 PEGAS_VALE_S = 300.0             # ninguém olhou a tela nesse tempo: a lista de antes não vale mais
 ABERTA_VALE_S = 8.0              # a conversa que a pessoa abriu por aqui é conferida na hora
-_ENCERRADA = ("COMPLETED", "CLOSED", "FINISHED", "CANCELED", "CANCELLED")
+_ENCERRADA = atendimento_helena.ENCERRADA
 _NUNCA = datetime.min.replace(tzinfo=timezone.utc)
 _conversas: dict[str, tuple[datetime, bool, str | None]] = {}       # atendimento -> (lida em, encerrada, id de quem atende)
 _atendendo: dict[str, tuple[datetime, dict[str, str], bool]] = {}    # conta -> (lida em, {atendimento: quem atende}, veio inteira)
 _proxima_rodada: dict[str, float] = {}
 _sem_lista: dict[str, float] = {}
 _lista_provada: set[str] = set()     # contas em que a lista já foi lida desde que o servidor subiu (fica uma linha no log)
+_avisados: dict[str, dict[str, tuple[datetime, str | None]]] = {}    # conta -> {atendimento: (avisado em, quem atende)}
+_avisos_em: dict[str, datetime] = {}                                  # atendimento -> hora do último aviso já aplicado
+_avisos_ate: dict[str, datetime] = {}                                 # conta -> hora do último aviso já lido
+_empurrado: dict[str, float] = {}
 _tarefas: set[Any] = set()
 _nomes_da_equipe = CacheCurto(300)
 
 
+AVISOS_DE_ANTES = timedelta(minutes=15)      # na primeira leitura; o que é mais velho vem da lista da plataforma
+_SQL_AVISOS = """select substr(id_externo, 13) as id_sessao, payload, recebido_em from agentesia_eventos_recebidos
+ where id_escritorio = $1::uuid and recebido_em > $2::timestamptz and tipo = 'atendimento' order by recebido_em desc limit 500"""
+
+
+async def _ler_avisos(pool: Any, id_escritorio: str) -> str:
+    """Quem assumiu, transferiu ou encerrou desde a última leitura, pelos avisos da plataforma. Devolve a marca da última
+    mudança: a tela pergunta por ela a cada 5 s e só busca a lista quando ela muda."""
+    desde = _avisos_ate.get(id_escritorio) or agora() - AVISOS_DE_ANTES
+    try:
+        # 5 s para trás: dois avisos gravados juntos podem aparecer no banco fora de ordem
+        linhas = [r for r in await pool.fetch(_SQL_AVISOS, id_escritorio, desde - timedelta(seconds=5))
+                  if r["id_sessao"] not in _avisos_em or r["recebido_em"] > _avisos_em[r["id_sessao"]]]
+    except Exception:  # noqa: BLE001 - complemento: sem os avisos, vale a leitura de 30 em 30 s
+        log.warning("supervisão: não deu para ler os avisos da plataforma", exc_info=True)
+        linhas = []
+    da_conta = _avisados.setdefault(id_escritorio, {})
+    for r in reversed(linhas):
+        dados = json.loads(r["payload"]) if isinstance(r["payload"], str) else r["payload"]
+        id_sessao, em = r["id_sessao"], r["recebido_em"]
+        if dados.get("completo"):
+            quem = dados.get("id_usuario") if dados.get("situacao") == "IN_PROGRESS" else None
+            da_conta[id_sessao] = (em, quem)
+            _conversas[id_sessao] = (em, dados.get("situacao") in _ENCERRADA, quem)
+        else:                                                    # o aviso não disse com quem ficou: pergunta à plataforma
+            _conversas.pop(id_sessao, None)
+            _perguntar_logo(id_escritorio)
+        _avisos_em[id_sessao] = em
+        _avisos_ate[id_escritorio] = max(em, _avisos_ate.get(id_escritorio, em))
+    if linhas:
+        if len(_avisos_em) > 5000:                               # só importa o que ainda cabe nos 5 s
+            _avisos_em.clear()
+        _CACHE.esquecer(id_escritorio)
+        velhos = agora() - timedelta(seconds=PEGAS_VALE_S * 2)
+        for id_sessao in [s for s, (em, _) in da_conta.items() if em < velhos]:
+            del da_conta[id_sessao]
+    return _iso(_avisos_ate.get(id_escritorio)) or ""
+
+
+def _perguntar_logo(id_escritorio: str) -> None:
+    """Adianta a próxima leitura da lista (no máximo de 10 em 10 s, e nunca durante o descanso)."""
+    t = time.monotonic()
+    if _proxima_rodada.get(id_escritorio, 0.0) <= t + ENTRE_RODADAS_S and _empurrado.get(id_escritorio, -99.0) < t - 10:
+        _empurrado[id_escritorio] = t
+        _proxima_rodada[id_escritorio] = t
+
+
 def _pegas(id_escritorio: str, momento: datetime) -> dict[str, str]:
+    """A lista da plataforma, com o que os avisos disseram depois dela."""
     lida = _atendendo.get(id_escritorio)
-    return lida[1] if lida and (momento - lida[0]).total_seconds() < PEGAS_VALE_S else {}
+    vale = lida is not None and (momento - lida[0]).total_seconds() < PEGAS_VALE_S
+    pegas = dict(lida[1]) if vale else {}
+    for id_sessao, (em, quem) in _avisados.get(id_escritorio, {}).items():
+        if (momento - em).total_seconds() < PEGAS_VALE_S * 2 and not (vale and lida[0] >= em):
+            pegas.pop(id_sessao, None)
+            if quem:
+                pegas[id_sessao] = quem
+    return pegas
 
 
 def _com_quem(id_escritorio: str, id_sessao: str, momento: datetime) -> str | None:
@@ -665,6 +726,17 @@ def _publico(item: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in item.items() if not k.startswith("_")}
 
 
+_CACHE_PULSO = CacheCurto(4)
+
+
+@api.get("/pulso")
+async def pulso(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, str]:
+    """A marca da última mudança que a plataforma avisou. Uma leitura pequena, dividida por quem está com a tela aberta."""
+    pool = await _so_se_disponivel(pedido, ctx)
+    esc = ctx.escritorio()
+    return {"marca": await _CACHE_PULSO.obter(esc, lambda: _ler_avisos(pool, esc))}
+
+
 @api.get("")
 async def supervisao(pedido: Request, aberto: str = "", ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
     """`aberto`: o lead que a pessoa abriu por aqui."""
@@ -672,6 +744,7 @@ async def supervisao(pedido: Request, aberto: str = "", ctx: Contexto = Depends(
     esc = ctx.escritorio()
     if aberto:
         await _conferir_aberta(pedido, pool, esc, aberto, agora())
+    await _CACHE_PULSO.obter(esc, lambda: _ler_avisos(pool, esc))
     lido = await _CACHE.obter(esc, lambda: _ler(pool, esc))
     _conferir_em_fundo(pedido, esc, lido["fila"], lido["momento"])
     fila = await _com_a_plataforma(pool, esc, lido["fila"], ctx.id_usuario)

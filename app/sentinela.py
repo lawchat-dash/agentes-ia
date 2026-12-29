@@ -185,7 +185,7 @@ async def _contar_mensagens(pool: Any) -> tuple[int, int, float | None]:
                   count(*) filter (where recebido_em > now() - interval '48 hours'
                                      and recebido_em <= now() - interval '24 hours') as dia_anterior,
                   extract(epoch from now() - max(recebido_em)) / 60 as idade_min
-           from agentesia_eventos_recebidos where recebido_em > now() - interval '48 hours'""")
+           from agentesia_eventos_recebidos where recebido_em > now() - interval '48 hours' and tipo is distinct from 'atendimento'""")
     idade = linha["idade_min"]
     return int(linha["recentes"] or 0), int(linha["dia_anterior"] or 0), float(idade) if idade is not None else 1e9
 

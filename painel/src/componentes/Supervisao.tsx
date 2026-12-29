@@ -128,10 +128,16 @@ function useSupervisao(semAcesso: () => void, leadAberto: string | null) {
     if (!visivel) return;
     void buscar();
     const t = window.setInterval(buscar, 15_000);
+    // A plataforma avisa quando alguém assume, transfere ou encerra: a pergunta é pequena, e a lista só vem quando algo mudou.
+    let marca: string | null = null;
+    const p = window.setInterval(() => void api<{ marca: string }>("/supervisao/pulso").then((r) => {
+      if (marca !== null && r.marca !== marca) void buscar();
+      marca = r.marca;
+    }).catch(() => undefined), 5_000);
     let ultima = Date.now();
     const voltou = () => { if (Date.now() - ultima > 3_000) { ultima = Date.now(); void buscar(); } };
     window.addEventListener("focus", voltou);
-    return () => { window.clearInterval(t); window.removeEventListener("focus", voltou); };
+    return () => { window.clearInterval(t); window.clearInterval(p); window.removeEventListener("focus", voltou); };
   }, [visivel, buscar]);
   const escrita = useRef<Promise<unknown>>(Promise.resolve());         // uma de cada vez: o "Desfazer" nunca passa na frente do "Lembrar depois"
   const marcar = useCallback(async (id: string, marca: Marca) => {

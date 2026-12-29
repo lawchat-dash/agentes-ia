@@ -13,6 +13,9 @@ import httpx
 # Etiqueta liga/desliga a IA; MESSAGE_UPDATED traz o status da entrega (FAILED vira 'falhou' + nota na hora);
 # PANEL_CARD_STEP_CHANGE: a equipe moveu o card de coluna e o lead passa para o agente daquela etapa (app/troca_etapa.py).
 EVENTOS_DO_ATENDIMENTO = ["MESSAGE_RECEIVED", "MESSAGE_SENT", "MESSAGE_UPDATED", "CONTACT_TAG_UPDATE", "PANEL_CARD_STEP_CHANGE"]
+# Alguém assumiu, transferiu ou encerrou a conversa: a aba Atendimento anda junto (app/atendimento_helena.py). São um
+# complemento: se a Helena recusar, a assinatura que traz as mensagens continua como está.
+EVENTOS_DA_EQUIPE = ["SESSION_UPDATE", "SESSION_COMPLETE"]
 NOME_DA_ASSINATURA = "LawChat IA (agentesia)"
 
 
@@ -131,7 +134,10 @@ class HelenaConta:
                                   eventos: list[str] | None = None) -> dict[str, Any]:
         """Cria ou corrige a assinatura de webhook que traz as mensagens para o nosso servidor. nome/eventos: outra
         assinatura da mesma conta (o Mensagem Agendada tem a dele, independente da IA)."""
-        eventos = list(eventos or EVENTOS_DO_ATENDIMENTO)
+        from app.atendimento_helena import ligado
+        extras = [] if eventos or not ligado() else EVENTOS_DA_EQUIPE
+        minimos = list(eventos or EVENTOS_DO_ATENDIMENTO)
+        eventos = [*minimos, *extras]
         atuais = await self.assinaturas()
         nossa = next((a for a in atuais if a["id"] == id_existente), None) or \
             next((a for a in atuais if a["nome"] == nome), None)
@@ -139,14 +145,35 @@ class HelenaConta:
             certa = nossa["url"] == url and nossa["ativa"] and set(eventos) <= set(nossa["eventos"])
             if certa:
                 return {**nossa, "acao": "ja_estava_certa"}
-            await self._pedir("PUT", f"core/v1/webhook/subscription/{nossa['id']}", json={
-                "fields": ["Url", "Events", "Enabled"], "url": url,
-                "events": eventos, "enabled": True,
-            })
-            return {**nossa, "url": url, "ativa": True, "eventos": eventos, "acao": "corrigida"}
-        criada = await self._pedir("POST", "core/v1/webhook/subscription", json={
-            "name": nome, "url": url, "events": eventos, "enabled": True,
-        }) or {}
+            funcionava = nossa["url"] == url and nossa["ativa"] and set(minimos) <= set(nossa["eventos"])
+
+            async def mudar(lista: list[str]) -> None:
+                await self._pedir("PUT", f"core/v1/webhook/subscription/{nossa['id']}", json={
+                    "fields": ["Url", "Events", "Enabled"], "url": url,
+                    "events": lista, "enabled": True,
+                })
+            try:
+                await mudar(eventos)
+            except ErroHelenaApi:
+                if funcionava:                                   # só faltava o complemento: as mensagens seguem chegando
+                    return {**nossa, "acao": "ja_estava_certa"}
+                if not extras:
+                    raise
+                eventos = minimos
+                await mudar(eventos)
+            return {**nossa, "url": url, "ativa": True, "eventos": eventos, "acao": "corrigida", "so_eventos": funcionava}
+
+        async def criar(lista: list[str]) -> dict[str, Any]:
+            return await self._pedir("POST", "core/v1/webhook/subscription", json={
+                "name": nome, "url": url, "events": lista, "enabled": True,
+            }) or {}
+        try:
+            criada = await criar(eventos)
+        except ErroHelenaApi:
+            if not extras:
+                raise
+            eventos = minimos
+            criada = await criar(eventos)
         return {"id": criada.get("id"), "nome": nome, "url": url, "ativa": True,
                 "eventos": eventos, "acao": "criada"}
 

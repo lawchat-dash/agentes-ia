@@ -60,6 +60,9 @@ class CacheCurto:
             self._itens[chave] = (time.monotonic(), geracao, valor)
         return valor
 
+    def esquecer(self, chave: Any) -> None:
+        self._itens.pop(chave, None)
+
     def limpar(self) -> None:
         self._itens.clear()
         self._calculando.clear()          # quem pedir agora lê de novo; a leitura em curso só serve a quem já a esperava
