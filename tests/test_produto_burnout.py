@@ -390,3 +390,17 @@ async def test_correcao_da_recusa_volta_a_triagem(fala, ficha, extraidos, volta)
     saida, _ = await _roda([fala], etapa="desqualificado", fatos={**COMPLETO, **ficha}, historico=[*CONVERSA[:3], recusa],
                            respostas=(r, r), extraidos=extraidos)
     assert (saida.etapa_depois == "sdr") is volta, (saida.etapa_depois, tipos(saida))
+
+
+async def test_volta_a_triagem_ja_com_a_pergunta_do_advogado():
+    """A volta do Desqualificado traz a pergunta que falta: a trava do advogado não a corta, mas corta quem afirma."""
+    recusa = _ia("Pelas informações que você nos passou, parece que não se enquadra nos requisitos do benefício. Alguma dessas informações mudou?")
+    fatos = {**{c: v for c, v in COMPLETO.items() if c != "tem_advogado_no_caso"}, "sequela": "nao"}
+    pergunta = "Você já possui advogado atuando no Auxílio-Acidente?"
+    r = resposta("Obrigada por me explicar.", pergunta, transferir="sdr")
+    saida, _ = await _roda(["ficou sim, não consigo me concentrar"], etapa="desqualificado", fatos=fatos, historico=[*CONVERSA[:3], recusa],
+                           respostas=(r, r), extraidos=[("sequela", "sim", "não consigo me concentrar")])
+    assert saida.etapa_depois == "sdr" and pergunta in textos(saida), tipos(saida)
+    afirma = resposta("Vi que o seu caso já está sendo acompanhado por outro advogado.", transferir="")
+    saida, _ = await _roda(["ok"], etapa="desqualificado", fatos=fatos, historico=[*CONVERSA[:3], recusa], respostas=(afirma, afirma))
+    assert "outro advogado" not in " ".join(textos(saida)), tipos(saida)

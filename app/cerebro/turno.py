@@ -12840,6 +12840,10 @@ def _advogado_negado(saida: Saida, destino: str, etapa: str, textos: list[str], 
         return False
     if destino != "desqualificado" and etapa != "desqualificado":
         return False
+    if etapa == "desqualificado" and destino == "sdr":
+        # 29/12: de volta à triagem, "Você já possui advogado atuando no Auxílio-Acidente?" é a pergunta que falta. Cortada,
+        # o lead recebia só "Obrigada por me explicar" e a conversa parava.
+        textos = [parte for t in textos for parte in re.findall(r"[^.!?\n]+[.!?]*", str(t or "")) if not parte.rstrip().endswith("?")]
     return any(_DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(t)) for t in textos)
 
 
