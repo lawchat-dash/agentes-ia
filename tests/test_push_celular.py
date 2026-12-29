@@ -182,8 +182,20 @@ def test_ficha_do_aplicativo_e_arquivo_das_notificacoes():
     ficha = json.loads((raiz / "painel" / "public" / "manifest.webmanifest").read_text(encoding="utf-8"))
     assert ficha["display"] == "standalone" and ficha["start_url"] == "/" and ficha["scope"] == "/"
     for icone in ficha["icons"]:
-        assert (raiz / "painel" / "public" / icone["src"].lstrip("/")).is_file()
+        assert (raiz / "painel" / "public" / icone["src"].split("?")[0].lstrip("/")).is_file()
     sw = (raiz / "painel" / "public" / "sw.js").read_text(encoding="utf-8")
-    assert "addEventListener(\"fetch\"" not in sw and "caches" not in sw      # nada do painel nem de lead guardado no aparelho
+    # guarda só os arquivos do painel: nada de /api (dado de lead) nem de mídia no aparelho
+    assert 'startsWith("/assets/")' in sw and "/^\\/(api|midia" in sw
+
+
+def test_pedido_que_so_le_nao_esvazia_o_cache():
+    """29/12: a lista do Atendimento lê as conversas por POST a cada atualização; isso apagava o cache da tela e do servidor."""
+    from pathlib import Path
+
+    from app.gestao import cache_curto
+    tela = (Path(__file__).resolve().parent.parent / "painel" / "src" / "api.ts").read_text(encoding="utf-8")
+    lista = tela.split("const NAO_ALTERAM = [")[1].split("]")[0]
+    for caminho in ("/supervisao/conversas", "/notificacoes-celular/conferir"):
+        assert f'"{caminho}"' in lista and f"/api{caminho}" in cache_curto._NAO_ALTERAM
     from app.main import _SEMPRE_CONFERIDOS
     assert {"sw.js", "manifest.webmanifest"} <= set(_SEMPRE_CONFERIDOS)

@@ -62,8 +62,8 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
   const { podeGerir: gestorDaConta } = useSessao();
   const celular = useCelular();
   useEffect(() => {
-    // No celular cada tela da LawChat abre quando a pessoa entra nela: dez de uma vez não cabem na memória do aparelho.
-    if (!escritorio || celular) return;
+    // No celular a camada abre por trás só as principais (telasDoCelular): dez de uma vez não cabem na memória do aparelho.
+    if (!escritorio) return;
     const t = window.setTimeout(() => {
       preabrirLawChat([{ codigo: "atendimento", titulo: "Central de Atendimento", estilo: estiloDaCentral }]);
       if (!gestorDaConta) return;
@@ -75,7 +75,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
         ...PAGINAS_CONTA.filter((p) => p.codigo !== "ia" && p.codigo !== "conta").map((p) => ({ codigo: p.codigo, titulo: p.rotulo, estilo: estiloDoQuadro })),
         ...PAGINAS_CONFIG.map((p) => ({ codigo: p.codigo, titulo: p.rotulo, estilo: estiloDoQuadroConfig })),
       ]);
-    }, 300);
+    }, celular ? 900 : 300);
     return () => window.clearTimeout(t);
   }, [escritorio, gestorDaConta, celular]);
   const [mais, setMais] = useState(false);

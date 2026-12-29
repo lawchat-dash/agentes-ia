@@ -528,3 +528,62 @@ html.celular .sup-linha b { font-size: 15px; }
 html.celular .sup-abrindo header { padding: 0 16px; }
 html.celular .sup-abrindo-falas { padding: 14px 16px; }
 html.celular .sup-abrindo footer { margin: 10px 12px 12px; font-size: 14px; }
+
+/* Atendimento no celular (dono, 29/12): o espaço é da conversa.
+   Na lista, as abas da supervisão sobem para a linha do topo; os botões ficam no fim dela, por cima. */
+html.no-atendimento:not(.deitado) .cel-topo-linha { position: absolute; z-index: 1; right: 0; top: 100%; display: flex; width: auto; height: 50px; padding: 0 max(4px, var(--cel-dir)) 0 26px;
+  background: linear-gradient(90deg, transparent, var(--bg) 24px); }
+html.no-atendimento:not(.deitado) :is(.cel-topo-tit, .cel-topo-lado:first-child, .cel-topo-linha .lc-ico) { display: none; }
+html.no-atendimento .cel-topo { border-bottom: 0; }
+html.no-atendimento:not(.deitado) :is(.sup-trilho, .aov-trilho) { padding-right: 112px; }
+html.no-atendimento .cel-topo-bt { width: 40px; }
+html.no-atendimento .cel-topo-bt svg { width: 19px; height: 19px; }
+/* Em tela cheia: só a linha da conversa e a conversa. */
+html.conversa-cheia :is(.cel-barra, .sup-trilho, .aov-trilho, .aov-encaixe):is(*, #x) { display: none; }
+.cel-conversa { display: flex; align-items: center; gap: 2px; height: 42px; padding: 0 max(8px, var(--cel-dir)) 0 max(2px, var(--cel-esq)); background: var(--surface); border-bottom: 1px solid var(--line); }
+.cel-conversa.na-conta { background: #FACC15; border-bottom-color: #EAB308; }
+.cel-conversa-volta { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border: 0; background: none; color: var(--ink); }
+.cel-conversa-volta svg { width: 26px; height: 26px; }
+.cel-conversa-quem { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.cel-conversa-quem > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cel-conversa-quem b { font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.cel-conversa-quem small { font-size: 12px; color: var(--ink-2); }
+.cel-conversa.na-conta small { color: #5b4a06; }
+.cel-conversa-prox { position: relative; flex: none; display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 8px 0 12px; border: 0; border-radius: 99px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; }
+.cel-conversa-prox::before { content: ""; position: absolute; inset: -6px -8px; }
+.cel-conversa :is(.cel-conversa-volta, .cel-conversa-prox):active { opacity: .6; }
+/* O cartão "Você abriu…" virou a linha de cima; aqui só os recados ("saiu da lista · Desfazer"), numa linha. */
+html.celular .sup-faixa:not(.saiu):not(:has([role="alert"])) { display: none; }
+html.celular .sup-faixa { flex-wrap: nowrap; height: auto; min-height: 44px; margin: 0; padding: 0 12px; border-width: 0 0 1px; border-radius: 0; font-size: 13.5px; }
+html.celular .sup-faixa > :is(.btn, .sup-seguir) { display: none; }
+html.celular .sup-faixa ~ .aov-central-vaga { margin-top: 0; }
+
+/* Início no celular (dono, 29/12): quatro partes. As grades do computador se desfazem (cel-solta) e cada cartão vira filho
+   direto da coluna, para poder ir para a parte dele e para a ordem dele. */
+html.celular .lc-inicio[data-parte] { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
+html.celular .lc-inicio[data-parte] :is(.cel-solta, .lc-ini-graficos, .lc-ini-graficos__linha, .lc-ini-graficos__tres) { display: contents; }
+html.celular .lc-inicio[data-parte] :is(.lc-hero, .lc-ini-avisos, .lc-poupado, .lc-bento, .lc-ini-cartao, .lc-ini-funil, .lc-ini-graficos__linha > *, .lc-ini-graficos__tres > *) { margin-top: 0; margin-bottom: 0; }
+html.celular .lc-inicio .lc-ini-avisos:empty { display: none; }
+html.celular .lc-inicio[data-parte]:not([data-parte="resumo"]) :is(.lc-hero, .lc-ini-avisos, .lc-poupado, .lc-bento, .lc-ini-graficos__linha > :not(.lc-ini-cartao--meta)),
+html.celular .lc-inicio[data-parte]:not([data-parte="contratos"]) :is(.g-contratos, .lc-ini-cartao--meta, .lc-ini-graficos__tres:not(.sem-custo) > :not(:last-child), .lc-ini-graficos__tres.sem-custo > *),
+html.celular .lc-inicio[data-parte]:not([data-parte="conversas"]) :is(.g-conversas, .lc-interacao),
+html.celular .lc-inicio[data-parte]:not([data-parte="agentes"]) :is(.g-agentes, .lc-ini-graficos__tres:not(.sem-custo) > :last-child) { display: none; }
+/* Resumo: hoje, avisos, honorários, leads e contratos, números, tempo poupado */
+html.celular .lc-inicio[data-parte="resumo"] { & .lc-ini-graficos__linha > :last-child { order: 1; } & .lc-ini-graficos__linha > :first-child { order: 2; } & .lc-bento { order: 3; } & .lc-poupado { order: 4; } }
+html.celular .lc-inicio[data-parte="contratos"] .lc-ini-funil { order: -1; }
+html.celular .lc-inicio[data-parte="agentes"] .lc-ini-graficos__tres > :last-child { order: 2; }
+html.celular .lc-inicio[data-parte="agentes"] .lc-ia-cartao { order: 3; }
+.cel-partes { position: sticky; top: -1px; z-index: 20; order: -2; display: flex; gap: 2px; margin: -12px -16px 0; padding: 8px 16px; background: var(--bg); }
+.cel-partes button { position: relative; flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 4px; border: 0; border-radius: 10px; background: rgb(12 24 17 / .06); color: var(--ink-2); font-size: 13.5px; font-weight: 500; }
+.cel-partes button::before { content: ""; position: absolute; inset: -5px 0; }
+.cel-partes button.on { background: var(--ink); color: #fff; font-weight: 600; }
+.cel-partes button:active { opacity: .7; }
+
+/* Faixa atrás do relógio e da bateria, presa e de cor cheia: no iPhone novo o sistema desfoca o que passa por ali. */
+.cel-topo::before { content: ""; position: fixed; z-index: 1; top: 0; left: 0; right: 0; height: max(var(--cel-cima), 4px); background: inherit; pointer-events: none; }
+.cel-topo:is(:has(.cel-conta), :has(.na-conta))::before { background: #FACC15; }
+.cel-topo:not(:has(.na-conta)):has(.cel-conversa) { background: var(--surface); }
+html.celular .lc-inicio[data-parte] > * , html.celular .lc-inicio[data-parte] .cel-solta > * { flex: none; }
+html.celular .lc-inicio .cel-grafico .recharts-responsive-container { height: 200px !important; }
+html.celular .lc-inicio[data-parte] :is(.g-contratos, .g-conversas, .g-agentes):is(*, #x) { margin-top: 0; }
+html.celular .lc-inicio .cel-rank { grid-template-columns: minmax(0, 1fr) 56px auto; }

@@ -9,6 +9,8 @@ import "./estilo-celular.css";
 import { prepararCelular } from "@/lib/celular";
 import { prepararInstalacao } from "@/lib/instalar";
 import { acompanharVersaoNova } from "@/lib/versaoNova";
+import { guardarArquivosNoAparelho } from "@/lib/arquivosNoAparelho";
+import { api } from "./api";
 import "@/lib/brilhoBotoes";   // brilho dos botões da gravação pelo celular (o painel o traz pela Estrutura)
 import { CaixaDeErroDaTela, lazy } from "./componentes/telaSobDemanda";
 
@@ -39,6 +41,9 @@ const Painel = lazy(() => import("./main"));
 prepararInstalacao();
 acompanharVersaoNova();
 prepararCelular();      // antes de desenhar: a primeira tela já nasce no formato certo
+guardarArquivosNoAparelho();
+// Quem está logado é perguntado já, junto com o arquivo do painel: a sessão (sessao.tsx) aproveita o mesmo pedido.
+if (!naPonte && !naAjuda && !naGravacao && !new URLSearchParams(window.location.search).has("escritorio")) void api("/eu").catch(() => undefined);
 
 createRoot(document.getElementById("raiz")!).render(
   <StrictMode>

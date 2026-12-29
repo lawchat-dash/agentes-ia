@@ -9,6 +9,8 @@ import { TelaEntrando, estiloNoCelular, linkDaHelena } from "../telas/Atendiment
 import { ConversaAbrindo } from "./ConversaAbrindo";
 import { buscarConversa } from "./conversasProntas";
 import { noAplicativo, useCelular } from "@/lib/celular";
+import { abrirTelaCheia, sairDaTelaCheia } from "@/lib/telaCheia";
+import { podePreabrirNoCelular, preabrindoNoCelular } from "@/lib/memoriaDoCelular";
 
 /**
  * Telas da LawChat (CRM, ajustes da conta) abertas dentro do painel, que FICAM MONTADAS depois da 1ª abertura.
@@ -115,6 +117,9 @@ let semLoginIntegrado = false;
  *  novo ao voltar: a conexão das mensagens cai e a sessão da plataforma pode ter vencido. */
 const PARADA_DEMAIS_MS = 30 * 60_000;
 
+/** Telas que ficam prontas no celular. Contatos e Painéis andam juntos: quem está no CRM troca de um para o outro na hora. */
+const telasDoCelular = (aberta?: string) => new Set(["atendimento", "paineis", ...(aberta === "paineis" ? ["contatos"] : []), ...(aberta ? [aberta] : [])]);
+
 /** O link pedido é de uma conta que não está mais aberta: ignora. */
 class OutraConta extends Error {}
 
@@ -169,6 +174,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   useEffect(() => {
     if (!naCentral || !leadPedido || pedidoFeito.current === local.key) return;
     const nomePedido = conversaPedida?.idLead === leadPedido ? conversaPedida.nome : null;
+    if (celular && LEAD_VALIDO.test(leadPedido)) abrirTelaCheia(nomePedido ?? "Lead");
     if (LEAD_VALIDO.test(leadPedido)) setAbrindo((a) => (a?.id === leadPedido ? a : { id: leadPedido, nome: nomePedido ?? "Lead" }));
     if (!central || (!central.erro && !central.pronto && !centralEntrou)) return;   // espera a Central terminar de entrar
     const meu = pedidoFeito.current = local.key;
@@ -207,7 +213,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   // Trocou de escritório: começa do zero (as telas eram da outra conta).
   useEffect(() => { setQuadros({}); preabrir = []; origemLawChat = null; loginPronto = false; centralEntrou = false; semLoginIntegrado = false; ultimaDireta = null; setAbrindo(null); }, [escritorio]);
 
-  const semConversa = (nome: string) => { setAbrindo(null); toast.info(`Abra a conversa de ${nome} na lista.`); };
+  const semConversa = (nome: string) => { setAbrindo(null); sairDaTelaCheia(); toast.info(`Abra a conversa de ${nome} na lista.`); };
   const abrir = (codigo: string, titulo: string, estilo: CSSProperties, comLogin = false, deNovo = false, lead?: { id: string; nome: string }) => {
     if (codigo === "atendimento") { centralEntrou = false; if (!leadPedido) setAbrindo(null); }
     setQuadros((q) => ({ ...q, [codigo]: { codigo, titulo, estilo, url: null, erro: null, pronto: false, vez: (q[codigo]?.vez ?? 0) + 1 } }));
@@ -253,24 +259,27 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   }, [atual?.codigo, escritorio]);
 
   // Abre por trás as telas pedidas, uma a cada 0,6 s (não disputa com a tela que está na frente).
-  // No celular não: cada tela dela é um sistema inteiro na memória, e o aparelho fecha o painel quando passa do limite.
+  // No celular só as principais (a Central e o CRM): cada tela dela é um sistema inteiro na memória, e o aparelho fecha o
+  // painel quando passa do limite. As outras abrem no toque.
   useEffect(() => {
-    if (!escritorio || semLoginIntegrado || celular) return;
-    const faltam = fila.filter((p) => !quadros[p.codigo]);
+    if (!escritorio || semLoginIntegrado || (celular && !podePreabrirNoCelular())) return;
+    const cabem = celular ? telasDoCelular(atual?.codigo) : null;
+    const faltam = fila.filter((p) => !quadros[p.codigo] && (!cabem || cabem.has(p.codigo)));
     if (!faltam.length) return;
     const algumaEntrando = Object.values(quadros).some((q) => !q.pronto);
     if (!loginPronto && algumaEntrando) return; // espera o login único terminar
     // Uma por vez e com folga (1,2 s): o painel continua leve enquanto as telas entram por trás.
-    const t = window.setTimeout(() => abrir(faltam[0].codigo, faltam[0].titulo, faltam[0].estilo), 1200);
+    const t = window.setTimeout(() => { if (celular) preabrindoNoCelular(); abrir(faltam[0].codigo, faltam[0].titulo, faltam[0].estilo); }, 1200);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fila, quadros, escritorio, celular]);
+  }, [fila, quadros, escritorio, celular, atual?.codigo]);
 
-  // Pelo mesmo motivo, no celular ficam montadas só a Central e a tela aberta agora.
+  // Pelo mesmo motivo, no celular ficam montadas só a Central, o CRM e a tela aberta agora.
   useEffect(() => {
     if (!celular || !atual) return;
     setQuadros((q) => {
-      const ficam = Object.entries(q).filter(([codigo]) => codigo === "atendimento" || codigo === atual.codigo);
+      const cabem = telasDoCelular(atual.codigo);
+      const ficam = Object.entries(q).filter(([codigo]) => cabem.has(codigo));
       return ficam.length === Object.keys(q).length ? q : Object.fromEntries(ficam);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

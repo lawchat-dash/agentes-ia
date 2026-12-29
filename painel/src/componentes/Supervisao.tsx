@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { ErroApi, api, enviar, formatarTelefone } from "../api";
 import { ligarArraste } from "@/lib/folha";
+import { detalharConversa } from "@/lib/telaCheia";
 import { useSessao } from "../sessao";
 import { ETAPAS, haQuanto, useVisivel, type Fase } from "../telas/AoVivo";
 import { pedirConversaNaCentral } from "./camadaLawChat";
@@ -460,6 +461,20 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
   const seguinte = segueContratos ? quemVem(parados, leadAberto) : proxima;
   const depois = (segueContratos ? parados : sup.fila).filter((l) => l.id !== leadAberto && l.id !== seguinte?.id).length;
   const irPara = (l: Pessoa) => { saidas.limpar(); abrirConversa(l); };
+  // Celular: a conversa em tela cheia tem uma linha só; é ela que mostra o que fazer, leva à próxima e volta para a lista.
+  const ultimoPainel = useRef<Painel | null>(null);
+  if (aberto) ultimoPainel.current = aberto;
+  const daVez = useRef({ irPara, seguinte, escolher });
+  daVez.current = { irPara, seguinte, escolher };
+  const nomeDaProxima = seguinte ? quem(seguinte) : null;
+  useEffect(() => {
+    detalharConversa({
+      fazer: conversa?.fazer,
+      proxima: nomeDaProxima ? { nome: nomeDaProxima, abrir: () => { const p = daVez.current.seguinte; if (p) daVez.current.irPara(p); } } : undefined,
+      lista: () => { if (ultimoPainel.current) daVez.current.escolher(ultimoPainel.current); },
+    });
+  }, [conversa?.fazer, nomeDaProxima]);
+  useEffect(() => () => detalharConversa({}), []);
   const comFaixa = !aberto && atual === "central" && (!!conversa || !!saidas.recado || !!saidas.falhou);
   // Saiu da lista (respondida ou resolvida): se escrever de novo, volta a ter a vez na hora.
   useEffect(() => {

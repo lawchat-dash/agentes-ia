@@ -32,6 +32,7 @@ import { guiaSessao, type SituacaoGuia } from "@/lib/guiaSessao";
 import { GraficosInicio, type DashboardResumo } from "@/components/dashboard/GraficosInicio";
 import { CartaoInteracao } from "@/components/dashboard/CartaoInteracao";
 import { TempoPoupado, type DadosTempoPoupado } from "@/components/dashboard/TempoPoupado";
+import { useCelular } from "@/lib/celular";
 import "../estilo-inicio.css";
 
 /* ---------- dados da API ---------- */
@@ -146,6 +147,12 @@ function tempo(segundos: number | null): string {
   return `${Math.floor(segundos / 3600)}h ${String(Math.floor((segundos % 3600) / 60)).padStart(2, "0")}m`;
 }
 
+/* Celular (dono, 29/12): a tela inteira numa coluna só passava de 7.000 px. Vira quatro partes, trocadas numa faixa presa no
+   topo; quem é de cada parte está em estilo-celular-telas.css ("Início no celular"). No computador nada muda. */
+const PARTES = [["resumo", "Resumo"], ["contratos", "Contratos"], ["conversas", "Conversas"], ["agentes", "Agentes"]] as const;
+type Parte = (typeof PARTES)[number][0];
+let ultimaParte: { escritorio: string | null; parte: Parte } = { escritorio: null, parte: "resumo" };
+
 export function TelaInicio() {
   const { escritorio, podeGerir, admin, eu, lawchat } = useSessao();
   const navegar = useNavigate();
@@ -164,6 +171,13 @@ export function TelaInicio() {
   const rootRef = useRef<HTMLDivElement>(null);
   const reduzirMovimento = useReducedMotion();
   const [verTodosAlertas, setVerTodosAlertas] = useState(false);
+  const celular = useCelular();
+  const [parte, setParte] = useState<Parte>(ultimaParte.escritorio === escritorio ? ultimaParte.parte : "resumo");
+  const trocarParte = (p: Parte) => {
+    ultimaParte = { escritorio, parte: p };
+    setParte(p);
+    rootRef.current?.closest(".scroll")?.scrollTo({ top: 0 });
+  };
   const { dispensados, dispensar } = useAlertasDispensados(escritorio);
   // Os números chegaram e o /inicio (alertas) não: espera no máximo ESPERA_ALERTAS_MS e mostra o resto (os alertas
   // entram depois, com animação). Antes a tela toda ficava no esqueleto esperando a rota mais lenta.
@@ -322,7 +336,12 @@ export function TelaInicio() {
   });
 
   return (
-    <div ref={rootRef} className="lc-inicio pb-6 max-w-[1600px] mx-auto overflow-x-clip">
+    <div ref={rootRef} className="lc-inicio pb-6 max-w-[1600px] mx-auto overflow-x-clip" data-parte={celular && !contaPronta ? parte : undefined}>
+      {celular && !contaPronta && (
+        <nav className="cel-partes" aria-label="Partes do Início">
+          {PARTES.map(([p, nome]) => <button key={p} type="button" className={p === parte ? "on" : ""} aria-pressed={p === parte} onClick={() => trocarParte(p)}>{nome}</button>)}
+        </nav>
+      )}
       {/* Ativação guiada pela metade (rascunho do guia ou agente em modo teste): "Continuar de onde parei". */}
       {podeGerir && !contaPronta && <ContinuarAtivacao />}
       {/* Herói: saudação e números de hoje (fora do onboarding) */}
@@ -341,7 +360,7 @@ export function TelaInicio() {
       )}
 
       {/* Alertas operacionais */}
-      <section aria-label="Avisos do escritório" className={`flex flex-col ${alertasVisiveis.length > 0 ? "mb-1.5" : ""}`}>
+      <section aria-label="Avisos do escritório" className={`lc-ini-avisos flex flex-col ${alertasVisiveis.length > 0 ? "mb-1.5" : ""}`}>
         <AnimatePresence initial={false}>
           {alertasMostrados.map(({ chave, ...a }, i) => (
             <motion.div key={chave}
@@ -392,15 +411,15 @@ export function TelaInicio() {
       {podeGerir && <CartaoInteracao escritorio={escritorio} />}
 
       {/* Bloco superior: charts (esq, 2 sub-colunas) + Atividades (coluna alta à direita) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 mt-3 items-stretch">
-        <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-12 gap-3">
+      <div className="cel-solta grid grid-cols-1 lg:grid-cols-12 gap-3 mt-3 items-stretch">
+        <div className="cel-solta lg:col-span-8 grid grid-cols-1 md:grid-cols-12 gap-3">
           {/* Sub-coluna esquerda: Conversas (cima) + Consumo (baixo) */}
-          <div className={`${carteira.dados ? "md:col-span-7" : "md:col-span-12"} flex flex-col gap-3`}>
-            <Tile className="p-5 flex flex-col flex-1" delay={0.04}>
+          <div className={`cel-solta ${carteira.dados ? "md:col-span-7" : "md:col-span-12"} flex flex-col gap-3`}>
+            <Tile className="g-conversas p-5 flex flex-col flex-1" delay={0.04}>
               <PanelHead title={`Conversas — últimos ${v.dias} dias`} icon={Activity} iconColor="#00bc33" />
-              <div className="flex-1 min-h-[200px] mt-2 -mx-2" style={{ filter: "drop-shadow(0 6px 12px rgba(0,188,51,.14))" }}>
+              <div className="cel-grafico flex-1 min-h-[200px] mt-2 -mx-2" style={{ filter: "drop-shadow(0 6px 12px rgba(0,188,51,.14))" }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={series} margin={{ top: 6, right: 6, left: -16, bottom: 0 }}>
+                  <AreaChart data={series} margin={{ top: 6, right: 6, left: celular ? 0 : -16, bottom: 0 }}>
                     <defs>
                       <linearGradient id="dConv" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#34e06b" stopOpacity={0.34} /><stop offset="60%" stopColor="#00bc33" stopOpacity={0.1} /><stop offset="100%" stopColor="#00bc33" stopOpacity={0} /></linearGradient>
                       <linearGradient id="dConvStroke" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stopColor="#009926" /><stop offset="50%" stopColor="#34e06b" /><stop offset="100%" stopColor="#00bc33" /></linearGradient>
@@ -414,11 +433,11 @@ export function TelaInicio() {
               </div>
             </Tile>
 
-            <Tile className="p-5 flex flex-col flex-1" delay={0.12}>
+            <Tile className="g-agentes p-5 flex flex-col flex-1" delay={0.12}>
               <PanelHead title="Consumo — tokens/dia" icon={Zap} iconColor="#8b5cf6" />
-              <div className="flex-1 min-h-[200px] mt-2 -mx-2" style={{ filter: "drop-shadow(0 5px 10px rgba(139,92,246,.14))" }}>
+              <div className="cel-grafico flex-1 min-h-[200px] mt-2 -mx-2" style={{ filter: "drop-shadow(0 5px 10px rgba(139,92,246,.14))" }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={series} margin={{ top: 6, right: 6, left: -8, bottom: 0 }}>
+                  <BarChart data={series} margin={{ top: 6, right: 6, left: celular ? 6 : -8, bottom: 0 }}>
                     <defs><linearGradient id="dBar" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#c4a5fb" /><stop offset="45%" stopColor="#a855f7" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs>
                     <XAxis dataKey="date" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: "#98A2B3" }} minTickGap={40} tickFormatter={dm} />
                     <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: "#98A2B3" }} width={34} tickFormatter={(n) => fmtK(Number(n))} />
@@ -433,27 +452,27 @@ export function TelaInicio() {
 
           {/* Sub-coluna direita: Consumo da IA (cima) + Status (baixo) */}
           {carteira.dados ? (
-            <div className="md:col-span-5 flex flex-col gap-3">
-              <SaldoCenter carteira={carteira.dados} admin={admin} />
-              <StatusPanel className="flex-1" total={totalConv} donutDelta={v.conversas_variacao} items={statusItems} ops={ops} countKey={`${escritorio}-status`} />
+            <div className="cel-solta md:col-span-5 flex flex-col gap-3">
+              <SaldoCenter className="g-agentes" carteira={carteira.dados} admin={admin} />
+              <StatusPanel className="g-conversas flex-1" total={totalConv} donutDelta={v.conversas_variacao} items={statusItems} ops={ops} countKey={`${escritorio}-status`} />
             </div>
           ) : null}
         </div>
 
         {/* Atividades recentes — coluna à direita */}
-        <div className="lg:col-span-4 flex flex-col gap-3">
-          {!carteira.dados && <StatusPanel total={totalConv} donutDelta={v.conversas_variacao} items={statusItems} ops={ops} countKey={`${escritorio}-status`} />}
-          <ActivityFeed className="flex-1" items={activities} onRefresh={() => { metricas.recarregar(); inicio.recarregar(); }} atualizando={metricas.carregando}
+        <div className="cel-solta lg:col-span-4 flex flex-col gap-3">
+          {!carteira.dados && <StatusPanel className="g-conversas" total={totalConv} donutDelta={v.conversas_variacao} items={statusItems} ops={ops} countKey={`${escritorio}-status`} />}
+          <ActivityFeed className="g-conversas flex-1" items={activities} onRefresh={() => { metricas.recarregar(); inicio.recarregar(); }} atualizando={metricas.carregando}
             verTodas={podeGerir ? "/meus-produtos" : null} />
         </div>
       </div>
 
       {/* Linha 4: mini-cards + ranking + banner (esquerda) | Contatos por Estado (direita) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 mt-3 items-stretch">
-        <div className="lg:col-span-8 flex flex-col gap-3">
+      <div className="cel-solta grid grid-cols-1 lg:grid-cols-12 gap-3 mt-3 items-stretch">
+        <div className="cel-solta lg:col-span-8 flex flex-col gap-3">
           {/* Ranking + Banner */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1">
-            <Tile className="lg:col-span-7 p-5 flex flex-col" delay={0.2}>
+          <div className="cel-solta grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1">
+            <Tile className="g-agentes lg:col-span-7 p-5 flex flex-col" delay={0.2}>
               <PanelHead title="Desempenho dos Agentes" icon={Trophy} iconColor="#d97706" action={podeGerir ? "Ver agentes" : undefined} to="/meus-produtos" />
               {v.ranking_agentes.filter((a) => a.conversas > 0).length === 0 ? (
                 <div className="text-[12px] text-[#98A2B3] py-5">{v.agentes_total === 0 ? "Nenhum agente criado ainda." : `Nenhuma conversa nos últimos ${v.dias} dias.`}</div>
@@ -514,7 +533,7 @@ export function TelaInicio() {
                   {v.ranking_agentes.map((a, i) => {
                     const inicial = (a.nome || "?").charAt(0).toUpperCase();
                     return (
-                      <div key={a.id} className="grid grid-cols-[160px_1fr_auto] sm:grid-cols-[190px_1fr_84px_50px] items-center gap-3">
+                      <div key={a.id} className="cel-rank grid grid-cols-[160px_1fr_auto] sm:grid-cols-[190px_1fr_84px_50px] items-center gap-3">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span className="text-[11px] font-bold text-[#cbd5e1] tabular-nums w-3 text-right shrink-0">{i + 1}</span>
                           <div className="size-9 rounded-full grid place-items-center text-[13px] font-bold text-white shrink-0" style={{ background: CORES_AGENTES[i % CORES_AGENTES.length] }}>{inicial}</div>
@@ -537,7 +556,7 @@ export function TelaInicio() {
               )}
             </Tile>
 
-            <div className="lc-ia-cartao lg:col-span-5">
+            <div className="lc-ia-cartao g-agentes lg:col-span-5">
               <div className="lc-ia-cartao__brilho" aria-hidden />
               <div className="lc-ia-cartao__miolo">
                 <span className="lc-ia-cartao__icone" aria-hidden><Sparkles className="size-5" /></span>
@@ -564,11 +583,11 @@ export function TelaInicio() {
           </div>
         </div>
 
-        <ContatosPorEstado className="lg:col-span-4 h-full" leads={v.uf.leads} contratos={v.uf.contratos} />
+        <ContatosPorEstado className="g-contratos lg:col-span-4 h-full" leads={v.uf.leads} contratos={v.uf.contratos} />
       </div>
 
       {/* Funil do agente */}
-      <div className="mt-3"><PainelFunil /></div>
+      <div className="g-contratos lc-ini-funil mt-3"><PainelFunil /></div>
       </>)}
       </>)}
     </div>
