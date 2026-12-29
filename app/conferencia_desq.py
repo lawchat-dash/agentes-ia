@@ -52,7 +52,8 @@ mesmo que ele ache que ainda falta tempo ou pedágio: quem decide é o INSS);
 - já tem advogado no caso, ou já entrou com outro advogado;
 - diz que recebe ou recebeu o auxílio-acidente (B36, B94, pecúlio, meio salário): desqualifica direto;
 - não ficou nenhuma sequela, limitação ou dor;
-- doença sem acidente (coração, AVC, câncer). Doença causada pelo trabalho (hérnia por esforço, LER) segue;
+- doença sem acidente (coração, AVC, câncer). Doença causada ou piorada pelo trabalho (hérnia por esforço, LER, burnout, \
+depressão ou ansiedade pelo trabalho, com ou sem laudo) segue; sem nenhuma ligação com o trabalho, desqualifica;
 - na data do acidente era MEI, autônomo ou sem trabalho e fora do prazo de proteção do INSS (saiu do emprego de carteira \
 há mais de 12 meses, ou mais de 24 se recebeu seguro-desemprego), ou nunca teve carteira antes do acidente. "Saí faz anos", \
 "há muito tempo" basta, sem data exata;

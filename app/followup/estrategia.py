@@ -211,6 +211,7 @@ def _caso_antigo(f: dict[str, str]) -> bool:
     return f.get("auxilio_doenca") == "sim" and ano is not None and 1900 < ano <= date.today().year - 10
 
 
+ADOECEU = "_adoeceu_pelo_trabalho"       # produto Burnout (22/12): o caso é um esgotamento, não um acidente do corpo
 SEM_TRABALHAR = "_sem_trabalhar"          # o lead disse que está parado: "continue trabalhando" não é argumento para ele
 
 
@@ -253,7 +254,7 @@ FATOS: dict[str, dict[str, list[tuple[str, Condicao]]]] = {
             ("Se for aprovado, o INSS paga o auxílio-acidente todo mês, até a aposentadoria.", _pode_estar_coberto),
             ("Quem recebe o auxílio-acidente pode continuar trabalhando: o valor entra junto com o salário.", _trabalha),
             ("Para quem recebeu auxílio-doença por causa do acidente e ficou com sequela, pode haver valores atrasados desde "
-             "que ele parou, no limite dos últimos 5 anos.", _e("auxilio_doenca", "sim")),
+             "que ele parou, no limite dos últimos 5 anos.", lambda f: f.get("auxilio_doenca") == "sim" and f.get(ADOECEU) != "sim"),
         ],
         "urgencia": [
             ("Para quem não recebeu auxílio-doença, o valor costuma contar só do dia do pedido: cada mês sem pedir pode ser um mês a menos.",
@@ -262,9 +263,11 @@ FATOS: dict[str, dict[str, list[tuple[str, Condicao]]]] = {
             ("Dependendo do caso, o valor só começa a contar a partir do dia do pedido.", _nao_dito("auxilio_doenca")),
         ],
         "mito": [
+            ("O esgotamento que vem do trabalho pode contar para esse benefício, mesmo sem ter tido um acidente.", _e(ADOECEU, "sim")),
+            ("Não ter laudo agora não impede de seguir com a conversa.", _e(ADOECEU, "sim")),
             ("Não precisa estar parado nem incapaz: se ficou mais difícil fazer o mesmo serviço, já vale analisar.", None),
             ("O acidente não precisa ter sido no trabalho: moto, queda em casa e futebol também podem contar.",
-             lambda f: (_numero(f.get("acidente_ano")) or 2000) >= 1996),           # antes de 1995 a lei era outra
+             lambda f: (_numero(f.get("acidente_ano")) or 2000) >= 1996 and f.get(ADOECEU) != "sim"),           # antes de 1995 a lei era outra
             ("Continuar trabalhando não tira o auxílio-acidente.", _trabalha),
         ],
     },

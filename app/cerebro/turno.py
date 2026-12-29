@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from app import supervisor, tempos
-from app.cerebro import agente, auditor, base_conhecimento, caso_do_contrato, comando, contexto, espera, extrator, formatador, resposta_curta, salario_minimo
+from app.cerebro import agente, auditor, base_conhecimento, burnout, caso_do_contrato, comando, contexto, espera, extrator, formatador, resposta_curta, salario_minimo
 from app.cerebro import situacoes, travas, triagem_bpc
 from app.cerebro import bpc_tod
 from app.cerebro import auxilio_acidente as aa
@@ -429,14 +429,38 @@ def _conserta_o_ditado(entrada: Entrada) -> Entrada:
     return replace(entrada, historico=historico, novas=novas)
 
 
+def _caminho_do_burnout(entrada: Entrada) -> bool:
+    """Produto Auxílio-Acidente Burnout com o lead que adoeceu pelo trabalho (ou ainda não contou nada)."""
+    if not burnout.do_produto(getattr(entrada, "produto", None)):
+        return False
+    falas = [m.get("texto") for m in [*(entrada.conversa_inteira or []), *(entrada.historico or [])] if m.get("autor") == "lead"]
+    return burnout.caminho_do_adoecimento([_so_a_fala_do_lead(t) for t in [*falas, *(entrada.novas or [])]])
+
+
+def _burnout_ligado_ao_trabalho(entrada: Entrada) -> bool:
+    falas = [m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
+    return _caminho_do_burnout(entrada) and burnout.ligou_ao_trabalho([o for t in falas for o in _oracoes(t)])
+
+
+def _risco_do_lead(entrada: Entrada) -> bool:
+    """Risco à vida, em qualquer produto; no Burnout, também o dito pela metade ("quase fiz besteira", "queria sumir")."""
+    return _risco_a_vida(entrada.novas) or (
+        burnout.do_produto(getattr(entrada, "produto", None)) and burnout.risco_a_vida([_so_a_fala_do_lead(t) for t in entrada.novas or []]))
+
+
 async def processar(modelo: Modelo, entrada: Entrada) -> Saida:
     """Roda o turno. Erro inesperado (fora de ErroModelo) sobe com as chamadas já pagas em `erro.chamadas`, para o
     pipeline gravar o custo antes de fechar o turno como erro."""
     entrada = salario_minimo.na_entrada(_conserta_o_ditado(entrada))
     saida = Saida(etapa_antes=entrada.etapa, etapa_depois=entrada.etapa, fatos_depois=dict(entrada.fatos))
+    adoeceu = _caminho_do_burnout(entrada)
+    if adoeceu:
+        entrada = burnout.entrada_para_o_motor(entrada)
     try:
         saida = await _processar(modelo, entrada, saida)
         saida.mensagens = salario_minimo.na_saida(saida.mensagens, entrada, saida.fatos_depois)
+        if adoeceu:
+            burnout.saida_para_o_lead(saida)
         return saida
     except Exception as erro:
         try:
@@ -1097,7 +1121,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.eventos.append(_evento("engano_recusado", "info", "lawchat", "O extrator marcou engano sem frase explícita "
                                      "de engano do lead: a conversa segue.", texto=" ".join(entrada.novas)[:200]))
     if not extracao.intencoes.get("engano") and (_engano_no_comeco(entrada) or (
-            catalogo and _familia(entrada.produto) == "auxilio_acidente" and _nunca_teve_acidente(entrada))):
+            catalogo and _familia(entrada.produto) == "auxilio_acidente" and not burnout.do_produto(entrada.produto)
+            and _nunca_teve_acidente(entrada))):
         # 20/12 (Renata 8804ae6d, 597c953a, 4f4c7368, 073a3659): "foi eradu", "enviei sem qrer", "acionei aqui sem querer"
         # logo na abertura e o extrator não marcou engano; a IA seguiu perguntando do acidente. No começo da triagem a
         # frase explícita do lead basta.
@@ -1457,7 +1482,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         fatos_sistema=fatos_sistema, notificacoes=notificacoes, papel=etapa, ferramentas=ferramentas, papeis=papeis,
         honorarios=_texto_da_base(entrada, entrada.honorarios) or None, variaveis=valores,
         familia=catalogo.familia_do_produto(produto.config),
-        regras_sistema=regras_sistema, honorarios_texto=honorarios_texto)
+        regras_sistema=regras_sistema, honorarios_texto=honorarios_texto, e_burnout=burnout.do_produto(produto))
     _variaveis_sem_valor(entrada, saida, etapa, catalogo.variaveis_sem_valor(
         [prompt, regras_escritorio, conhecimento_texto]
         + ([entrada.honorarios, honorarios_texto] if etapa in catalogo.PAPEIS_COM_HONORARIOS_TEXTO else [])
@@ -3246,7 +3271,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_apresentacao_depois_da_equipe(entrada, mensagens)
     mensagens = _apresentacao_primeiro(entrada, mensagens)
     mensagens = _apresentacao_separada(mensagens)
-    if risco_de_terceiro and (TEXTOS_DE_CRISE_APROVADOS or not _risco_a_vida(entrada.novas)):
+    if risco_de_terceiro and (TEXTOS_DE_CRISE_APROVADOS or not _risco_do_lead(entrada)):
         # BPC Autismo P30: alguém da família (o filho) fala em se machucar. Mesmo aviso à equipe do risco à vida; o texto
         # fixo com o SAMU e o CVV só com a aprovação do dono (sem ela, vai a resposta acolhedora da IA, sem pergunta).
         sem_pergunta = [m for m in mensagens if m.get("tipo") == "texto" and "?" not in str(m.get("texto") or "")][:1]
@@ -3259,7 +3284,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("risco_a_vida", "critico", "lead",
                                      "O lead contou que alguém da família fala em se machucar ou em morrer: a equipe foi "
                                      "avisada.", etapa=etapa, terceiro=True))
-    elif _risco_a_vida(entrada.novas):
+    elif _risco_do_lead(entrada):
         # Análise das conversas reais (29/11): lead falou em tirar a própria vida e recebeu só "seja forte". O CVV vai
         # sempre, a equipe é avisada e a IA para (análise humana), em qualquer produto.
         if not any("188" in str(m.get("texto") or "") for m in mensagens):
@@ -9608,6 +9633,17 @@ def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
     perguntou = any(_PERGUNTA_DO_ADVOGADO.search(normalizar_texto(q)) for t in _ultimo_bloco_sem_o_lead(entrada.historico)
                     for q in _PERGUNTA.findall(str(t or "")))
     lote = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])
+    if burnout.do_produto(getattr(entrada, "produto", None)) and burnout.advogado_so_da_empresa(lote):
+        # 29/12 (conversas do n8n): o advogado do processo contra a empresa desqualificava quem tem burnout.
+        ja_estava = str(entrada.fatos.get("tem_advogado_no_caso") or "") == "sim"
+        if not ja_estava or entrada.etapa == "desqualificado":
+            # No Desqualificado, "é só do trabalhista" corrige o motivo da recusa: o lead volta à triagem.
+            saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "tem_advogado_no_caso"]
+            saida.fatos_depois.pop("tem_advogado_no_caso", None)
+            if perguntou or ja_estava:
+                saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "nao", "trecho": lote[:200], "fonte": "extrator"})
+                saida.fatos_depois["tem_advogado_no_caso"] = "nao"
+        return
     # 26/12 (Viana 664b611c, Sousa e88a34c9): "não tenho mais advogado" e "tava com um ali" viravam "nunca teve".
     if (perguntou or str(entrada.fatos.get("tem_advogado_no_caso") or "") == "sim") and not _ADVOGADO_DE_OUTRA_COISA.search(lote) \
             and (dito := next((t for t in entrada.novas or [] if situacoes.ja_teve_advogado(t, perguntou)), None)):
@@ -13189,6 +13225,14 @@ def _corrigiu_o_motivo(entrada: Entrada, produto: Any, saida: Saida) -> bool:
 
     if entrada.fatos.get(MARCA_ACIDENTE_CRIANCA) and not saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
         return True                         # 21/12: foi dispensado como criança e não era
+    if burnout.do_produto(produto):
+        # 29/12 (n8n: 94 de 228 recusados tinham direito a seguir): a correção vale mesmo sem o extrator gravar o fato.
+        falas = [_so_a_fala_do_lead(t) for t in entrada.novas or []]
+        if str(entrada.fatos.get("vinculo_na_data") or "") == "servidor_estatutario" and any(map(burnout.desconta_para_o_inss, falas)):
+            saida.fatos_depois.pop("vinculo_na_data", None)       # a triagem confirma o vínculo de novo
+            return True
+        if any(burnout.foi_o_trabalho(o) for t in entrada.novas or [] for o in _oracoes(t)):
+            return True
     chaves = set(catalogo.motivos_de_desqualificar(getattr(produto, "config", {}) or {})) | set(_FATOS_DO_MOTIVO)
     if _limite_da_renda(produto) is not None:
         chaves |= {"renda_total_reais", "pessoas_na_casa"}         # lá a renda desqualifica: corrigida, reabre
@@ -15033,6 +15077,8 @@ def _causa_nao_confirmada(entrada: Entrada) -> bool:
     dubio = _sim_que_nao_diz_qual(perguntas, resposta.strip())
     if not (dubio or _NAO_CONFIRMA_A_CAUSA.search(resposta.strip())) or _confirmou_a_causa(entrada):
         return False
+    if _caminho_do_burnout(entrada):
+        return not _burnout_ligado_ao_trabalho(entrada)     # aqui não há acidente a procurar: falta a ligação com o trabalho
     falas = " ".join(t for autor, t in conversa if autor == "lead")
     if dubio:
         # Só para doença sem ligação própria com trabalho (rins, coração): lesão ou acidente contado segue.
@@ -17283,7 +17329,7 @@ def _ligou_ao_trabalho(texto: Any) -> bool:
 def _confirmou_a_causa(entrada: Entrada) -> bool:
     """A IA perguntou se houve acidente ou se veio do trabalho e o lead disse que sim, em qualquer ponto da resposta ("O
     médico disse que foi do trabalho", "Sim, mas não tenho laudo")."""
-    perguntou, pergunta = False, ""
+    perguntou, pergunta, adoeceu = False, "", _caminho_do_burnout(entrada)
     for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
         texto = str(m.get("texto") or "")
         if m.get("autor") == "lead":
@@ -17291,7 +17337,8 @@ def _confirmou_a_causa(entrada: Entrada) -> bool:
             if perguntou and _sim_que_nao_diz_qual(pergunta, normalizar_texto(texto)):
                 continue
             if perguntou and (_ligou_ao_trabalho(texto) or any(_casa_sem_negacao(_RESPONDEU_DO_TRABALHO, o) for o in _oracoes(texto))
-                              or (_SIM_A_CAUSA.search(fala) and not _DESDIZ_A_CAUSA.search(fala))):
+                              or (_SIM_A_CAUSA.search(fala) and not _DESDIZ_A_CAUSA.search(fala))
+                              or (adoeceu and burnout.causa_em_parte(_oracoes(texto)))):
                 return True
         elif "?" in texto:
             pergunta = " ".join(map(normalizar_texto, _PERGUNTA.findall(texto)))
@@ -17309,6 +17356,8 @@ def _doenca_sem_acidente(entrada: Entrada) -> bool:
         return False
     brutas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
     falas = normalizar_texto(" ".join(brutas))
+    if burnout.do_produto(getattr(entrada, "produto", None)) and burnout.ADOECIMENTO.search(falas):
+        return False                              # "tenho burnout e pressão no coração": o caso é o burnout
     por_outro = bool(fatos.get("acidentado_nome")) or bool(_FALA_POR_OUTRO.search(falas))
     if not any(por_outro or not _PARENTE_ANTES.search(falas[max(0, d.start() - 30):d.start()])
                for d in _DOENCA_SEM_LIGACAO.finditer(falas)) or _confirmou_a_causa(entrada) or any(map(_ligou_ao_trabalho, brutas)):
@@ -17339,7 +17388,7 @@ def _recusa_doenca_do_trabalho(entrada: Entrada, produto: Any, saida: Saida) -> 
     falas = list(map(_so_a_fala_do_lead, brutas))
     if any(p.search(f) for f in falas for p in (_DISSE_MOTIVO_DE_RECUSA, _E_SERVIDOR, _CRIANCA)):
         return False
-    return any(map(_ligou_ao_trabalho, brutas))
+    return any(map(_ligou_ao_trabalho, brutas)) or _burnout_ligado_ao_trabalho(entrada)
 
 
 ORIENTACAO_MOTIVO_NA_PASSAGEM = (
@@ -18748,7 +18797,7 @@ def _proximo_passo_do_roteiro(entrada: Entrada, saida: Saida, produto: Any, etap
 
 
 def _na_crise(entrada: Entrada, saida: Saida) -> bool:
-    return bool(_risco_a_vida(entrada.novas) or _perigo_agora(entrada.novas)) or any(
+    return bool(_risco_do_lead(entrada) or _perigo_agora(entrada.novas)) or any(
         e.get("tipo") in ("risco_a_vida", "perigo_agora") for e in saida.eventos)
 
 

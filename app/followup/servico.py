@@ -32,6 +32,7 @@ import asyncpg
 
 from app.canal.helena import normalizar_telefone
 from app.canal.helena_conta import ErroHelenaApi, HelenaConta
+from app.cerebro import burnout
 from app.followup import agente as agente_fu, estrategia, regras
 from app.modelo import ErroModelo, Modelo
 
@@ -734,7 +735,8 @@ class Disparador:
                         "áudio ou ligação."), gravidade="info")
         if agente_fu.casa_encerrou(historico):
             return await self._fechar(f, "cancelado", "conversa_encerrada")
-        if lead["etapa"] in ETAPAS_DE_VENDA and _e_auxilio_acidente(lead) and agente_fu.disse_que_nao_teve_acidente(historico):
+        if lead["etapa"] in ETAPAS_DE_VENDA and _e_auxilio_acidente(lead) \
+                and not burnout.e_burnout(lead.get("config_agente")) and agente_fu.disse_que_nao_teve_acidente(historico):
             return await self._fechar(f, "cancelado", "lead_sem_acidente", evento=(
                 "lead", "Retomada não enviada: o lead disse que não teve acidente (o Auxílio-Acidente não cabe)."),
                 gravidade="info")

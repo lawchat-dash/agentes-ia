@@ -523,7 +523,12 @@ GUIA_DO_ASSINANTE = {
 # trazer fato verdadeiro. O produto pode trazer as suas em config.catalogo["mensagens_do_anuncio"].
 ANUNCIO_DA_FAMILIA: dict[str, tuple[str, ...]] = {
     "salario_maternidade": (r"^ola!?\s*(estou gravida e\s*)?gostaria de saber mais sobre o salario[ -]?maternidade!?",),
-    "auxilio_acidente": (r"^ola!?\s*sofri um acidente e quero saber se tenho direito ao auxilio[ -]?acidente[.!]?",),
+    "auxilio_acidente": (r"^ola!?\s*sofri um acidente e quero saber se tenho direito ao auxilio[ -]?acidente[.!]?",
+                         # 29/12: textos prontos do anúncio do Cantarelli (n8n). O do bancário não prova nem a profissão nem o burnout.
+                         r"^quero verificar meu direito ao auxilio[ -]?acidente[.!?]*",
+                         r"^sou bancario,? e recebi o diagnostico de burn[ -]?out,? tenho direito[.!?]*",
+                         r"^ola!?\s*(?:tenho|tive|estou com|sofro de) burn[ -]?out e (?:quero|gostaria de) saber se tenho direito"
+                         r"(?: a[o]? (?:auxilio[ -]?acidente|beneficio))?[.!?]?$"),
 }
 # Frase geral dos anúncios, para todos os produtos; o grupo 1 é o tema do anúncio ("BPC para autistas").
 ANUNCIO_GERAL = r"quero falar com um especialista em (.+?)[.!?]*$"
@@ -582,7 +587,7 @@ VOCABULARIO_TRANSCRICAO = {
                           "BPC LOAS, aposentadoria, auxílio-doença, pensão por morte, salário-maternidade, mandado de "
                           "segurança."),
     "auxilio_acidente": ("Conversa sobre benefício do INSS: auxílio-doença, auxílio-acidente, encostado, perícia, CAT, "
-                         "CNIS, DPVAT, carteira assinada, MEI, lavrador, sequela."),
+                         "CNIS, DPVAT, carteira assinada, MEI, lavrador, sequela, burnout, psiquiatra."),
 }
 
 
@@ -1011,6 +1016,10 @@ class ProdutoCatalogo:
             if e_bpc(self.familia) or self.familia == "reativacao_bpc":
                 linhas.append(GLOSSARIO_BPC)
                 linhas += bpc_tod.glossario(self.config)
+            from app.cerebro import burnout
+
+            if burnout.e_burnout(self.config):
+                linhas.append(burnout.GUIA_DO_EXTRATOR)
         descricoes = {**({"contrato_manual": guia_do_caso.CONTRATO_MANUAL} if self.casos_do_contrato else {}),
                       **descricoes_dos_sinais(self.config)}
         linhas.append(sinais_catalogo.guia_do_extrator(self.beneficio, descricoes))
@@ -1922,7 +1931,7 @@ def _frase_de_entrada(papeis: dict[str, Any] | None, papel: str) -> str:
 
 def regras_do_motor(papel: str, ferramentas: dict[str, Any] | None, destinos: list[str],
                     papeis: dict[str, Any] | None = None, com_midia: bool = False, familia: str | None = None,
-                    textos: dict[str, str] | None = None) -> str:
+                    textos: dict[str, str] | None = None, e_burnout: bool = False) -> str:
     """Bloco "# REGRAS DO ATENDIMENTO (sistema)", em camadas: conduta e anti-invenção (todo papel); começo da etapa
     (papel com mensagem de entrada); desqualificação (destino "desqualificado"); calculadora (papel com a calculadora);
     a regra própria do papel (coleta, assinatura, encerramento), a da família do produto (BPC) e a das mídias (roteiro
@@ -1945,6 +1954,10 @@ def regras_do_motor(papel: str, ferramentas: dict[str, Any] | None, destinos: li
             "{dado_errado}", "aí vale a regra do zapsign" if com_zapsign else "aí siga o roteiro para dado errado"))
     if familia in REGRAS_DA_FAMILIA:
         partes.append(texto_do_bloco(f"familia_{familia}", textos))
+    if e_burnout:
+        from app.cerebro import burnout
+
+        partes.append(burnout.REGRA)
     if com_midia:
         partes.append(texto_do_bloco("midia", textos))
     return "\n\n".join(partes)
@@ -2078,7 +2091,7 @@ def montar_sistema(*, prompt: str, nome_agente: str, escritorio: str, conhecimen
                    ferramentas: dict[str, Any] | None = None, papeis: dict[str, Any] | None = None,
                    honorarios: str | None = None, variaveis: dict[str, str] | None = None,
                    familia: str | None = None, regras_sistema: dict[str, str] | None = None,
-                   honorarios_texto: str | None = None) -> str:
+                   honorarios_texto: str | None = None, e_burnout: bool = False) -> str:
     """Sistema do agente do papel: o roteiro (variáveis já trocadas), as regras do escritório, os honorários, a base,
     as REGRAS DO ATENDIMENTO do motor, o FORMATO e, por último, os fatos do sistema (o que muda por lead). A data de hoje (o 'A data de hoje é' dos agentes
     do n8n) vai no conteúdo do turno: com a hora no começo do sistema, nenhum turno reaproveitaria o cache do provedor."""
@@ -2102,7 +2115,7 @@ def montar_sistema(*, prompt: str, nome_agente: str, escritorio: str, conhecimen
     # com variável sem valor sai inteira, como no roteiro (por isso cada uma fica numa linha própria nas regras).
     partes.append(preencher_variaveis(regras_do_motor(
         papel, ferramentas, destinos, papeis, com_midia=bool(urls_de_midia(prompt, regras, conhecimento_texto)),
-        familia=familia, textos=regras_sistema), valores)[0])
+        familia=familia, textos=regras_sistema, e_burnout=e_burnout), valores)[0])
     partes.append(formato(destinos, acoes, notificacoes, papeis, textos=regras_sistema))
     # Os FATOS DO SISTEMA mudam por lead (nome, telefone, contrato) e por turno (contas da calculadora): vão no fim, para
     # tudo o que é fixo do agente e do papel (roteiro, regras, base, regras do motor, formato) ser o mesmo prefixo em toda
@@ -2117,7 +2130,7 @@ def previa_do_sistema(config: dict[str, Any], papel: str, roteiro: str, conhecim
     """O sistema COMPLETO que a IA do papel recebe (prévia do painel do super admin), montado pela mesma montar_sistema
     do turno, com o mesmo cálculo de destinos, ações e aviso à equipe. As variáveis {{X}} ficam à mostra, sem valor
     (cada escritório preenche as suas), e os fatos de cada lead entram só como lembrete do lugar onde aparecem."""
-    from app.cerebro import agente
+    from app.cerebro import agente, burnout
 
     produto = carregar(config)
     papeis = (config.get("catalogo") or {}).get("papeis") or {}
@@ -2150,6 +2163,7 @@ def previa_do_sistema(config: dict[str, Any], papel: str, roteiro: str, conhecim
         destinos=destinos, acoes=acoes, notificacoes=notificacoes, papel=papel, ferramentas=ferramentas,
         papeis=papeis_com_variaveis(papeis, valores), honorarios=honorarios, variaveis=valores,
         familia=familia_do_produto(config), regras_sistema=regras_sistema, honorarios_texto=honorarios_texto,
+        e_burnout=burnout.e_burnout(config),
         fatos_sistema={"(prévia)": "aqui entram os fatos do lead (nome, telefone, contrato, contas de datas), "
                                    "preenchidos pelo sistema a cada conversa"})
 

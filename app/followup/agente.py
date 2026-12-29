@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.cerebro import situacoes
+from app.cerebro import burnout, situacoes
 from app.followup import estrategia, regras
 
 ADIAR_MIN_H = 1
@@ -1048,6 +1048,8 @@ def planejar(lead: dict[str, Any], config: regras.Config, passo: int, total: int
     junto = _normal(" ".join(falas))
     if _SEM_TRABALHAR.search(junto):
         fatos[estrategia.SEM_TRABALHAR] = "sim"
+    if burnout.e_burnout(lead.get("config_agente")) and burnout.caminho_do_adoecimento([_normal(f) for f in falas]):
+        fatos[estrategia.ADOECEU] = "sim"
     if not fatos.get("beneficiario_idade") and (idade := re.search(r"\b(?:tenho|tem|estou com|fiz) (\d\d)(?: anos)?\b", junto)):
         fatos["beneficiario_idade"] = idade.group(1)
     etapa, contou = lead.get("etapa"), contou_do_caso(historico)

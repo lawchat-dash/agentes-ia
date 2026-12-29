@@ -58,7 +58,7 @@ _LINK_SOZINHO = re.compile(r"^\s*(?:https?://|www\.)\S+\s*$", re.IGNORECASE)
 _SO_CUMPRIMENTO = re.compile(r"[\W_]*(?:(?:ola|oi|opa|bom dia|boa tarde|boa noite|tudo bem|tudo bom)[\W_]*)*")
 # Tema da frase geral -> família ("BPC para autistas" e "BPC para TDAH" são a mesma família de um BPC).
 _TEMAS = (("salario_maternidade", re.compile(r"maternidade|gravid|gestant")),
-          ("auxilio_acidente", re.compile(r"acidente")),
+          ("auxilio_acidente", re.compile(r"acidente|burn ?out|esgotamento")),
           ("bpc", re.compile(r"\bbpc\b|\bloas\b|autis|\btea\b|tdah|deficien|idos[oa]|transplant|assistencial")),
           ("aposentadoria", re.compile(r"aposenta")),
           ("pensao", re.compile(r"\bpensao\b")),
