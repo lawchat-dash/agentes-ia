@@ -3452,7 +3452,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if destino == "closer" and not _recusou_ou_vai_pensar(entrada) and not _na_crise(entrada, saida):
         saida.mensagens = _passagem_com_pergunta(saida, saida.mensagens, produto, etapa)
     saida.mensagens = _pedido_do_proprio(saida, saida.mensagens)
-    saida.mensagens = _sem_genero_neutro(entrada, saida, saida.mensagens)
+    saida.mensagens = _sem_genero_neutro(entrada, saida, saida.mensagens, produto)
     if destino == "contratos":
         saida.mensagens = _entrada_da_coleta(entrada, saida, saida.mensagens, produto)
     if etapa == "contratos" and not destino:
@@ -10199,11 +10199,16 @@ def _pessoas_na_casa_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> 
 _DESCRICAO_DE_MIDIA = re.compile(r"\[O lead enviou |O que d[aá] para ver", re.I)
 
 
+# 29/12 (teste do BPC TOD): "12/03/2017 ele e eu 05/06/1990", na ficha do contrato, virou renda de R$ 4.007 (2017 + 1990).
+_DATA_ESCRITA = re.compile(r"\b(?:\d{1,2}\s*[/.-]\s*)?\d{1,2}\s*[/.-]\s*(?:19|20)\d{2}\b(?![.,]\d)")
+
+
 def renda_listada(fala: str) -> float | None:
     """Soma de uma fala que lista a renda de duas ou mais pessoas, cada parte com um valor. None se alguma parte que
     fala de renda vier sem valor claro, se houver programa social ou gente de fora do grupo."""
     from app.cerebro.extrator import _PROGRAMA_SOCIAL
 
+    fala = _DATA_ESCRITA.sub(" ", str(fala or ""))
     normal = normalizar_texto(fala)
     if _PROGRAMA_SOCIAL.search(normal) or _FORA_DO_GRUPO.search(normal):
         return None
@@ -10896,8 +10901,8 @@ def _renda_da_conversa_diverge(entrada: Entrada, produto: Any, fatos: dict[str, 
     lista mais nova do lead na conversa é somada; se não bate com a ficha (diferença de mais de 15% e R$ 200), vale a
     conversa: a IA confirma o total com o lead antes de seguir. Se ela já perguntou e o lead confirmou, a conta usa a
     soma da conversa."""
-    if not _e_bpc(_familia(produto)):
-        return None
+    if not _e_bpc(_familia(produto)) or entrada.etapa in ("contratos", "assinatura"):
+        return None                          # na ficha do contrato chegam datas e documentos: a renda já foi conferida
     anotada = fatos.get("renda_total_reais")
     try:
         anotada = float(str(anotada).replace(",", "."))
@@ -15951,7 +15956,8 @@ _NEUTRO_F = ((r"\bfilho\(a\)", "filha"), (r"\bseu\(sua\)", "sua"), (r"\bdele\(a\
              (r"\bdo\(a\)", "da"), (r"\bo\(a\)", "a"), (r"\bao\(à\)", "à"), (r"\b(\w+)o\(a\)", r"\1a"))
 
 
-def _sem_genero_neutro(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _sem_genero_neutro(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]],
+                       produto: Any = None) -> list[dict[str, Any]]:
     """"Me passa o nome completo do(a) seu(sua) filho(a)" depois de o lead dizer "meu filho" (teste do dono, 12/12):
     com o lead falando só de filho (ou só de filha), as formas "(a)" do roteiro viram a do filho certo."""
     if not any("(" in str(m.get("texto") or "") or _PEDE_NOME_DO_FILHO.search(str(m.get("texto") or ""))
@@ -15963,7 +15969,8 @@ def _sem_genero_neutro(entrada: Entrada, saida: Saida, mensagens: list[dict[str,
                                       + list(entrada.novas)))
     m, f = _FILHO_M.search(falas), _FILHO_F.search(falas)
     if not m and not f:
-        return mensagens
+        return [{**x, "texto": bpc_tod.sem_parenteses(produto, saida.fatos_depois, str(x.get("texto") or ""))}
+                if x.get("tipo") == "texto" else x for x in mensagens]
     if m and f:
         # Simulação Karina (16/12): "é para o meu filho Miguel" e depois "minha filha de 12 anos" mora junto; o contrato
         # pediu "o nome completo da sua filha". A primeira menção é a resposta a "para quem é o benefício".
@@ -18141,6 +18148,7 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
 
 TEXTO_DE_SEGUIR = "Posso seguir com o próximo passo do seu caso?"
 _RESUMO_DO_CONTRATO = re.compile(r"(?is)nome completo\s*:.*\bcpf\s*:")
+_RESUMO_DA_CRIANCA = re.compile(r"(?is)\bdados d[ao] (?:crian[çc]a|menor|adolescente)\b.{0,20}?\bnome\s*:.*\bcpf\s*:")
 TEXTO_GERAR_COM_OS_DADOS = "Posso gerar o seu contrato com esses dados?"
 
 
@@ -18242,6 +18250,10 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
             return _pedido_do_contrato(entrada, pedidos[0], saida.fatos_depois)
         # Meire (15/12, ef937bd4): o resumo já tinha sido mostrado e confirmado; saiu "Estamos gerando o seu contrato." e
         # a reserva ofereceu o resumo de novo. Resumo já mostrado: o próximo passo é o contrato, sem pergunta.
+        # 29/12 (teste do BPC TOD): o resumo da criança ("DADOS DA CRIANÇA / Nome:") saiu aqui com o CEP corrigido, e a
+        # reserva ofereceu "Posso te mostrar o resumo?". Já está na tela: falta só o sim para gerar.
+        if any(m.get("tipo") == "texto" and _RESUMO_DA_CRIANCA.search(str(m.get("texto") or "")) for m in atuais or []):
+            return TEXTO_GERAR_COM_OS_DADOS
         # 15/12 (Andre 6792fb3c): o resumo saiu nesta mesma resposta e a reserva perguntou "Posso te mostrar o resumo?".
         if any(m.get("autor") in ("você", "ia") and _RESUMO_DO_CONTRATO.search(str(m.get("texto") or ""))
                for m in entrada.historico or []) or any(

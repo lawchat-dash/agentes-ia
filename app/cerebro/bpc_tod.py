@@ -43,7 +43,8 @@ FATOS: dict[str, tuple[str, ...] | None] = {
 }
 GUIA = {
     "documentos_do_caso": ("laudo (tem laudo ou relatório do MÉDICO) | so_relatorio (só relatório da psicóloga, da terapia ou "
-                           "da escola) | providenciando (consulta ou avaliação marcada, na fila, tirando o laudo) | nenhum "
+                           "da escola, mesmo que ainda espere consulta ou laudo) | providenciando (não tem nenhum papel ainda: "
+                           "consulta ou avaliação marcada, na fila, tirando o laudo) | nenhum "
                            "(não tem nenhum papel)"),
     "advogado_anterior": "sim (já teve advogado NESTE pedido do BPC e não está mais com ele) | nao",
     "dificuldades_desde": ("desde quando o comportamento atrapalha a vida dele(a), com as palavras do lead (\"desde os 4 "
@@ -720,12 +721,25 @@ def frase_da_renda(produto: Any, trecho: str, novas: list[str], texto_lead: str)
     return (trecho if _normal(trecho) in com[0] else com[0]), com[0]
 
 
+_SEU_FILHO_A = re.compile(r"\b(d?)[oe]?(?:\(a\))? ?seu\(sua\) filho\(a\)", re.I)
+
+
+def sem_parenteses(produto: Any, fatos: dict[str, Any], texto: str) -> str:
+    """29/12 (teste com a Luna): "o nome completo do(a) seu(sua) filho(a)" a quem não disse filho nem filha."""
+    if not do_produto(produto) or "(a)" not in texto:
+        return texto
+    quem = "pessoa que vai receber o benefício" if e_adulto(fatos) else "criança"
+    return _SEU_FILHO_A.sub(lambda a: ("da " if a.group(1) else "a ") + quem, texto)
+
+
 def motivo_para_equipe(produto: Any, opcao: dict[str, Any], fatos: dict[str, Any]) -> str | None:
     """As duas regras da conta da Karina (dono, 27/12), só com a opção ligada no agente deste produto."""
     if not do_produto(produto):
         return None
     if opcao.get("ex_advogado") and str(fatos.get("advogado_anterior") or "") == "sim":
         return "já teve advogado neste pedido"
-    if opcao.get("sem_documento") and str(fatos.get("documentos_do_caso") or "") in ("providenciando", "nenhum"):
+    # 29/12 (teste com a Luna): marcou "só relatório da escola" e disse "esperando neuro pelo SUS": tem documento.
+    if opcao.get("sem_documento") and str(fatos.get("documentos_do_caso") or "") in ("providenciando", "nenhum") \
+            and respondido(fatos).get("documentos") not in ("laudo", "so_relatorio"):
         return SEM_DOCUMENTO
     return None

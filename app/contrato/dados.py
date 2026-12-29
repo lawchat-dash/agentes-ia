@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -348,6 +349,18 @@ def dados_dos_fatos(fatos: dict[str, Any]) -> dict[str, str]:
     return dados
 
 
+def _assina_o_pai_ou_a_mae(dados: dict[str, Any]) -> bool:
+    """29/12 (teste do BPC TOD): quem assina já está na filiação da criança com o mesmo nome completo: é a mãe ou o pai, e o
+    contrato não para para perguntar o parentesco."""
+    def limpo(valor: Any) -> str:
+        sem_acento = "".join(c for c in unicodedata.normalize("NFKD", str(valor or "").lower()) if not unicodedata.combining(c))
+        return re.sub(r"[^a-z ]+", " ", sem_acento).strip()
+
+    quem = " ".join(limpo(dados.get("nome")).split())
+    pais = [" ".join(limpo(p).split()) for p in re.split(r"\s+e\s+|[,;/()\n]", str(dados.get("filiacaodomenor") or ""))]
+    return len(quem.split()) >= 2 and quem in pais
+
+
 def validar_dados(brutos: dict[str, Any], telefone_da_conversa: str | None = None,
                   obrigatorios: tuple[str, ...] | list[str] = OBRIGATORIOS_PADRAO,
                   fatos: dict[str, Any] | None = None) -> tuple[dict[str, str], list[CampoInvalido]]:
@@ -378,7 +391,8 @@ def validar_dados(brutos: dict[str, Any], telefone_da_conversa: str | None = Non
         extras.append(CampoInvalido("nome", PEDIR_REPRESENTANTE["nome"]))
     if not cpf_valido(dados.get("cpfdomenor")) and not any(e.campo == "cpfdomenor" for e in erros):
         extras.append(CampoInvalido("cpfdomenor", PEDIR["cpfdomenor"]))
-    if str(fatos.get("beneficiario_relacao") or "").strip().lower() in ("", "proprio", "próprio", "nao_sabe"):
+    if str(fatos.get("beneficiario_relacao") or "").strip().lower() in ("", "proprio", "próprio", "nao_sabe") \
+            and not _assina_o_pai_ou_a_mae(dados):
         extras.append(CampoInvalido("vinculo", PEDIR_REPRESENTANTE["vinculo"]))
     erros = [CampoInvalido(e.campo, PEDIR_REPRESENTANTE.get(e.campo, e.pedir)) for e in erros]
     vistos = {e.campo for e in erros}

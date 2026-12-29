@@ -272,3 +272,56 @@ def test_alarmes_falsos_do_roteiro():
     assert not bpc_tod.perguntou_outra_coisa(TOD, "Vocês já têm algum laudo dele?") and not bpc_tod.perguntou_outra_coisa(BPC, tratamento)
     assert bpc_tod.linha_do_parente(TOD, ["minha sogra ta com a gente"]) and not bpc_tod.linha_do_parente(BPC, ["minha sogra"])
     assert not bpc_tod.linha_do_parente(TOD, ["minha sogra mora nos fundos"])
+
+
+def test_data_de_nascimento_nao_vira_renda():
+    """29/12: na ficha do contrato, "12/03/2017 ele e eu 05/06/1990" virou "a renda da casa fica uns R$ 4.007,00?"."""
+    from app.cerebro.turno import renda_listada
+
+    assert renda_listada("12/03/2017 ele e eu 05/06/1990") is None
+    assert renda_listada("eu 03-2025 e meu marido 12.05.1988") is None
+    assert renda_listada("minha mãe recebe 1500 e eu ganho 800") == 2300          # renda de verdade continua somando
+    assert renda_listada("nasci em 05/06/1990; ganho 1.900 e meu marido ganha 2.000") == 3900
+
+
+def test_relatorio_da_escola_e_documento_mesmo_esperando_o_neuro():
+    """29/12: marcou "Só relatório da escola" no quiz e disse "ta esperando neuro pelo sus": não vai para a equipe."""
+    opcao = {"sem_documento": True}
+    assert bpc_tod.motivo_para_equipe(TOD, opcao, {"documentos_do_caso": "providenciando"}) == bpc_tod.SEM_DOCUMENTO
+    for marcado in ("so_relatorio", "laudo"):
+        fatos = {"documentos_do_caso": "providenciando", bpc_tod.MARCA_QUIZ: {"documentos": marcado, "respostas": 5}}
+        assert bpc_tod.motivo_para_equipe(TOD, opcao, fatos) is None
+
+
+def test_resumo_da_crianca_na_tela_nao_e_oferecido_de_novo(monkeypatch):
+    """29/12: o resumo saiu com o CEP corrigido e, no mesmo turno, "Posso te mostrar o resumo dos dados?"."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(turno, "_erros_do_contrato", lambda *_: [])
+    monkeypatch.setattr(turno, "_nao_cabe_pergunta", lambda *_: False)
+    saida = SimpleNamespace(intencoes={}, contexto={}, fatos_depois={})
+    atuais = [{"tipo": "texto", "texto": "DADOS DA CRIANÇA\nNome: Davi Teste\nCPF: 529.982.247-25\nDADOS DO RESPONSÁVEL"}]
+    pergunta = lambda ms: turno._pergunta_de_reserva(SimpleNamespace(historico=[]), saida, True, True, TOD, "contratos", ms)
+    assert pergunta(atuais) == turno.TEXTO_GERAR_COM_OS_DADOS
+    assert pergunta([{"tipo": "texto", "texto": "Atualizei o CEP."}]) == "Posso te mostrar o resumo dos dados para você conferir?"
+
+
+def test_nome_da_crianca_sem_parenteses():
+    """29/12: "o nome completo do(a) seu(sua) filho(a)" a quem não disse filho nem filha."""
+    frase = "Pra começar, me passa o nome completo do(a) seu(sua) filho(a), do jeito que está no documento?"
+    assert "nome completo da criança," in bpc_tod.sem_parenteses(TOD, {}, frase)
+    assert "nome completo da pessoa que vai receber o benefício," in bpc_tod.sem_parenteses(TOD, {"beneficiario_idade": 21}, frase)
+    assert all(bpc_tod.sem_parenteses(p, {}, frase) == frase for p in OUTROS)
+
+
+def test_mae_na_filiacao_nao_precisa_dizer_o_parentesco():
+    """29/12: a filiação da criança já trazia o nome de quem assina e o contrato parava para perguntar o parentesco."""
+    from app.contrato import escolha
+
+    fatos = {"beneficiario_idade": 5, "nome_menor": "Otavio Souza Lima", "cpf_menor": "529.982.247-25",
+             "filiacao_menor": "Marli Souza Lima e Célio Lima", "nome_completo": "Marli Souza Lima", "cpf": "111.444.777-35",
+             "endereco": "rua d", "numero_casa": "5", "bairro": "centro", "cidade": "janauba", "uf": "MG", "cep": "39440-000"}
+    campos = lambda f: [e.campo for e in escolha.conferir(f, "+5538999990000")[1]]
+    assert "vinculo" not in campos(fatos)
+    assert "vinculo" in campos({**fatos, "filiacao_menor": "Joana Lima e Célio Lima"})      # a avó ou a tia ainda diz quem é
+    assert "vinculo" in campos({**fatos, "filiacao_menor": ""})
