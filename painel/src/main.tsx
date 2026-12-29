@@ -229,6 +229,9 @@ function ComEstrutura() {
         <Route path="/atendimento/visao-geral" element={<Navigate to="/atendimento/tempo-real" replace />} />
         <Route path="/ao-vivo" element={<Navigate to="/atendimento/tempo-real" replace />} />
         <Route path="/chatbots" element={precisaEscritorio(<TelaChatbots />)} />
+        {/* CRM: o menu mostra para o atendente também; só para quem gere, o toque dele caía no Painel inicial (29/12). */}
+        <Route path="/crm" element={precisaEscritorio(<TelaCrm />)} />
+        <Route path="/crm/:pagina" element={precisaEscritorio(<TelaCrm />)} />
         {/* Mensagem Agendada (16/12): dentro de Relatórios (dono); com ou sem IA, qualquer plano. */}
         <Route path="/relatorios/mensagens-agendadas" element={precisaEscritorio(<TelaMensagensAgendadas modo="relatorio" />)} />
         <Route path="/ferramentas/mensagens-agendadas" element={precisaEscritorio(<TelaMensagensAgendadas modo="ferramenta" />)} />
@@ -265,8 +268,6 @@ function ComEstrutura() {
           <Route path="/ferramentas/resumo-contrato/:id" element={<Navigate to="/meus-produtos" replace />} />
           <Route path="/minha-conta" element={precisaEscritorio(<TelaMinhaConta />)} />
           <Route path="/minha-conta/:pagina" element={precisaEscritorio(<TelaMinhaConta />)} />
-          <Route path="/crm" element={precisaEscritorio(<TelaCrm />)} />
-          <Route path="/crm/:pagina" element={precisaEscritorio(<TelaCrm />)} />
           <Route path="/biblioteca" element={precisaEscritorio(<Biblioteca />)} />
           <Route path="/biblioteca/:slug" element={precisaEscritorio(<BibliotecaDetalhes />)} />
           <Route path="/meus-produtos" element={precisaEscritorio(<MeusProdutos />)} />
