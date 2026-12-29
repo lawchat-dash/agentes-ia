@@ -4686,13 +4686,19 @@ _NAO_ESTA_XINGANDO = re.compile(
     r"voces? (?:sao|e|sejam|seja|fossem) (?:uns |um |uma )?(?:ladr\w+|golpistas?|bandid\w+|safad\w+|vagabund\w+)")
 
 
+# 29/12: contando a perseguição no emprego antigo, "eles, filha da puta": é desabafo contra terceiros, não ofensa à casa.
+_XINGOU_TERCEIROS = re.compile(
+    r"\b(?:eles?|elas?|aquel[ea]s?|ess[ea]s?|os caras?|o cara|patr\w+|chefes?|encarregad\w+|gerentes?|medic\w+|perit\w+|inss|empresa|firma|motorista)"
+    r"\b(?: (?:e|era|eram|sao|foi|foram|um|uns|uma|umas|tudo|muito|bando de|esse|esses|do|da|la)){0,4} (?:fdp|filh[oa]s? da puta|arrombad\w*)\b")
+
+
 def lead_hostil(novas: list[str]) -> str | None:
     """Xingamento dirigido, gesto obsceno ou ameaça de denunciar/processar o escritório. Devolve o tipo ou None."""
     bruto = _do_proprio_lead([str(t or "") for t in novas])
     if "\U0001F595" in bruto:
         return "gesto"
     fala = normalizar_texto(bruto)
-    if _XINGOU.search(_NAO_ESTA_XINGANDO.sub(" ", fala)):
+    if _XINGOU.search(_XINGOU_TERCEIROS.sub(" ", _NAO_ESTA_XINGANDO.sub(" ", fala))):
         return "ofensa"
     return "ameaca" if _AMEACOU_O_ESCRITORIO.search(fala) else None
 
@@ -6194,9 +6200,13 @@ _FALA_DO_ACIDENTE = re.compile(r"\b(?:acident\w*|sofri|machuq\w*|machuc\w*|quebr
                                r"queim\w*|perdi|perdeu|operad\w*|cirurgia)\b")
 
 
+# 29/12: o áudio saiu "com 5 anos por hora" (era a velocidade), virou acidente de criança e dispensou um trabalhador.
+_VELOCIDADE = re.compile(r"\b(?:com |a |uns |de )*\d{1,3} (?:anos|km|quilometros?) por hora\b")
+
+
 def _acidente_de_crianca(novas: list[str]) -> bool:
     """O lead conta que quem sofreu o acidente era criança (menos de 14 anos, idade mínima de aprendiz)."""
-    texto = situacoes.idade_em_numero(normalizar_texto(" ".join(novas or [])))
+    texto = _VELOCIDADE.sub(" ", situacoes.idade_em_numero(normalizar_texto(" ".join(novas or []))))
     for m in _CRIANCA.finditer(texto):
         idades = [int(g) for g in m.groups() if g]
         if idades and idades[0] >= 14:
@@ -6233,7 +6243,7 @@ _IDADE_DO_LEAD = re.compile(
 
 def _idade_do_lead_no_acidente(novas: list[str]) -> int | None:
     """Idade do próprio lead no acidente, quando ele conta ("quando eu tinha 14 anos", "aos 12 anos sofri")."""
-    texto = situacoes.idade_em_numero(normalizar_texto(" ".join(novas or [])))
+    texto = _VELOCIDADE.sub(" ", situacoes.idade_em_numero(normalizar_texto(" ".join(novas or []))))
     for m in _IDADE_DO_LEAD.finditer(texto):
         if _PARENTE_COM_IDADE.search(texto[max(0, m.start() - 40):m.start()]):
             continue                                     # "meu filho... quando tinha 7 anos": é o acidente de outro
@@ -9188,6 +9198,9 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
     linhas.append(saida.contexto.get("cep_do_endereco_antigo"))
     if etapa in ("contratos", "assinatura"):
         linhas.append(situacoes.linha_copia_do_contrato(entrada.novas))
+    linhas.append(situacoes.linha_quer_gente(entrada.novas))
+    if situacoes.aceitou_por_texto(entrada.historico, entrada.novas):
+        linhas.append(situacoes.LINHA_POR_TEXTO)
     if etapa in ("sdr", "periododegraca", "closer", "contratos"):       # causas de 24/12
         linhas.append(situacoes.linha_combinado_da_equipe(_conversa_toda(entrada)))
         linhas.append(situacoes.linha_oab_sem_cadastro(entrada.novas, (entrada.conhecimento or {}).get("dados_escritorio")))
@@ -9200,6 +9213,7 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
             linhas.append(situacoes.linha_quanto_recebo(entrada.novas))
         if _familia(produto) == "auxilio_acidente" and etapa in ("sdr", "periododegraca", "closer", "contratos", "assinatura"):
             linhas.append(situacoes.linha_prescricao(entrada.novas))
+            linhas += situacoes.linhas_de_duvida(entrada.novas)
             linhas.append(situacoes.linha_medo_de_perder(entrada.novas, saida.fatos_depois, entrada.historico))
         if _familia(produto) == "auxilio_acidente" and situacoes.medo_do_emprego(entrada.novas):
             linhas.append(situacoes.LINHA_MEDO_DO_EMPREGO)
@@ -9580,6 +9594,12 @@ def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
             saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "tem_advogado_no_caso"]
             saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "sim", "trecho": str(dito).strip()[:200], "fonte": "extrator"})
             saida.fatos_depois["tem_advogado_no_caso"] = "sim"
+        return
+    if str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "sim" and entrada.etapa in ("sdr", "periododegraca", "closer") and (
+            trecho := situacoes.advogado_por_procuracao(entrada.historico, entrada.novas)):
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "tem_advogado_no_caso"]
+        saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "sim", "trecho": trecho, "fonte": "extrator"})
+        saida.fatos_depois["tem_advogado_no_caso"] = "sim"
         return
     if saida.fatos_depois.get("tem_advogado_no_caso") not in (None, ""):
         return
@@ -10538,6 +10558,12 @@ def _sem_cep_pela_resposta(entrada: Entrada, saida: Saida) -> None:
     pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
     so_o_cep = re.search(r"\bcep\b", pergunta) and not re.search(r"\b(?:rua|bairro|cidade|endereco|numero)\b", pergunta)
     ofereceu = re.search(r"\bsem (?:o |esse |este )?cep\b", pergunta)
+    if dito := situacoes.combinou_sem_cep(entrada.historico, entrada.novas):
+        # 29/12 (dois leads): a IA disse "seguimos sem o CEP", o resumo saiu com "CEP: não informado", o lead confirmou e o contrato
+        # travou pedindo o CEP.
+        saida.fatos_novos.append({"chave": "cep", "valor": "não informado", "trecho": dito, "fonte": "extrator"})
+        saida.fatos_depois["cep"] = "não informado"
+        return
     for texto in entrada.novas or []:
         fala = _so_a_fala_do_lead(texto).strip(" .!")
         if _VAI_VER_O_CEP.search(fala):
@@ -18967,7 +18993,7 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
     Turno de outro benefício (anúncio de outro produto, sinal outro_beneficio): nada é cobrado (B0384 R1)."""
     from app.cerebro import catalogo
 
-    if outro_produto or _fala_de_crise(entrada.novas):
+    if outro_produto or _fala_de_crise(entrada.novas) or situacoes.aceitou_por_texto(entrada.historico, entrada.novas):
         return None     # 15/12 (Elson 0bae750c): "tenho medo que ele se mate" e a trava cobrando o áudio do laudo
     familia = _familia(produto)
     na_resposta = {catalogo.normalizar_url(str(m.get("url") or "")) for m in mensagens if m.get("tipo") == "midia"}
