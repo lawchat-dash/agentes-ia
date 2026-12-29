@@ -143,6 +143,7 @@ async def preferencias(pedido: Request, dados: Preferencias, ctx: Contexto = Dep
 
 @api.post("/testar")
 async def testar(pedido: Request, dados: Teste, ctx: Contexto = Depends(_guarda)) -> dict[str, Any]:
+    """Manda a de teste no mesmo texto do alerta de contrato assinado."""
     aparelhos = await push_celular.testar(_repo(pedido).pool, ctx.id_usuario, dados.endereco, bool(ctx.lawchat))
     if dados.endereco and not any(a["ok"] for a in aparelhos):
         raise HTTPException(502, "Não deu para mandar a notificação de teste. Desligue e ligue de novo neste celular.")

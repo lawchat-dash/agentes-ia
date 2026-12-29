@@ -53,10 +53,11 @@ GRUPOS: tuple[dict[str, str], ...] = (
 PADRAO = ("precisa", "assinado")
 PADRAO_LAWCHAT = ("assinado",)         # dono, 29/12: contrato assinado de todas as contas; o resto, só se a pessoa marcar
 CODIGOS = tuple(g["codigo"] for g in GRUPOS)
-_TITULO = {"precisa": "Um lead precisa da equipe", "assinado": "Contrato assinado", "contrato": "Contrato enviado",
-           "qualificado": "Lead qualificado"}
-_VARIOS = {"precisa": "{n} leads precisam da equipe", "assinado": "{n} contratos assinados", "contrato": "{n} contratos enviados",
-           "qualificado": "{n} leads qualificados"}
+# O aviso no título e a conta embaixo (dono, 29/12). O iPhone escreve "from LawChat" entre os dois; não dá para tirar.
+_TITULO = {"precisa": "🙋 Um lead precisa da equipe", "assinado": "📝 Alerta de contrato assinado", "contrato": "📨 Contrato enviado",
+           "qualificado": "⭐ Lead qualificado"}
+_VARIOS = {"precisa": "🙋 {n} leads precisam da equipe", "assinado": "📝 {n} contratos assinados", "contrato": "📨 {n} contratos enviados",
+           "qualificado": "⭐ {n} leads qualificados"}
 
 # Só os serviços de notificação dos navegadores: o endereço vem do aparelho, e sem esta lista o servidor poderia ser usado
 # para chamar qualquer endereço.
@@ -241,15 +242,18 @@ def padrao(lawchat: bool) -> tuple[str, ...]:
     return PADRAO_LAWCHAT if lawchat else PADRAO
 
 
+def _conta(nome: str) -> str:
+    return f"🏢 Conta: {nome}"
+
+
 def montar(eventos: list[Any], lawchat: bool) -> list[tuple[list[str], bytes]]:
     """(chaves, mensagem) de cada notificação. Poucos avisos saem um a um, abrindo a conversa; muitos viram um resumo.
-    Equipe LawChat: o título é o escritório ("Sousa & Costa" / "Contrato assinado") e contrato assinado nunca entra em resumo."""
+    Equipe LawChat: a conta vai embaixo ("🏢 Conta: Sousa & Costa") e contrato assinado nunca entra em resumo."""
     def caminho(ev: Any) -> str:
         return f"/atendimento?lead={ev['id_lead']}" + (f"&escritorio={ev['id_escritorio']}" if lawchat else "")
     def uma(ev: Any) -> tuple[list[str], bytes]:
         o_que = _TITULO[grupo_do_tipo(ev["tipo"])]                                                           # type: ignore[index]
-        titulo, detalhe = (ev["escritorio"], o_que) if lawchat else (o_que, "Toque para abrir a conversa")
-        return [ev["chave"]], mensagem(titulo, detalhe, caminho(ev), ev["chave"])
+        return [ev["chave"]], mensagem(o_que, _conta(ev["escritorio"]) if lawchat else "Toque para abrir a conversa", caminho(ev), ev["chave"])
     if lawchat:
         assinados = [ev for ev in eventos if grupo_do_tipo(ev["tipo"]) == "assinado"]
         eventos = [ev for ev in eventos if grupo_do_tipo(ev["tipo"]) != "assinado"]
@@ -266,7 +270,7 @@ def montar(eventos: list[Any], lawchat: bool) -> list[tuple[list[str], bytes]]:
             saida += montar(evs, lawchat)
             continue
         contas = list(dict.fromkeys(ev["escritorio"] for ev in evs))
-        detalhe = "Toque para ver" if not lawchat else (", ".join(contas[:3]) + (f" e mais {len(contas) - 3}" if len(contas) > 3 else ""))
+        detalhe = "Toque para ver" if not lawchat else ("🏢 " + ", ".join(contas[:3]) + (f" e mais {len(contas) - 3}" if len(contas) > 3 else ""))
         destino = "/atendimento" + (f"?escritorio={evs[-1]['id_escritorio']}" if lawchat and len(contas) == 1 else "")
         saida.append(([ev["chave"] for ev in evs], mensagem(_VARIOS[grupo].format(n=len(evs)), detalhe, destino, f"varios:{grupo}")))
     return saida
@@ -327,7 +331,7 @@ def mensagem_de_teste(lawchat: bool) -> bytes:
     envio: com a mesma, o celular só troca a notificação anterior, sem tocar."""
     marca = f"teste:{time.time_ns()}"
     if lawchat:
-        return mensagem("Escritório de exemplo", f"{_TITULO['assinado']} (teste)", "/atendimento", marca)
+        return mensagem(_TITULO["assinado"], _conta("Escritório de exemplo (teste)"), "/atendimento", marca)
     return mensagem("Notificações ligadas", "É assim que os avisos vão chegar.", "/atendimento", marca)
 
 

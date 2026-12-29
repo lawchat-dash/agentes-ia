@@ -52,14 +52,14 @@ def _ev(n, tipo="pediu_humano", escritorio="Escritório A"):
 def test_texto_nao_leva_dado_do_lead_e_muitos_viram_um():
     [(chaves, corpo)] = push.montar([_ev(1)], lawchat=True)
     n = json.loads(corpo)["notification"]
-    assert chaves == ["e:1"] and n["title"] == "Escritório A" and n["body"] == "Um lead precisa da equipe"
+    assert chaves == ["e:1"] and n["title"] == "🙋 Um lead precisa da equipe" and n["body"] == "🏢 Conta: Escritório A"
     assert n["navigate"] == "https://painel.lawchat.com.br/atendimento?lead=lead-1&escritorio=esc-1"
     assert json.loads(corpo)["web_push"] == 8030
     n = json.loads(push.montar([_ev(1)], lawchat=False)[0][1])["notification"]        # cliente: só tem a conta dele
     assert "escritorio" not in n["navigate"] and n["body"] == "Toque para abrir a conversa"
     varios = push.montar([_ev(i) for i in range(5)] + [_ev(9, "contrato_assinado")], lawchat=True)
     textos = [json.loads(v[1])["notification"] for v in varios]
-    assert [t["title"] for t in textos] == ["Escritório A", "5 leads precisam da equipe"] and textos[0]["body"] == "Contrato assinado"
+    assert [t["title"] for t in textos] == ["📝 Alerta de contrato assinado", "🙋 5 leads precisam da equipe"] and textos[0]["body"] == "🏢 Conta: Escritório A"
     # Contrato assinado nunca é juntado para a equipe LawChat, e é o único que já vem marcado para ela (dono, 29/12).
     assert len(push.montar([_ev(i, "contrato_assinado") for i in range(6)], lawchat=True)) == 6
     assert push.padrao(True) == ("assinado",) and push.padrao(False) == ("precisa", "assinado")
@@ -207,7 +207,7 @@ def test_pedido_que_so_le_nao_esvazia_o_cache():
 
 def test_a_de_teste_da_equipe_e_igual_a_de_contrato_assinado():
     n = json.loads(push.mensagem_de_teste(True))["notification"]
-    assert n["title"] == "Escritório de exemplo" and n["body"] == "Contrato assinado (teste)"
+    assert n["title"] == "📝 Alerta de contrato assinado" and n["body"] == "🏢 Conta: Escritório de exemplo (teste)"
     assert n["tag"].startswith("teste:")
     assert json.loads(push.mensagem_de_teste(False))["notification"]["title"] == "Notificações ligadas"
 
