@@ -1652,7 +1652,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if not linha_outro and notificacoes and _duvida_que_voltou(entrada):
         linhas.append("\n" + LINHA_DUVIDA_QUE_VOLTOU)
     elif nao_entendeu and _so_nao_pode_ouvir(entrada):
-        linhas.append("\n" + LINHA_EXPLIQUE_POR_ESCRITO)
+        linhas.append("\n" + _linha_por_escrito(entrada))
     elif nao_entendeu and not linha_outro:
         linhas.append("\n" + (LINHA_NAO_ENTENDEU if _PERGUNTA_SE_ENTENDEU.search(normalizar_texto(
             _ultima_pergunta(entrada.historico or []) or "")) else LINHA_NAO_ENTENDEU_CLARO))
@@ -2308,7 +2308,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 destino == "closer" and any(_PERGUNTOU_SE_PODE_EXPLICAR.search(normalizar_texto(t)) for t in textos_ditos)):
             # Para o contrato é falta de aceite, e segura; nas outras passagens é conselho (20/12).
             guardas.append(_Guarda("contrato_sem_entender" if destino == "contratos" else "nao_entendeu",
-                                   LINHA_EXPLIQUE_POR_ESCRITO if _so_nao_pode_ouvir(entrada) else ORIENTACAO_NAO_ENTENDEU))
+                                   _linha_por_escrito(entrada) if _so_nao_pode_ouvir(entrada) else ORIENTACAO_NAO_ENTENDEU))
         if etapa == "periododegraca" and destino == "desqualificado" and _familia(produto) == "auxilio_acidente" \
                 and ferramentas["calculadora"] and (sem_conta := _periodo_sem_conta(entrada, produto, saida, regras)):
             guardas.append(_Guarda("periodo_desqualifica_sem_conta", sem_conta))
@@ -5672,10 +5672,18 @@ LINHA_DUVIDA_QUE_VOLTOU = ("(sistema) O lead não entendeu ou insiste, e você j
 # ouviu, não é dúvida: a passagem segue segurada, mas a IA explica por escrito e faz a pergunta seguinte do roteiro.
 _NAO_DA_PARA_OUVIR = re.compile(r"\b(?:nao|num|n) (?:(?:estou|to|tou) (?:conseguindo|podendo)|consigo|posso|consegui|"
                                 r"da (?:pra|para)|deu (?:pra|para)) (?:\w+ )?(?:ouvir|escutar)\b")
-LINHA_EXPLIQUE_POR_ESCRITO = ("(sistema) O lead não ouviu o áudio; ele não disse que ficou com dúvida. Explique por escrito, "
-                              "em 2 ou 3 frases curtas, o que o áudio explica (honorários: com todos os números do card do "
-                              "escritório) e termine com a próxima pergunta do roteiro. Não mande áudio, não pergunte qual "
-                              "parte ficou confusa e deixe transferir_para vazio.")
+LINHA_EXPLIQUE_POR_ESCRITO = ("(sistema) O lead não ouviu o áudio que você acabou de mandar; ele não disse que ficou com "
+                              "dúvida. {assunto} Não mande áudio, não pergunte qual parte ficou confusa e deixe "
+                              "transferir_para vazio.")
+ASSUNTO_DO_AUDIO = ("Explique por escrito, em 2 ou 3 frases curtas, SÓ o que esse áudio explica (como o benefício funciona) e "
+                    "termine com a próxima pergunta do roteiro. Ainda não fale dos honorários.")
+ASSUNTO_DOS_HONORARIOS = ("Explique por escrito as condições dos honorários, com todos os números do card do escritório, e "
+                          "termine perguntando se ficou claro.")
+
+
+def _linha_por_escrito(entrada: Entrada) -> str:
+    honorarios = re.search(r"\bhonorarios?\b", normalizar_texto(_ultima_pergunta(entrada.historico or []) or ""))
+    return LINHA_EXPLIQUE_POR_ESCRITO.format(assunto=ASSUNTO_DOS_HONORARIOS if honorarios else ASSUNTO_DO_AUDIO)
 
 
 def _so_nao_pode_ouvir(entrada: Entrada) -> bool:

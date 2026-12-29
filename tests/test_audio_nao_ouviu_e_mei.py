@@ -14,14 +14,20 @@ ENTENDEU = "Conseguiu entender certinho como funciona o benefício?"
 @pytest.mark.parametrize("fala", ["não consigo ouvir áudio agora", "não posso escutar agora", "não estou conseguindo ouvir"])
 async def test_quem_nao_pode_ouvir_recebe_por_escrito_sem_perguntar_a_parte_confusa(fala):
     modelo, _ = await turno_com([fala], resposta("Sem problema!"), etapa="closer", historico=h(ENTENDEU))
-    assert turno.LINHA_EXPLIQUE_POR_ESCRITO in conteudos(modelo)[0]
+    assert turno.ASSUNTO_DO_AUDIO in conteudos(modelo)[0]
     assert turno.LINHA_NAO_ENTENDEU not in conteudos(modelo)[0]
 
 
 @pytest.mark.parametrize("fala", ["não entendi", "ouvi mas não entendi", "não consegui ouvir direito e não entendi", "Não"])
 async def test_quem_nao_entendeu_continua_igual(fala):
     modelo, _ = await turno_com([fala], resposta("Vou explicar melhor."), etapa="closer", historico=h(ENTENDEU))
-    assert turno.LINHA_EXPLIQUE_POR_ESCRITO not in conteudos(modelo)[0]
+    assert "não ouviu o áudio que você" not in conteudos(modelo)[0]
+
+
+async def test_audio_dos_honorarios_que_nao_ouviu_vai_por_escrito():
+    modelo, _ = await turno_com(["não consigo ouvir agora"], resposta("Sem problema!"), etapa="closer",
+                                historico=h("Conseguiu entender certinho as condições dos honorários?"))
+    assert turno.ASSUNTO_DOS_HONORARIOS in conteudos(modelo)[0] and turno.ASSUNTO_DO_AUDIO not in conteudos(modelo)[0]
 
 
 async def test_quem_nao_ouviu_os_honorarios_nao_vai_para_o_contrato():
