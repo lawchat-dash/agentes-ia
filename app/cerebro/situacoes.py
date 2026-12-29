@@ -353,7 +353,7 @@ def linha_oab_sem_cadastro(novas: list[str] | None, dados_do_escritorio: Any) ->
 # --- Já recebe o BPC, no Auxílio-Acidente (Kamilla 247fb69f). Dono: BPC com Auxílio-Acidente desqualifica.
 _PERGUNTOU_DO_BPC = re.compile(r"\b(?:bpc|loas)\b.{0,60}\b(?:e seu|seu mesmo|voce recebe|recebe (?:hoje|atualmente))\b|"
                                r"\bvoce (?:ja )?recebe\b.{0,30}\b(?:bpc|loas)\b")
-_RECEBO_BPC = re.compile(r"\b(?:eu |ja |hoje )*(?:recebo|sou beneficiari[oa] d[oe]|estou recebendo|to recebendo)(?: \w+){0,2} (?:bpc|loas)\b")
+_RECEBO_BPC = re.compile(r"\b(?:eu |ja |hoje )*(?:eu recebendo|eu ja ter|eu ja receber|recebo|sou beneficiari[oa] d[oe]|estou recebendo|to recebendo)(?: \w+){0,2} (?:bpc|loas)\b")
 _NAO_RECEBO = re.compile(r"\b(?:nao|nunca|nem|se eu|ainda nao|pra eu|para eu|quando)\b(?: \w+){0,3} $")
 _SIM_DO_BPC = re.compile(r"^(?:sim+|s|ss|isso|recebo|e meu|e minha|sim (?:sim|recebo|e meu|eu recebo|isso))$")
 
@@ -573,7 +573,18 @@ _CONTRATO_DE_QUE = re.compile(r"\b(?:contrato|procuracao|advogad[oa]|processo)\b
 _PARA_APOSENTAR = re.compile(r"^(?:(?:sim|isso|e|era|foi|eu|pra|para|da|de|a|o|minha|ela|ele|me|so) )*(?:aposentadoria|aposentar\w*)(?: (?:sim|mesmo|por idade|so))*$")
 
 
+# 28/12: quem já tinha advogado cuidando da aposentadoria seguiu para o Closer.
+_ADVOGADO_DE_APOSENTAR = re.compile(r"\badvogad\w* (?:de|da|do|pra|para)(?: a| o| minha| meu)? ?(?:aposentadoria|aposentar)\b")
+_SEM_ADVOGADO_DE_APOSENTAR = re.compile(r"\b(?:nao|nunca|nem) (?:tenho|tive|tem|to com|estou com|preciso|quero)\b(?: \w+){0,3} advogad|"
+                                        r"\b(?:preciso|quero|queria|gostaria|procur\w+|busc\w+)\b(?: \w+){0,4} advogad")
+
+
 def advogado_da_aposentadoria(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    for t in novas or []:
+        fala = _n(t)
+        if "?" not in re.sub(r"(?i)\b(?:né|ne|tá|ta|entendeu|sabe)\s*\?", " ", str(t)) and _ADVOGADO_DE_APOSENTAR.search(fala) and not _SEM_ADVOGADO_DE_APOSENTAR.search(fala) \
+                and not re.search(rf"\b{_PARENTE}\b", fala):
+            return str(t).strip()[:200]
     perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
     if not perguntas or not _CONTRATO_DE_QUE.search(perguntas[-1]):
         return ""
@@ -764,6 +775,182 @@ def nao_quer_por_aqui(historico: list[dict[str, Any]] | None, novas: list[str] |
     if perguntas and _SEGUIR_POR_AQUI.search(perguntas[-1]) and re.match(r"nao\b(?! (?:tem problema|vejo problema|ha problema|me importo|sei))", fala) \
             and not re.search(r"\b(?:sim|pode ser|pode|tudo bem|vamos|topo)\b", fala):
         return " ".join(map(str, novas or [])).strip()[:160]
+    return ""
+
+
+# --- 28/12: dúvidas que travavam o fechamento e ouviam "esse detalhe o escritório explica".
+_PEDE_A_COPIA = re.compile(r"\b(?:copia|pdf)\b(?: \w+){0,5}? contrato\b|\bcontrato\b(?: \w+){0,5}? (?:em )?(?:pdf|copia)\b|"
+                           r"\b(?:sem|so com|preciso d\w+|quero|manda\w*|envia\w*) (?:a |o |uma |um )?(?:copia|pdf)\b")
+LINHA_COPIA_DO_CONTRATO = (
+    "(sistema) O lead quer a CÓPIA ou o PDF do contrato antes de assinar. Você não consegue mandar o arquivo, a equipe consegue: não "
+    "insista no link nem diga que isso fica para depois. Diga em 1 frase que a equipe vai mandar a cópia por aqui e marque notificacao "
+    "\"analise_humana\", se houver essa opção.")
+_PRESCREVE = re.compile(r"\b(?:prescri(?:cao|to|ta)|prescrev\w+|caduc\w+)\b(?! (?:medic\w*|o remedio|remedio|d[oe] (?:medico|remedio)))")
+_RECEITA = re.compile(r"\b(?:medic\w+|remedios?|receit\w+|doutora?|ortopedista)\b")
+LINHA_PRESCRICAO = (
+    "(sistema) O lead perguntou se o direito prescreve. Responda agora, em 1 ou 2 frases, sem deixar para depois: o tempo desde o "
+    "acidente, sozinho, não tira o direito de pedir o auxílio-acidente; o que o tempo limita são os valores atrasados. Não prometa "
+    "atrasados nem aprovação. Depois siga a pergunta da etapa.")
+_MEDO_DE_PERDER = re.compile(
+    r"\b(?:medo|receio|preocup\w+)\b(?: \w+){0,8}? (?:nao receber|perder|cortar\w*|parar de receber|perco)\b|"
+    r"\b(?:perder|perco|cortar|cortam|cancelar|cancelam|atrapalha\w*|prejudica\w*)\b(?: \w+){0,4}? (?:auxilio(?: doenca)?|beneficio|afastamento)\b")
+LINHA_MEDO_DE_PERDER = (
+    "(sistema) O lead tem medo de perder o auxílio-doença. Não diga que não sabe nem repita o medo dele. Explique em 2 frases: os dois "
+    "não são pagos juntos pelo mesmo problema, e o auxílio-acidente costuma começar quando o auxílio-doença termina. Não prometa que "
+    "nada muda. Se você já explicou e ele continua com medo, diga que a equipe vai conversar com ele sobre isso por aqui e marque "
+    "notificacao \"analise_humana\", se houver essa opção.")
+
+
+def linha_copia_do_contrato(novas: list[str] | None) -> str | None:
+    fala = _n(" ".join(map(str, novas or [])))
+    if len(fala.split()) > 40 or re.search(r"\b(?:vou|posso|ja|ai) (?:te |lhe )?(?:mand\w+|envi\w+)\b", fala):
+        return None                                      # é ele que manda o arquivo
+    return LINHA_COPIA_DO_CONTRATO if _PEDE_A_COPIA.search(fala) else None
+
+
+def linha_prescricao(novas: list[str] | None) -> str | None:
+    return LINHA_PRESCRICAO if any(_PRESCREVE.search(_n(t)) and not _RECEITA.search(_n(t)) for t in novas or []) else None
+
+
+_AUXILIO_EM_JOGO = re.compile(r"\b(?:auxilio|beneficio|afastamento|inss)\b.{0,60}\b(?:cort\w+|cancel\w+|bloque\w+|perdi|pericia)\b|"
+                              r"\b(?:cort\w+|cancel\w+|bloque\w+|perdi)\b.{0,60}\b(?:auxilio|beneficio|afastamento)\b")
+
+
+def linha_medo_de_perder(novas: list[str] | None, fatos: dict[str, Any] | None,
+                         historico: list[dict[str, Any]] | None = None) -> str | None:
+    if str((fatos or {}).get("auxilio_doenca") or "") != "sim" and not _AUXILIO_EM_JOGO.search(
+            _n(" ".join(str(m.get("texto") or "") for m in historico or [] if m.get("autor") == "lead"))):
+        return None
+    return LINHA_MEDO_DE_PERDER if any(len(_n(t).split()) <= 40 and _MEDO_DE_PERDER.search(_n(t)) for t in novas or []) else None
+
+
+# --- "Um mês depois de sair do emprego sofri o acidente": é a data da saída, dita de outro jeito (28/12).
+_SAIU = r"(?:(?:que )?(?:eu )?(?:ter |ja |me )?(?:sai|sair|saido|deslig\w+|(?:fui |ser )?(?:demitid[oa]|mandad[oa] embora)))"
+_DO_EMPREGO = r"(?: \w+){0,3}? (?:empresa|emprego|firma|servico|trabalho)"
+_QUANTO = r"(\d{1,2}|" + "|".join(_NUMEROS) + r") (mes(?:es)?|semanas?|dias?)"
+_SAIDA_E_ACIDENTE = (
+    re.compile(r"\b" + _QUANTO + r" (?:apos|depois(?: de| que)?) " + _SAIU + _DO_EMPREGO + r"\b(?: \w+){0,6}? (?:acident\w+|me acidentei)\b"),
+    re.compile(r"\b(?:acident\w+|me acidentei)\b(?: \w+){0,5}? " + _QUANTO + r" (?:apos|depois(?: de| que)?) " + _SAIU + _DO_EMPREGO + r"\b"))
+
+
+def meses_da_saida_ao_acidente(fala: Any) -> int | None:
+    normal = _n(fala)
+    achado = next((a for r in _SAIDA_E_ACIDENTE if (a := r.search(normal))), None)
+    if not achado:
+        return None
+    n = int(achado.group(1)) if achado.group(1).isdigit() else int(_NUMEROS[achado.group(1)])
+    unidade = achado.group(2)
+    return max(1, n if unidade.startswith("mes") else round(n / (4 if unidade.startswith("semana") else 30)))
+
+
+# --- "Sim, fui afastado" à pergunta do auxílio-doença (28/12).
+_SE_RECEBEU_AUXILIO_DOENCA = re.compile(r"\b(?:recebeu|chegou a receber)\b(?: \w+){0,3}? auxilio doenca\b")
+
+
+def sim_ao_auxilio_doenca(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
+    fala = _n(" ".join(map(str, novas or [])))
+    if not perguntas or not _SE_RECEBEU_AUXILIO_DOENCA.search(perguntas[-1]) or "?" in " ".join(map(str, novas or [])):
+        return ""
+    if re.match(r"(?:ss|sim)\b", fala) and re.search(r"\bafastad[oa]\b", fala) and len(fala.split()) <= 20 and not re.search(
+            r"\b(?:nao|nunca|mas|so|empresa|patrao|firma|auxilio acidente)\b", fala):
+        return " ".join(map(str, novas or [])).strip()[:200]
+    return ""
+
+
+# --- 29/12: mais dúvidas que decidem o fechamento e ouviam "o escritório explica quando cuidar do caso".
+_DUVIDAS = (
+    (re.compile(r"\b(?:empresa|patrao|firma|eles)\b(?: \w+){0,4}? (?:reconhec\w+|assumir|aceitar|concordar)\b"),
+     "O lead perguntou se a empresa precisa reconhecer. Responda: não precisa; o pedido é feito ao INSS, que avalia pelos documentos e pela "
+     "perícia, e acidente fora do trabalho também pode valer."),
+    (re.compile(r"\baposent\w+\b.{0,60}\b(?:auxilio(?: acidente)?|soma\w*|valor|para|perco|perde|corta)\b|\b(?:auxilio(?: acidente)?|soma\w*)\b.{0,60}\baposent\w+"),
+     "O lead perguntou como o auxílio-acidente fica com a aposentadoria. Responda: ele é pago até a aposentadoria e não se soma a ela, mas o "
+     "valor recebido entra na conta que o INSS faz para calcular a aposentadoria. Não prometa valor."),
+    (re.compile(r"^(?!.*\b(?:entrei|fui|foi|fomos|fizeram)\b).*\b(?:demiti\w*|mandad[oa] embora|(?<!de )acordo|pedir (?:as )?contas?|pedir demissao)\b"),
+     "O lead perguntou de demissão ou acordo com a empresa. Diga que sair do emprego não tira o direito ao auxílio-acidente do acidente que "
+     "aconteceu enquanto ele trabalhava registrado, e que a decisão sobre demissão ou acordo é melhor ver antes com a equipe, sem você aconselhar. Se ele já perguntou isso "
+     "antes ou depende disso para seguir, marque notificacao \"analise_humana\", se houver essa opção."),
+)
+_E_PERGUNTA = re.compile(r"\?|\b(?:sera que|tem que|precisa|posso|pode|como fica|esta certo|e verdade)\b")
+
+
+def linhas_de_duvida(novas: list[str] | None) -> list[str]:
+    saida: list[str] = []
+    for bruto in novas or []:
+        # Áudio longo: a dúvida está numa frase, e só ela conta.
+        limpo = re.sub(r"(?i),?\s*\b(?:né|ne|tá|ta|entendeu|sabe|viu|certo)\s*\?", ". ", sem_conteudo_de_midia(str(bruto or "")))
+        for frase in re.findall(r"[^.!?\n]+\??", limpo):
+            fala = _n(frase)
+            if not fala or len(fala.split()) > 40 or not (_E_PERGUNTA.search(fala) or "?" in frase):
+                continue
+            for padrao, texto in _DUVIDAS:
+                linha = "(sistema) " + texto + " Responda agora, em 1 ou 2 frases, e não diga que o escritório explica depois."
+                if padrao.search(fala) and linha not in saida:
+                    saida.append(linha)
+    return saida[:2]
+
+
+# --- 29/12: o lembrete ofereceu explicar por texto, "sem você precisar ouvir áudio"; o lead aceitou e recebeu o áudio.
+_OFERECEU_TEXTO = re.compile(r"\bpor (?:texto|escrito|mensagem)\b|\bsem (?:\w+ ){0,3}?(?:ouvir|audio)\b|\bpalavras simples\b")
+LINHA_POR_TEXTO = (
+    "(sistema) Você ofereceu explicar por texto e o lead aceitou. Cumpra agora: explique em 2 ou 3 frases curtas, com o que o roteiro, a BASE e os "
+    "DADOS DO ESCRITÓRIO dizem do assunto que você ofereceu. NÃO mande áudio nem vídeo nesta resposta.")
+
+
+def aceitou_por_texto(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> bool:
+    bloco, fala = ultimo_bloco_da_ia(historico), _n(" ".join(map(str, novas or [])))
+    if not bloco or "?" not in bloco[-1] or not _OFERECEU_TEXTO.search(_n(bloco[-1])):
+        return False
+    return bool(_ACEITOU.match(fala) or re.match(r"(?:pode(?: ser| sim| mandar| explicar| falar)*|manda(?: ai)?|seria (?:bom|melhor|otimo)|"
+                                                  r"quem sabe seria melhor|e melhor|prefiro)$", fala))
+
+
+# --- 29/12: o lead pediu gente de verdade e a IA respondeu que ele falava com uma pessoa do escritório. É mentira.
+_QUER_GENTE = re.compile(r"\b(?:robos?|falando com (?:uma )?maquina|inteligencia artificial|programad[oa]s?|pessoas? (?:fisicas?|de verdade|rea(?:l|is)|humanas?)|"
+                         r"ser humano|atendente humano|(?:com|e) (?:uma )?gente(?: de verdade)?)\b")
+LINHA_NAO_DIGA_QUE_E_PESSOA = (
+    "(sistema) O lead quer saber se fala com gente ou com um robô. NUNCA diga que ele está falando com uma pessoa nem que você não é robô. Diga com "
+    "honestidade que é a assistente virtual do escritório e que a equipe acompanha. Se ele quer uma pessoa, diga que vai chamar a equipe e "
+    "marque notificacao \"analise_humana\", se houver essa opção.")
+
+
+def linha_quer_gente(novas: list[str] | None) -> str | None:
+    return LINHA_NAO_DIGA_QUE_E_PESSOA if any(len(_n(t).split()) <= 45 and _QUER_GENTE.search(_n(t)) for t in novas or []) else None
+
+
+# --- 29/12: o contrato que ficou combinado sem o CEP.
+_RESUMO_SEM_CEP = re.compile(r"(?is)nome completo\s*:.*\bcep\s*:\W*n[ãa]o informado")
+_SEGUIMOS_SEM = re.compile(r"\b(?:seguimos|sigo|vamos seguir|podemos seguir) sem (?:o )?cep\b")
+
+
+def combinou_sem_cep(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    """O resumo mostrou "CEP: não informado" e o lead confirmou, ou a IA afirmou que segue sem o CEP."""
+    if cep_com_tamanho_errado(historico, novas) or re.search(r"\b\d{5} ?\d{3}\b|\bcep\b", _n(" ".join(map(str, novas or [])))):
+        return ""
+    bloco = ultimo_bloco_da_ia(historico)
+    fala = _n(" ".join(map(str, novas or [])))
+    if any(_RESUMO_SEM_CEP.search(t) for t in bloco) and (_ACEITOU.match(fala) or re.match(r"(?:sim|isso|certo|esta certo|tudo certo|correto|ok)\b", fala)) \
+            and not re.search(r"\b(?:nao|mas|errad\w*|falta\w*)\b", fala):
+        return "(resumo confirmado sem o CEP)"
+    if any(_SEGUIMOS_SEM.search(_n(t)) and not re.search(r"\bse (?:voce )?nao (?:souber|encontrar|lembrar|achar|tiver)\b", _n(t)) for t in bloco):
+        return "(combinado seguir sem o CEP)"
+    return ""
+
+
+# --- 29/12: procuração dada no aplicativo do INSS, e a foto do contrato com outro advogado: tem advogado no caso.
+_PROCURACAO = re.compile(r"\b(?:procuracao (?:foi|e|era) (?:\w+ ){0,3}?(?:aplicativo|app|inss)|autorizei (?:ela|ele|o advogado|a advogada)\b)")
+_CONTRATO_DE_ADVOGADO = re.compile(r"\bcontrato\b.{0,60}\b(?:advocatici\w+|honorarios)\b")
+
+
+def advogado_por_procuracao(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    perguntas = _n(" ".join(ultimo_bloco_da_ia(historico)))
+    falou_de_advogado = re.search(r"\badvogad\w*\b|\bprocuracao\b", perguntas)
+    for t in novas or []:
+        if falou_de_advogado and _PROCURACAO.search(_n(t)) and not re.search(r"\b(?:nao|nunca) (?:autorizei|assinei|dei)\b", _n(t)):
+            return str(t).strip()[:200]
+        cru = normalizar(str(t or ""))
+        if str(t or "").lstrip().startswith("[O lead enviou") and _CONTRATO_DE_ADVOGADO.search(cru) and re.search(r"\bprevidenciari\w+|\bauxilio acidente\b|\binss\b", cru):
+            return "(foto do contrato com outro advogado para o pedido do INSS)"
     return ""
 
 

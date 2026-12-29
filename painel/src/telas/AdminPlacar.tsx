@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { api, geracaoAtual, guardarResposta, temResposta, ultimaResposta } from "../api";
 import { Cabecalho, useAcao, useCarregar } from "../componentes/ui";
+import { Filtros } from "../componentes/celular/Filtros";
+import { estaNoCelular, useCelular } from "@/lib/celular";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { IconeProduto, type ProdutoVisual } from "../componentes/IconeProduto";
 import "./placar.css";
@@ -167,7 +169,7 @@ function SeletorEscritorio({ opcoes, valor, aoMudar, numeros }: {
     .sort((a, b) => Number(b.tem_agente) - Number(a.tem_agente) || (leads.get(b.id) ?? 0) - (leads.get(a.id) ?? 0) || a.nome.localeCompare(b.nome));
   const escolher = (id: string) => { aoMudar(id); setAberto(false); setBusca(""); };
   return (
-    <Popover open={aberto} onOpenChange={setAberto}>
+    <Popover open={aberto} onOpenChange={setAberto} modal={estaNoCelular()}>
       <PopoverTrigger asChild>
         <button type="button" className={`pl-esc${valor ? " on" : ""}`} aria-label="Filtrar por escritório">
           <Building2 size={16} /><span>{atual ? atual.nome : "Todos os escritórios"}</span>
@@ -403,6 +405,7 @@ export function TelaAdminPlacar() {
     await recarregar();
   }, leads.length > 1 ? "Defeitos marcados como resolvidos." : "Defeito marcado como resolvido.");
 
+  const celular = useCelular();
   const k = dados?.kpis as Kpis;                       // só usado com `dados` na tela
   const contra = dados?.comparado_com;
   const acoes = (
@@ -413,12 +416,25 @@ export function TelaAdminPlacar() {
     </div>
   );
 
+  const comBase = (
+    <div className="pl-visao">
+      <span id="pl-visao-rot">Com base em</span>
+      <div className="pl-seg" role="group" aria-labelledby="pl-visao-rot">
+        {VISOES.map(([v, r]) => <button key={v} type="button" aria-pressed={visao === v} className={visao === v ? "on" : ""} onClick={() => setVisao(v)}>{r}</button>)}
+      </div>
+      <p>{VISOES.find(([v]) => v === visao)?.[2]}</p>
+    </div>
+  );
+  const filtrosLigados = [escritorio, produto, origem, sistema !== "todos", atendimento, visao !== VISOES[0][0]].filter(Boolean).length;
+  const limparFiltros = () => { setEscritorio(""); setProduto(""); setOrigem(""); setSistema("todos"); setAtendimento(""); setVisao(VISOES[0][0]); };
+
   return (
     <div className="page pl" ref={topo}>
       <Cabecalho eyebrow="Resultados · Placar da IA" titulo="Placar da IA."
         acoes={acoes} />
 
       <div className="pl-filtros">
+        <Filtros ativos={filtrosLigados} aoLimpar={limparFiltros} resumo={opcoes.find((o) => o.id === escritorio)?.nome ?? "Todos os escritórios"}>
         <SeletorEscritorio opcoes={opcoes} valor={escritorio} aoMudar={setEscritorio} numeros={dados?.escritorios ?? []} />
         <FiltroPilula rotulo="Filtrar por produto" valor={produto} aoMudar={setProduto} todos="Todos os produtos"
           opcoes={[...new Set([...produtosTodos.map((p) => p.nome), ...(produto ? [produto] : [])])].map((n) => [n, n] as [string, string])} />
@@ -430,15 +446,11 @@ export function TelaAdminPlacar() {
         {/* 11/12: quem atendeu — só a IA ou a IA com a equipe entrando na conversa */}
         <FiltroPilula rotulo="Filtrar por quem atendeu" valor={atendimento} aoMudar={setAtendimento} todos="Todos"
           opcoes={[["ia_equipe", "IA + equipe"], ["so_ia", "Só IA"]]} />
+        {celular && comBase}
+        </Filtros>
         <FiltroPeriodo valor={periodo} aoMudar={setPeriodo} />
       </div>
-      <div className="pl-visao">
-        <span id="pl-visao-rot">Com base em</span>
-        <div className="pl-seg" role="group" aria-labelledby="pl-visao-rot">
-          {VISOES.map(([v, r]) => <button key={v} type="button" aria-pressed={visao === v} className={visao === v ? "on" : ""} onClick={() => setVisao(v)}>{r}</button>)}
-        </div>
-        <p>{VISOES.find(([v]) => v === visao)?.[2]}</p>
-      </div>
+      {!celular && comBase}
 
       {erro && !buscando ? <div className="pl-card pl-jan-erro">Não deu para buscar os dados: {erro} <button type="button" className="btn sm" onClick={() => void recarregar()}>Tentar de novo</button></div> : null}
       {!dados ? (!erro && <Buscando texto={resposta?.preparando ? `O servidor acabou de subir e está lendo a base (${resposta.progresso}). Abre sozinho em instantes…` : "Buscando os dados…"} />) : (

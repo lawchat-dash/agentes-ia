@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import "./index.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { aoAtualizar } from "@/lib/atualizar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./estilo.css";
@@ -10,6 +11,7 @@ import "./estilo-navegacao.css";
 
 import { CaixaDeErroDaTela, lazy } from "./componentes/telaSobDemanda";
 import { enviar } from "./api";
+import { estaNoCelular, useCelular } from "@/lib/celular";
 import { Estrutura } from "./componentes/Estrutura";
 import { Alerta, Carregando, Modal, ProvedorAvisos, useAcao } from "./componentes/ui";
 import { ProvedorSessao, useSessao } from "./sessao";
@@ -25,7 +27,7 @@ const TelaAdminPlacar = lazy(() => import("./telas/AdminPlacar").then((m) => ({ 
 /** A tela Tempo real ocupa a área toda: enquanto o arquivo dela baixa, o carregamento da plataforma em vez do esqueleto. */
 function AbrindoTela() {
   if (!/\/tempo-real$/.test(window.location.pathname)) return <Carregando />;
-  return <div style={{ position: "relative", height: "calc(100dvh - 110px)" }}><TelaEntrando titulo="Abrindo o Tempo real" texto="Buscando com quem a IA está falando agora…" /></div>;
+  return <div className="lc-espera-curta" style={{ position: "relative", height: "calc(100dvh - 110px)" }}><TelaEntrando titulo="Abrindo o Tempo real" texto="Buscando com quem a IA está falando agora…" /></div>;
 }
 const TelaTempoRealDaConta = lazy(() => import("./telas/TempoRealDaConta").then((m) => ({ default: m.TelaTempoRealDaConta })));
 const TelaAdminTempoReal = lazy(() => import("./telas/AdminTempoReal").then((m) => ({ default: m.TelaAdminTempoReal })));
@@ -97,7 +99,7 @@ function usePreCarregarTelas(ligado: boolean, podeGerir: boolean, admin: boolean
   useEffect(() => {
     const rede = (navigator as any).connection;
     if (!ligado || rede?.saveData || /2g|3g/.test(rede?.effectiveType ?? "")) return;
-    const celular = window.matchMedia("(max-width: 820px)").matches;
+    const celular = estaNoCelular();
     const telas: (() => Promise<unknown>)[] = [
       () => import("./telas/Inicio"), () => import("./telas/MinhaConta"),
       ...(podeGerir ? [
@@ -153,7 +155,7 @@ function TrocarSenha() {
   const pronta = regras.every(([ok]) => ok);
   const salvar = () => executar(async () => { await enviar("/senha", { nova }); await recarregar(); }, "Pronto! Sua senha foi criada.");
   return (
-    <Modal titulo="Crie a sua senha" aoFechar={() => { /* obrigatório: só fecha salvando */ }}
+    <Modal titulo="Crie a sua senha" obrigatoria aoFechar={() => { /* obrigatório: só fecha salvando */ }}
       texto={<>Você entrou com a <b>senha provisória</b> da sua conta. Agora crie uma senha só sua: é com ela que você vai entrar daqui para frente.</>}
       rodape={<><span className="sp" /><button className="btn pri" disabled={ocupado || !pronta} onClick={() => void salvar()}>{ocupado ? "Salvando…" : "Criar minha senha"}</button></>}>
       <form className="form trocar-senha" onSubmit={(e) => { e.preventDefault(); if (pronta && !ocupado) void salvar(); }}>
@@ -312,11 +314,18 @@ function ComEstrutura() {
 // mostra o dado guardado na hora: até staleTime nem pergunta ao servidor; depois mostra e atualiza por trás. gcTime
 // longo: o dado de uma tela fechada continua guardado por 30 min (o padrão de 5 min fazia a volta cair no esqueleto).
 const consultas = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 30_000, gcTime: 30 * 60_000 } } });
+aoAtualizar(() => consultas.invalidateQueries());
 // Qualquer POST/PUT/DELETE do painel (inclusive das telas sem React Query) marca tudo como velho, sem buscar agora:
 // a próxima abertura de cada tela busca de novo (as mutações continuam invalidando o que é delas, como antes).
 window.addEventListener("agentesia:alterou", () => { consultas.invalidateQueries({ refetchType: "none" }); });
 // Saiu da conta: nada do usuário anterior fica guardado.
 window.addEventListener("agentesia:sair", () => { consultas.clear(); });
+
+/** No celular o aviso sai embaixo do topo, no meio: no canto ele cobria o nome da tela e o sino. */
+function AvisosRapidos() {
+  const celular = useCelular();
+  return <Toaster position={celular ? "top-center" : "top-right"} closeButton mobileOffset={{ top: "calc(env(safe-area-inset-top) + 62px)", left: 12, right: 12 }} />;
+}
 
 export default function Painel() {
   return (
@@ -332,7 +341,7 @@ export default function Painel() {
             </ProvedorSessao>
           </ProvedorAvisos>
         </BrowserRouter>
-        <Toaster position="top-right" closeButton />
+        <AvisosRapidos />
       </TooltipProvider>
     </QueryClientProvider>
   );

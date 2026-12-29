@@ -6,6 +6,8 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Activity, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, RefreshCw, Search, X } from "lucide-react";
 import { quando } from "../api";
 import { Alerta, Cabecalho, Carregando, Interruptor, Vazio, linhaClicavel, useCarregar } from "../componentes/ui";
+import { BuscaCelular, Filtros as FiltrosDaTela } from "../componentes/celular/Filtros";
+import { useCelular } from "@/lib/celular";
 import { useSessao } from "../sessao";
 
 // --------------------------------------------------------------------------- tipos
@@ -201,54 +203,63 @@ export function TelaExecucoes() {
   const fechar = () => navegar({ pathname: "/admin/execucoes", search: local.search });
   const limparFiltros = () => { setConta(""); setAgente(""); setTexto(""); setStatus(""); setTroca(false); setDe(""); setAte(""); setPeriodo("24h"); };
   const temFiltro = Boolean(conta || agente || busca || status || troca || periodo !== "24h");
+  const celular = useCelular();
+
+  const filtrosDaTela = (
+    <div className="panel" style={{ padding: 14, marginBottom: 14 }}>
+      <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", alignItems: "end" }}>
+        <div className="field"><label htmlFor="ex-conta">Conta</label>
+          <select id="ex-conta" value={conta} onChange={(e) => { setConta(e.target.value); setAgente(""); }}>
+            <option value="">Todas as contas</option>
+            {(filtros?.contas ?? []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select></div>
+        <div className="field"><label htmlFor="ex-agente">Agente</label>
+          <select id="ex-agente" value={agente} onChange={(e) => setAgente(e.target.value)}>
+            <option value="">Todos os agentes</option>
+            {agentes.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
+          </select></div>
+        {!celular && <div className="field"><label htmlFor="ex-busca">Lead (telefone, nome ou id)</label>
+          <div style={{ position: "relative" }}>
+            <Search style={{ position: "absolute", left: 10, top: 11, width: 15, height: 15, color: "var(--ink-3)" }} />
+            <input id="ex-busca" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Maria, 31 98888…" style={{ paddingLeft: 32 }} />
+          </div></div>}
+        <div className="field"><label htmlFor="ex-status">Status</label>
+          <select id="ex-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Qualquer status</option>
+            {STATUS.map((x) => <option key={x.valor} value={x.valor}>{x.rotulo}</option>)}
+          </select></div>
+        <div className="field"><label htmlFor="ex-periodo">Período</label>
+          <select id="ex-periodo" value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
+            {PERIODOS.map((x) => <option key={x.valor} value={x.valor}>{x.rotulo}</option>)}
+            <option value="datas">Escolher datas</option>
+          </select></div>
+        {periodo === "datas" && <>
+          <div className="field"><label htmlFor="ex-de">De</label><input id="ex-de" type="date" value={de} onChange={(e) => setDe(e.target.value)} /></div>
+          <div className="field"><label htmlFor="ex-ate">Até</label><input id="ex-ate" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></div>
+        </>}
+      </div>
+      <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
+        <label className="check"><input type="checkbox" checked={troca} onChange={(e) => setTroca(e.target.checked)} /><span>Só com troca de etapa</span></label>
+        {temFiltro && !celular && <button className="btn ghost sm" onClick={limparFiltros}>Limpar filtros</button>}
+      </div>
+    </div>
+  );
+  const quantosFiltros = [conta, agente, status, troca, periodo !== "24h"].filter(Boolean).length;
 
   return (
     <>
       <Cabecalho eyebrow="Superadmin" titulo="Execuções"
         texto="Cada turno da IA: se deu certo ou errado e por quê, quanto tempo levou, o prompt que rodou e o que saiu. Clique numa linha para abrir."
-        acoes={<div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        acoes={<div className="cel-ao-vivo" style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <Interruptor ligado={aoVivo} aoMudar={setAoVivo} rotulo="Atualizar a cada 10 s" />
           <span className="sec" style={{ fontSize: 13 }}>Ao vivo (10 s)</span>
           <button className="btn sm" onClick={() => { recarregar(); recarregarResumo(); }} disabled={carregando}><RefreshCw className={carregando ? "animate-spin" : ""} />Atualizar</button>
         </div>} />
 
-      <div className="panel" style={{ padding: 14, marginBottom: 14 }}>
-        <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", alignItems: "end" }}>
-          <div className="field"><label htmlFor="ex-conta">Conta</label>
-            <select id="ex-conta" value={conta} onChange={(e) => { setConta(e.target.value); setAgente(""); }}>
-              <option value="">Todas as contas</option>
-              {(filtros?.contas ?? []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-            </select></div>
-          <div className="field"><label htmlFor="ex-agente">Agente</label>
-            <select id="ex-agente" value={agente} onChange={(e) => setAgente(e.target.value)}>
-              <option value="">Todos os agentes</option>
-              {agentes.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
-            </select></div>
-          <div className="field"><label htmlFor="ex-busca">Lead (telefone, nome ou id)</label>
-            <div style={{ position: "relative" }}>
-              <Search style={{ position: "absolute", left: 10, top: 11, width: 15, height: 15, color: "var(--ink-3)" }} />
-              <input id="ex-busca" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Maria, 31 98888…" style={{ paddingLeft: 32 }} />
-            </div></div>
-          <div className="field"><label htmlFor="ex-status">Status</label>
-            <select id="ex-status" value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">Qualquer status</option>
-              {STATUS.map((x) => <option key={x.valor} value={x.valor}>{x.rotulo}</option>)}
-            </select></div>
-          <div className="field"><label htmlFor="ex-periodo">Período</label>
-            <select id="ex-periodo" value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
-              {PERIODOS.map((x) => <option key={x.valor} value={x.valor}>{x.rotulo}</option>)}
-              <option value="datas">Escolher datas</option>
-            </select></div>
-          {periodo === "datas" && <>
-            <div className="field"><label htmlFor="ex-de">De</label><input id="ex-de" type="date" value={de} onChange={(e) => setDe(e.target.value)} /></div>
-            <div className="field"><label htmlFor="ex-ate">Até</label><input id="ex-ate" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></div>
-          </>}
-        </div>
-        <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
-          <label className="check"><input type="checkbox" checked={troca} onChange={(e) => setTroca(e.target.checked)} /><span>Só com troca de etapa</span></label>
-          {temFiltro && <button className="btn ghost sm" onClick={limparFiltros}>Limpar filtros</button>}
-        </div>
-      </div>
+      {celular
+        ? <BuscaCelular valor={texto} aoMudar={setTexto} dica="Nome, telefone ou id do lead"
+            acao={<FiltrosDaTela soIcone ativos={quantosFiltros} aoLimpar={limparFiltros}>{filtrosDaTela}</FiltrosDaTela>} />
+        : filtrosDaTela}
 
       {resumo ? <PainelResumo r={resumo} status={status} aoFiltrar={setStatus} />
         : erroResumo && <div style={{ marginBottom: 14 }}><Alerta tipo="bad" titulo="Contadores">{erroResumo}</Alerta></div>}
@@ -257,7 +268,16 @@ export function TelaExecucoes() {
         <div className="panel"><Vazio icone={<Activity />}>{temFiltro ? "Nenhuma execução com esses filtros." : "Nenhuma execução ainda."}</Vazio></div>
       ) : (
         <>
-          <div className="lst"><table>
+          {celular ? <div className="ex-cartoes">{dados.itens.map((i) => (
+            <button type="button" key={i.id} className="ex-cartao" onClick={() => abrir(i.id)}>
+              <span className="ex-cartao-topo"><b>{i.lead.nome || i.lead.telefone || "Sem nome"}</b><time>{quando(i.iniciado_em)}</time></span>
+              <span className="ex-cartao-onde">{[i.conta, i.agente].filter(Boolean).join(" · ")}</span>
+              <span className="ex-cartao-etapa"><Etapas item={i} />{i.modo !== "producao" && <span className="chip info">{i.modo}</span>}</span>
+              <ChipResultado r={i.resultado} />
+              {(i.tool.chamou || i.tool.ferramenta_barrada) && <ChipTool tool={i.tool} />}
+              <span className="ex-cartao-pe">{duracao(i.duracao_ms)}{i.custo.chamadas ? ` · ${reais(i.custo.brl)}` : ""}</span>
+            </button>
+          ))}</div> : <div className="lst"><table>
             <thead><tr><th>Quando</th><th>Conta</th><th>Agente</th><th>Lead</th><th>Etapa</th><th>Resultado</th><th>Tool</th><th>Duração</th><th>Custo</th></tr></thead>
             <tbody>{dados.itens.map((i) => (
               <tr key={i.id} {...linhaClicavel(() => abrir(i.id), { rotulo: `Abrir execução de ${i.lead.nome ?? "lead"}`, selecionada: i.id === id })}
@@ -273,8 +293,8 @@ export function TelaExecucoes() {
                 <td className="num" title={`${i.custo.chamadas} chamada(s) · ${i.custo.tokens_entrada} + ${i.custo.tokens_saida} tokens`}>{i.custo.chamadas ? reais(i.custo.brl) : "—"}</td>
               </tr>
             ))}</tbody>
-          </table></div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "flex-end", marginTop: 12 }}>
+          </table></div>}
+          <div className="cel-paginas" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "flex-end", marginTop: 12 }}>
             <span className="sec" style={{ fontSize: 13 }}>Página {dados.pagina}</span>
             <button className="btn sm" disabled={pagina <= 1} onClick={() => setPagina((p) => Math.max(1, p - 1))}><ChevronLeft />Mais novas</button>
             <button className="btn sm" disabled={!dados.tem_mais} onClick={() => setPagina((p) => p + 1)}>Mais antigas<ChevronRight /></button>

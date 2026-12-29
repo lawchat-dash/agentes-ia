@@ -164,6 +164,9 @@ async def _ciclo_painel(app: FastAPI):
     # Sentinela do app ia (04/12): o ia caiu por mais de um dia sem ninguém saber; o painel, que segue no ar, avisa.
     from app import sentinela
     sentinela_ia = asyncio.create_task(sentinela.vigiar(app.state.gestao.pool if app.state.gestao else None))
+    # Notificações no celular (27/12): só com AGENTESIA_PUSH_CHAVE; roda aqui para não dividir o app que atende os leads.
+    from app import push_celular
+    push = asyncio.create_task(push_celular.rodar(app.state.gestao.pool)) if app.state.gestao else None
     # 12/12 (dono: Placar lento): o Placar e o Equipe × IA levam ~5 s para calcular e o cache zera a cada versão no
     # ar; calcula as visões de abertura logo ao subir, para a primeira pessoa não esperar.
     aquecer = asyncio.create_task(_aquecer_paineis(app)) if app.state.gestao else None
@@ -179,6 +182,8 @@ async def _ciclo_painel(app: FastAPI):
             aquecer.cancel()
         if relatorios:
             relatorios.cancel()
+        if push:
+            push.cancel()
         if repo:
             await repo.fechar()
 

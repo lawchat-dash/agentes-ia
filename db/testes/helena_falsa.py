@@ -170,20 +170,10 @@ async def login_integrado(pedido: Request):
     codigo = uuid.uuid4().hex
     CODIGOS[codigo] = destino
     return {"userId": "agente-1", "tenantId": corpo.get("tenantId"),
-            "urlRedirect": f"http://127.0.0.1:8020/auth/external-login?code={codigo}", "expiresIn": "2099-01-01T00:00:00Z"}
+            "urlRedirect": f"{str(pedido.base_url).rstrip(chr(47))}/auth/external-login?code={codigo}", "expiresIn": "2099-01-01T00:00:00Z"}
 
 
 CODIGOS: dict[str, str] = {}
-
-
-@app.get("/auth/external-login")
-async def entrada_externa(code: str = ""):
-    from fastapi.responses import HTMLResponse
-    destino = CODIGOS.pop(code, None)
-    if not destino:
-        return HTMLResponse("<h1>Código já usado ou inválido</h1>", status_code=401)
-    return HTMLResponse(f"<html><body style='font-family:sans-serif;padding:24px'><h2>Helena (teste)</h2>"
-                        f"<p>Logado. Destino: <code>{__import__('html').escape(destino)}</code></p></body></html>")
 
 
 # ---------------------------------------------------------------- contas do parceiro (token pn_ de mentira)
@@ -275,3 +265,29 @@ async def zapsign_modelo(token: str):
         return JSONResponse({"detail": "não encontrado"}, status_code=404)
     nomes = ["NOME COMPLETO", "CPF", "RG", "ESTADO CIVIL", "PROFISSAO", "ENDERECO", "NUMERO", "BAIRRO", "CIDADE", "UF", "CEP", "EMAIL"]
     return {**modelo, "inputs": [{"variable": "{{" + n + "}}", "label": n.title()} for n in nomes]}
+
+
+# ---------------------------------------------------------------- telas (login integrado)
+@app.get("/auth/external-login")
+async def entrada_externa(code: str = ""):
+    from fastapi.responses import HTMLResponse
+    destino = CODIGOS.pop(code, None)
+    if not destino:
+        return HTMLResponse("<h1>Código já usado ou inválido</h1>", status_code=401)
+    return _tela(destino)
+
+
+def _tela(caminho: str):
+    """A tela da Helena de mentira: as medidas da verdadeira, para conferir o que o painel corta (helena_falsa_tela.html)."""
+    from pathlib import Path
+    from fastapi.responses import HTMLResponse
+    modelo = (Path(__file__).parent / "helena_falsa_tela.html").read_text(encoding="utf-8")
+    return HTMLResponse(modelo.replace("__CAMINHO__", "".join(c for c in caminho if c.isalnum() or c in "/-_")))
+
+
+@app.get("/{caminho:path}")
+async def telas(caminho: str):
+    """As outras telas (CRM, ajustes), que o painel abre direto pelo endereço depois do primeiro login."""
+    if caminho.split("/")[0] not in ("chat2", "settings", "panels", "contacts", "integration", "chatbots"):
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    return _tela(f"/{caminho}")

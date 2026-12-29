@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, ChevronDown, Lock, MessageCircle, X } from "lucide-react";
 import { api } from "../api";
-import { AbrindoTempoReal, Campo, segundosAgora, textoDaFase, useTempoReal, type Ponto } from "../componentes/CampoTempoReal";
+import { AbrindoTempoReal, Campo, aquecerMapa, segundosAgora, textoDaFase, useTempoReal, type Ponto } from "../componentes/CampoTempoReal";
 import { CartaoLead, EMOJI_GRUPO, useAvisos } from "../componentes/MonitorDaCentral";
 import { LateralDoAtendimento } from "../componentes/Supervisao";
 import { pedirConversaNaCentral } from "../componentes/camadaLawChat";
@@ -83,11 +83,15 @@ function Acontecendo({ agora, abrir }: { agora: number; abrir: (id: string, nome
   );
 }
 
+const CAMINHO = "/ao-vivo/tempo-real";
+/** A lateral do Atendimento chama por trás: quando a pessoa clica, o mapa já está pronto. */
+export const aquecerTempoReal = (escritorio: string | null) => aquecerMapa(CAMINHO, escritorio);
+
 export function TelaTempoRealDaConta() {
   const navegar = useNavigate();
   const [aberto, setAberto] = useState<Ponto | null>(null);
   const fechar = useCallback(() => setAberto(null), []);
-  const { dados, erro, agora, grupos, pontos } = useTempoReal("/ao-vivo/tempo-real", { ocupado: Boolean(aberto), comParados: true });
+  const { dados, erro, agora, grupos, pontos, atualizando } = useTempoReal(CAMINHO, { ocupado: Boolean(aberto), comParados: true });
   // O cartão acompanha o lead ao vivo; se ele sair do mapa, fica com a última leitura até fechar.
   const vivo = aberto ? pontos.find((p) => p.id === aberto.id) ?? aberto : null;
   const abrirChat = (id: string, nome: string) => {
@@ -99,6 +103,7 @@ export function TelaTempoRealDaConta() {
       <LateralDoAtendimento atual="tempo" />
       <div className="tr tr-conta">
         <h1 className="tr-so-leitor">Tempo real</h1>
+        {dados && atualizando && !erro && <span className="sup-abrindo-barra" aria-hidden />}
         {!dados ? <AbrindoTempoReal erro={erro} /> : dados.liberado === false ? (
           <div className="panel aov-bloqueio"><Lock size={20} /><div><b>Disponível a partir do plano Ouro</b><p className="sec">{dados.aviso}</p></div></div>
         ) : (

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { AlertTriangle, Bot, Check, Clock3, Maximize, Minus, Plus, Send, Users } from "lucide-react";
 import { api } from "../api";
+import { useSessao } from "../sessao";
 import { TelaEntrando } from "../telas/Atendimento";
 import { Alerta } from "./ui";
 import { IconeProduto, type ProdutoVisual } from "./IconeProduto";
@@ -335,18 +336,29 @@ export function AbrindoTempoReal({ erro }: { erro?: string | null }) {
   return <div role="status"><TelaEntrando titulo="Abrindo o Tempo real" texto="Buscando com quem a IA está falando agora…" /></div>;
 }
 
+/** A última leitura de cada mapa fica na memória: abrir a tela de novo (ou depois de aquecida) já mostra o mapa. */
+const ultimaLeitura = new Map<string, RespostaTempoReal>();
+const chaveDoMapa = (caminho: string, escritorio: string | null) => `${escritorio ?? ""}|${caminho}`;
+export async function aquecerMapa(caminho: string, escritorio: string | null) {
+  try { ultimaLeitura.set(chaveDoMapa(caminho, escritorio), await api<RespostaTempoReal>(caminho)); } catch { /* a tela lê de novo ao abrir */ }
+}
+
 /** Lê o mapa de `caminho` a cada 2 s e monta os grupos. `comParados`: agente ligado sem conversa também aparece. */
 export function useTempoReal(caminho: string, { ocupado = false, comParados = false } = {}) {
-  const [dados, setDados] = useState<RespostaTempoReal | null>(null);
-  const [pontos, setPontos] = useState<Ponto[]>([]);
+  const { escritorio } = useSessao();
+  const chave = chaveDoMapa(caminho, escritorio);
+  const [dados, setDados] = useState<RespostaTempoReal | null>(() => ultimaLeitura.get(chave) ?? null);
+  const [pontos, setPontos] = useState<Ponto[]>(() => juntar([], dados?.leads ?? [], Date.now()));
+  const [atualizando, setAtualizando] = useState(true);        // até a primeira leitura desta abertura
   const [erro, setErro] = useState<string | null>(null);
   const [agora, setAgora] = useState(() => Date.now());
   const ler = useCallback(async () => {
     const r = await api<RespostaTempoReal>(caminho);
     const t = Date.now();
-    setDados(r); setAgora(t);
+    ultimaLeitura.set(chave, r);
+    setDados(r); setAgora(t); setAtualizando(false);
     setPontos((antes) => juntar(antes, r.leads, t));
-  }, [caminho]);
+  }, [caminho, chave]);
   useRepetir(ler, setErro);
   useVersaoNova(ocupado);
   useEffect(() => { const t = window.setInterval(() => setAgora(Date.now()), 1000); return () => window.clearInterval(t); }, []);
@@ -370,5 +382,5 @@ export function useTempoReal(caminho: string, { ocupado = false, comParados = fa
       return { id, pontos: ps, visual: a?.produto_visual, nome: a?.nome ?? ps[0].agente, escritorio: a?.escritorio ?? ps[0].escritorio, ...postos.current.get(id)! };
     }).sort((a, b) => a.y - b.y || a.x - b.x);
   }, [pontos, agentes, comParados]);
-  return { dados, erro, agora, grupos, pontos };
+  return { dados, erro, agora, grupos, pontos, atualizando };
 }

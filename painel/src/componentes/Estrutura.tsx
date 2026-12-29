@@ -6,32 +6,39 @@ import { CamadaLawChat, preabrirLawChat } from "./camadaLawChat";
 import { estiloDaCentral, estiloDoQuadro, estiloDoQuadroConfig } from "../telas/Atendimento";
 import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { MotionConfig, motion } from "framer-motion";
-import { Radio, BarChart3, Cpu, Workflow, Activity, Headset, BellRing, Bot, Building2, ChevronDown, ChevronRight, Home, LayoutGrid, Library, LogOut, Target, Menu, MessagesSquare, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X, Mic, Trophy, Send, CalendarClock } from "lucide-react";
-import { NOME_PAPEL, type Agente } from "../api";
+import { MotionConfig } from "framer-motion";
+import { Radio, BarChart3, Cpu, Workflow, Activity, Headset, Bot, Building2, ChevronDown, ChevronRight, Home, LayoutGrid, Library, LogOut, Target, ShieldCheck, Wrench, PlugZap, ScrollText, Search, Settings, TriangleAlert, Undo2, Users, Wallet, Waypoints, Trophy, Send, CalendarClock } from "lucide-react";
+import { NOME_PAPEL } from "../api";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
 import escritaLawChat from "@/assets/lawchat-escrita.svg";
 import fotoLawChat from "@/assets/lawchat-perfil.jpg";
 import { ImpersonationBanner } from "@/components/admin/ImpersonationBanner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { secoesDo } from "../telas/agenteSecoes";
 import { useSessao } from "../sessao";
 import { Modal, useCarregar } from "./ui";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AvisoSaldo, useVerCreditos } from "./AvisoSaldo";
 import { SaldoTopo } from "./SaldoTopo";
 import { CentralNotificacoes } from "./CentralNotificacoes";
+import { ABAS_MONITORAMENTO, ABAS_PRODUTOS, type Aba } from "./AbasGrupo";
+import { useCelular } from "@/lib/celular";
+import { ajustarConteudo } from "@/lib/ajustesCelular";
+import { AcoesDaHelena } from "./celular/AcoesDaHelena";
+import { BarraCelular, type AbaCelular } from "./celular/BarraCelular";
+import { FaixaCelular, type SecaoCelular } from "./celular/FaixaCelular";
+import { MaisCelular, type GrupoMais } from "./celular/MaisCelular";
+import { PuxarParaAtualizar } from "./celular/PuxarParaAtualizar";
+import { TopoCelular } from "./celular/TopoCelular";
+import { useTrocaDeTela } from "./celular/trocaDeTela";
 // Visual: brilho dos botões (um ouvinte só) e o acabamento geral (fundo, cartões, cabeçalhos, estados vazios).
 import "@/lib/brilhoBotoes";
 import "../estilo-polimento.css";
+import "../estilo-celular-telas.css";
 import { GuiaRealce } from "./GuiaRealce";
 
 /*
- * Casca do painel: menu lateral, barra do topo e gaveta do celular.
- * O desenho segue o do LawChat Gestão (menu que flutua a 12px da borda, seleção que desliza
- * entre os itens, ícone ativo que se desenha, cartão do usuário com brilho, topo de vidro),
- * na cor de marca verde LawChat. O visual mora em estilo-navegacao.css (classes "lc-*").
- * No celular (até 820px) o menu vira gaveta por cima do conteúdo, que ocupa a largura toda.
+ * Casca do painel. No computador: menu no topo (estilo-navegacao.css, classes "lc-*"). No celular: topo compacto, barra
+ * de baixo e o "Mais" com o menu inteiro (pasta celular/, estilo-celular.css, classes "cel-*"), a partir dos mesmos
+ * itens: um item novo no menu aparece nos dois.
  */
 
 export { NomeDoEscritorio } from "./nomeEscritorio";
@@ -39,35 +46,9 @@ export { NomeDoEscritorio } from "./nomeEscritorio";
 interface Item { para: string; rotulo: string; icone: ReactNode; contador?: number; grupo?: string; selo?: string;
   /** Outras telas que acendem este item (13/12: itens do superadmin que juntam várias telas em abas). */
   tambem?: string[] }
-const CHAVE_RECOLHIDO = "agentesia_menu_recolhido";
-const CELULAR = "(max-width: 820px)";
-
-function lerRecolhido(): boolean {
-  try { return localStorage.getItem(CHAVE_RECOLHIDO) === "1"; } catch { return false; }
-}
-
-/** Tela estreita: o menu é gaveta (e nunca fica recolhido em ícones). */
-function useCelular(): boolean {
-  const [celular, setCelular] = useState(() => typeof window !== "undefined" && window.matchMedia(CELULAR).matches);
-  useEffect(() => {
-    const m = window.matchMedia(CELULAR);
-    const mudou = () => setCelular(m.matches);
-    mudou();
-    m.addEventListener("change", mudou);
-    return () => m.removeEventListener("change", mudou);
-  }, []);
-  return celular;
-}
-
 function iniciaisDe(nome: string): string {
   const partes = nome.trim().split(/\s+/);
   return ((partes[0]?.[0] ?? "") + (partes.length > 1 ? partes[partes.length - 1][0] : "")).toUpperCase() || "?";
-}
-
-function emCampoDeTexto(alvo: EventTarget | null): boolean {
-  const el = alvo as HTMLElement | null;
-  if (!el) return false;
-  return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
 }
 
 export function Estrutura({ titulo, children }: { titulo: ReactNode; children: ReactNode }) {
@@ -79,8 +60,10 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
   // Ao abrir o sistema, as telas da LawChat entram por trás, uma de cada vez (Central primeiro), e ficam montadas:
   // ao clicar, já estão prontas. Atualizar a página (F5) faz de novo.
   const { podeGerir: gestorDaConta } = useSessao();
+  const celular = useCelular();
   useEffect(() => {
-    if (!escritorio) return;
+    // No celular cada tela da LawChat abre quando a pessoa entra nela: dez de uma vez não cabem na memória do aparelho.
+    if (!escritorio || celular) return;
     const t = window.setTimeout(() => {
       preabrirLawChat([{ codigo: "atendimento", titulo: "Central de Atendimento", estilo: estiloDaCentral }]);
       if (!gestorDaConta) return;
@@ -94,64 +77,36 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
       ]);
     }, 300);
     return () => window.clearTimeout(t);
-  }, [escritorio, gestorDaConta]);
-  const celular = useCelular();
-  const [abertos, setAbertos] = useState(false);
-  const [recolhido, setRecolhido] = useState(lerRecolhido());
+  }, [escritorio, gestorDaConta, celular]);
+  const [mais, setMais] = useState(false);
   const [busca, setBusca] = useState(false);
   const [ajuda, setAjuda] = useState(false);
   const escritorios = useCarregar<{ id: string; nome: string }[]>(lawchat ? "/admin/escritorios" : null, [escritorio, local.pathname === "/admin/escritorios"]);
   // Só o contador de erros do menu (uma consulta). Antes pedia o /inicio inteiro, que a tela Início também pede.
   const resumo = useCarregar<{ erros_abertos: number }>(escritorio && podeGerir ? "/inicio/contadores" : null, [escritorio, visao]);
-  // Agente aberto: vira um submenu embaixo de "Agentes" (no lugar das abas da página).
-  const idAgente = /^\/agentes\/([0-9a-fA-F-]{36})/.exec(local.pathname)?.[1] ?? null;
-  const agenteAberto = useCarregar<Agente>(idAgente && podeGerir ? `/agentes/${idAgente}` : null, [idAgente, escritorio]);
-  const [submenuAberto, setSubmenuAberto] = useState(true);
   const nomeEscritorio = (escritorios.dados ?? []).find((e) => e.id === escritorio)?.nome ?? eu?.nome_escritorio ?? "este escritório";
   // Equipe LawChat "como cliente": vê exatamente o que o cliente vê (sem seletor nem grupo LawChat).
   const impersonando = lawchat && Boolean(escritorio) && visao !== "lawchat";
   // Equipe LawChat na conta de um cliente, mesmo na visão Admin (pedido do dono, 10/12): a pílula mostra de quem é a conta.
   const naContaDoCliente = lawchat && Boolean(escritorio) && escritorio !== escritorioLawchat;
-  // Recolhido em ícones só no computador; a gaveta do celular sempre abre inteira.
-  // Telas da LawChat abertas aqui dentro (CRM, ajustes da conta): o menu recolhe para ícones e dá a largura para elas,
-  // que têm o próprio menu de ajustes; as abas do grupo ficam na faixa de cima da tela.
-  const telaDaLawChat = /^\/crm(\/|$)/.test(local.pathname) || /^\/minha-conta\/(?!ia$)[^/]+$/.test(local.pathname);
-  // A navegação entre essas telas é pelo submenu do menu lateral (CRM, Minha Conta): ele fica aberto.
-  void telaDaLawChat;
-  const compacto = recolhido && !celular;
-
-  useEffect(() => { setAbertos(false); }, [local.pathname]);
-  useEffect(() => { if (!celular) setAbertos(false); }, [celular]);
+  useEffect(() => { setMais(false); }, [local.pathname, celular]);
   // Troca de tela: o conteúdo entra com um fade curto subindo (só visual; não remonta nada).
   const refPagina = useRef<HTMLElement>(null);
+  const refRolagem = useRef<HTMLDivElement>(null);
   const primeiraTela = useRef(true);
   const chaveTela = local.pathname.split("/").filter((p) => p && !/^[0-9a-f-]{20,}$/i.test(p)).slice(0, 2).join("/");
   useEffect(() => {
     if (primeiraTela.current) { primeiraTela.current = false; return; }
     const el = refPagina.current;
-    if (!el || telaLawChat || typeof el.animate !== "function") return;
+    if (!el || celular || telaLawChat || typeof el.animate !== "function") return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     el.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.22, 1, .36, 1)" });
   }, [chaveTela]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    document.body.classList.toggle("nav-aberta", abertos);
-    return () => document.body.classList.remove("nav-aberta");
-  }, [abertos]);
-  const alternarRecolhido = () => {
-    setRecolhido((v) => { try { localStorage.setItem(CHAVE_RECOLHIDO, v ? "0" : "1"); } catch { /* só nesta sessão */ } return !v; });
-  };
+  useTrocaDeTela(refPagina, celular);
+  useEffect(() => (celular ? ajustarConteudo() : undefined), [celular]);
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
-      const chave = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && chave === "k") { e.preventDefault(); setBusca(true); return; }
-      // Ctrl+B: recolhe o menu (computador) ou abre a gaveta (celular). Não rouba o negrito dos editores.
-      if ((e.ctrlKey || e.metaKey) && chave === "b" && !emCampoDeTexto(e.target)) {
-        e.preventDefault();
-        if (window.matchMedia(CELULAR).matches) setAbertos((v) => !v);
-        else alternarRecolhido();
-        return;
-      }
-      if (e.key === "Escape") setAbertos(false);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setBusca(true); }
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
@@ -163,6 +118,12 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
     if (escritorioLawchat) trocarEscritorio(escritorioLawchat);
     trocarVisao("lawchat");
     navegarConta("/");
+  };
+  /** Sai da conta do cliente (a pílula amarela do topo; no celular, a faixa amarela). */
+  const sairDaContaDoCliente = () => {
+    if (escritorioLawchat) trocarEscritorio(escritorioLawchat);
+    trocarVisao("lawchat");
+    navegarConta("/admin/escritorios", { replace: true });
   };
   const erros = resumo.dados?.erros_abertos ?? 0;
   // Modo superadmin: a equipe LawChat clicou em "Admin" (telas /admin/...). O menu troca para as funções de admin.
@@ -208,6 +169,21 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
     return filhosVisiveis(grupo).map((f) => ({ para: f.para, rotulo: f.rotulo, icone: f.icone, grupo: i.rotulo }));
   });
   const subtitulo = lawchat && !impersonando ? "Equipe LawChat" : impersonando ? nomeEscritorio : eu?.nome_escritorio ?? "";
+
+  // Celular: a barra de baixo tem as telas de todo dia; o resto do menu (os mesmos itens) fica no "Mais".
+  const daConta = lawchat && !impersonando && !modoAdmin;
+  const faixa = celular ? FAIXAS_CELULAR.find((f) => f.dentro.test(local.pathname)) : undefined;
+  const abasDoCelular: AbaCelular[] = modoAdmin || !escritorio ? ABAS_ADMIN_CELULAR : ABAS_CONTA_CELULAR.filter((a) => podeGerir || a.chave !== "relatorios");
+  const gruposDoMais: GrupoMais[] = modoAdmin ? [
+    { linhas: todosItens.filter((i) => !ABAS_DO_ITEM[i.para]) },
+    ...todosItens.filter((i) => ABAS_DO_ITEM[i.para]).map((i) => ({ titulo: i.rotulo, linhas: ABAS_DO_ITEM[i.para] })),
+    { linhas: [{ para: "/", rotulo: "Voltar para a conta LawChat", icone: <Undo2 />, aoTocar: voltarParaConta }] },
+  ] : [
+    ...(daConta ? [{ linhas: [{ para: "/admin/escritorios", rotulo: "Superadmin", icone: <ShieldCheck /> }] }] : []),
+    { linhas: todosItens.filter((i) => !GRUPOS_DO_MENU[i.para]) },
+    ...todosItens.filter((i) => GRUPOS_DO_MENU[i.para]).map((i) => ({ titulo: i.rotulo, linhas: filhosVisiveis(GRUPOS_DO_MENU[i.para]) })),
+    ...(podeGerir && escritorio ? [{ linhas: [{ para: "/configuracoes", rotulo: "Configurações do escritório", icone: <Settings /> }] }] : []),
+  ].filter((g) => g.linhas.length > 0);
 
   // Busca, avisos, Admin, ajuda e a foto: na barra do topo e também na faixa da Central de Atendimento.
   const acoesTopo = (
@@ -256,7 +232,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
         {ajuda && (
           <Modal titulo="Ajuda rápida" aoFechar={() => setAjuda(false)} rodape={<><span className="sp" /><button className="btn pri" onClick={() => setAjuda(false)}>Entendi</button></>}>
             <div className="form">
-              <p className="sec" style={{ margin: 0 }}><b>Ctrl K</b> abre a busca de telas. <b>Ctrl B</b> recolhe o menu lateral. O <b>botão redondo</b> no canto abre os atalhos.</p>
+              <p className="sec" style={{ margin: 0 }}><b>Ctrl K</b> abre a busca de telas. O <b>botão redondo</b> no canto abre os atalhos.</p>
               <p className="sec" style={{ margin: 0 }}>Para colocar um agente no ar: <b>Painel Inicial</b> → <b>Primeiros passos</b> mostra a linha completa. Para o agente: <b>Apps</b> → <b>Biblioteca</b> → escolha o produto → <b>Ativar produto</b>. Follow-up, Automação e Histórico ficam no cartão de cada agente.</p>
               <p className="sec" style={{ margin: 0 }}>As conversas ficam na <b>Central de Atendimento</b>. Aqui ficam a IA, a configuração e o acompanhamento.</p>
             </div>
@@ -264,7 +240,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
         )}
     {(
     <MotionConfig reducedMotion="user">
-      <div className={`lc-casca${compacto ? " recolhido" : ""}${abertos ? " gaveta-aberta" : ""}`}>
+      <div className={`lc-casca${modoAdmin ? " lc-superadmin" : ""}`}>
         {/* Degradê verde usado pelos ícones ativos (stroke: url(#lc-grad-icone)). */}
         <svg className="lc-defs" width="0" height="0" aria-hidden="true" focusable="false">
           <defs>
@@ -276,95 +252,16 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
           </defs>
         </svg>
 
-        <aside className="lc-menu" id="lc-menu" aria-label="Navegação">
-          <div className="lc-menu-cab">
-            <Link to="/" className="lc-marca" title="Painel Inicial">
-              <img src={iconeLawChat} alt="" className="lc-marca-logo" width={30} height={31} />
-              {!compacto && <span className="lc-marca-txt"><b>LawChat IA</b>{subtitulo && <small>{subtitulo}</small>}</span>}
-            </Link>
-            {!compacto && (
-              <button type="button" className="lc-cab-btn lc-recolher" onClick={alternarRecolhido} aria-label="Recolher menu lateral" title="Recolher menu (Ctrl+B)">
-                <PanelLeftClose />
-              </button>
-            )}
-            <button type="button" className="lc-cab-btn lc-fechar" onClick={() => setAbertos(false)} aria-label="Fechar menu"><X /></button>
-          </div>
-          {compacto && (
-            <button type="button" className="lc-cab-btn lc-expandir" onClick={alternarRecolhido} aria-label="Abrir menu lateral" title="Abrir menu (Ctrl+B)">
-              <PanelLeftOpen />
-            </button>
-          )}
-
-          <motion.nav layoutScroll className="lc-nav">
-            {grupos.map((g) => (
-              <div className="lc-secao" key={g.titulo}>
-                {!compacto && g.titulo !== "Menu" && <p className="lc-secao-titulo">{g.titulo}</p>}
-                <ul className="lc-lista">
-                  {g.itens.map((i) => (
-                    <li key={i.para}>
-                      {GRUPOS_DO_MENU[i.para] && !compacto ? (
-                        <GrupoMenu item={i} grupo={GRUPOS_DO_MENU[i.para]} />
-                      ) : (
-                        <ItemMenu item={i} compacto={compacto} end={i.para === "/"} ativo={i.para === "/meus-produtos" && Boolean(idAgente)} />
-                      )}
-                      {i.para === "/meus-produtos" && idAgente && agenteAberto.dados && !compacto && (
-                        <div className="lc-sub">
-                          <button type="button" className="lc-sub-cab" onClick={() => setSubmenuAberto(!submenuAberto)} aria-expanded={submenuAberto}>
-                            <span className="lc-sub-ponto" data-ativo={agenteAberto.dados.situacao === "ativo"} />
-                            <span className="lc-sub-nome">{agenteAberto.dados.nome}</span>
-                            <ChevronDown size={14} className={`lc-sub-seta${submenuAberto ? " aberta" : ""}`} />
-                          </button>
-                          {submenuAberto && (
-                            <div className="lc-sub-itens">
-                              {secoesDo(agenteAberto.dados.tipo_produto === "proprio", admin).map((s) => (
-                                <NavLink key={s.chave} to={`/agentes/${idAgente}/${s.chave}`}>{s.icone(14)}<span>{s.rotulo}</span></NavLink>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </motion.nav>
-
-          {eu && (
-            <div className="lc-rodape">
-              {compacto ? (
-                <div className="lc-usuario-mini">
-                  <span className="lc-av" title={`${eu.nome} · ${NOME_PAPEL[eu.papel]}`}>
-                    {lawchat ? <img src={fotoLawChat} alt="" className="lc-av-foto" /> : <span className="lc-av-letras">{iniciaisDe(eu.nome)}</span>}<i className="lc-online" aria-hidden />
-                  </span>
-                  <button type="button" className="lc-cab-btn" onClick={sair} aria-label="Sair" title="Sair"><LogOut /></button>
-                </div>
-              ) : (
-                <div className="lc-usuario">
-                  <span className="lc-usuario-brilho" aria-hidden />
-                  <div className="lc-usuario-id">
-                    <span className="lc-av">{lawchat ? <img src={fotoLawChat} alt="" className="lc-av-foto" /> : <span className="lc-av-letras">{iniciaisDe(eu.nome)}</span>}<i className="lc-online" aria-hidden /></span>
-                    <div className="lc-usuario-txt"><b>{eu.nome}</b><span>{NOME_PAPEL[eu.papel]}</span></div>
-                  </div>
-                  <div className="lc-usuario-acoes">
-                    <button type="button" className="lc-sair" onClick={sair}><LogOut /><span>Sair</span></button>
-                    {podeGerir && escritorio && (
-                      <Link className="lc-config" to="/configuracoes" aria-label="Configurações do escritório" title="Configurações"><Settings /></Link>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </aside>
-
-        <div className="lc-veu" onClick={() => setAbertos(false)} aria-hidden />
-
         <div className="lc-conteudo">
+          {celular ? (
+            <TopoCelular conta={!modoAdmin && (impersonando || naContaDoCliente) ? nomeEscritorio : null} superadmin={modoAdmin} aoSairDaConta={sairDaContaDoCliente}
+              inicio={daConta && !naContaDoCliente && <Link to="/admin/escritorios" className="cel-topo-bt" aria-label="Superadmin"><ShieldCheck aria-hidden /></Link>}
+              acoes={<>
+                <AcoesDaHelena />
+                {escritorio && <CentralNotificacoes escritorio={escritorio} />}
+              </>} />
+          ) : (
           <header className={`lc-topo${impersonando || naContaDoCliente ? " com-conta" : ""}`}>
-            <button type="button" className="lc-topo-menu" onClick={() => setAbertos(true)} aria-label="Abrir menu" aria-expanded={abertos} aria-controls="lc-menu">
-              <Menu />
-            </button>
             <Link to="/" className="lc-topo-marca" title="Painel Inicial"><img src={iconeLawChat} alt="" className="lc-topo-simbolo" /><img src={escritaLawChat} alt="LawChat" className="lc-topo-escrita" /></Link>
             <MenuDoTopo itens={todosItens} />
             <nav className="lc-crumb" aria-label="Você está em">
@@ -376,7 +273,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
             {/* Equipe LawChat dentro da conta de um cliente (impersonate): pílula amarela forte, sempre à vista. */}
             {(impersonando || naContaDoCliente) && (
               <button type="button" className="lc-impersonando" title={`Você está na conta de ${nomeEscritorio}. Clique para voltar à LawChat.`}
-                onClick={() => { if (escritorioLawchat) trocarEscritorio(escritorioLawchat); trocarVisao("lawchat"); navegarConta("/admin/escritorios", { replace: true }); }}>
+                onClick={sairDaContaDoCliente}>
                 <span className="lc-imp-ponto" aria-hidden />
                 <span className="lc-imp-txt"><b>{nomeEscritorio}</b></span>
                 <span className="lc-imp-sair">Sair</span>
@@ -385,10 +282,12 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
             {escritorio && podeGerir && !modoAdmin && <SaldoTopo key={`${escritorio}-${visao}`} escritorio={escritorio} />}
             {acoesTopo}
           </header>
+          )}
           {/* A barra de abas do agente no topo saiu (pedido do dono): navega-se pelos cartões da página do agente e
               pelo "← voltar" de cada tela. */}
-          <ImpersonationBanner nomeEscritorio={nomeEscritorio} />
-          {modoAdmin && (
+          {faixa && <FaixaCelular secoes={faixa.secoes} rotulo={faixa.rotulo} />}
+          {!celular && <ImpersonationBanner nomeEscritorio={nomeEscritorio} />}
+          {modoAdmin && !celular && (
             <div className="lc-faixa-superadmin" role="status">
               <ShieldCheck aria-hidden />
               <span><b>Modo superadmin</b> · as ações aqui valem para todos os escritórios</span>
@@ -396,12 +295,18 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
             </div>
           )}
           {escritorio && <AvisoSaldo key={`${escritorio}-${visao}`} escritorio={escritorio} podeGerir={podeGerir} />}
-          <div className="scroll"><main ref={refPagina} className={`page${telaLawChat ? " page-lawchat" : ""}`} key={`${escritorio}-${visao}`}>{children}</main></div>
+          {celular && !telaLawChat && <PuxarParaAtualizar rolagem={refRolagem} tela={local.pathname} />}
+          <div className="scroll" ref={refRolagem}><main ref={refPagina} className={`page${telaLawChat ? " page-lawchat" : ""}`} key={`${escritorio}-${visao}`}>{children}</main></div>
           <GuiaRealce />
           {/* Atalhos num Dock (React Bits) no rodapé da área de conteúdo; aparece com o mouse perto da borda de baixo. */}
         </div>
-
+        {celular && <BarraCelular abas={abasDoCelular} conta={`${escritorio}-${visao}`} maisAberto={mais} aoAbrirMais={() => setMais(true)} />}
       </div>
+      {celular && (
+        <MaisCelular aberto={mais} aoFechar={() => setMais(false)} grupos={gruposDoMais} aoSair={() => void sair()}
+          pessoa={eu && { nome: eu.nome, papel: `${NOME_PAPEL[eu.papel]}${subtitulo ? ` · ${subtitulo}` : ""}`, email: eu.email.endsWith(".helena.local") ? null : eu.email,
+            foto: <span className="lc-topo-av" aria-hidden>{lawchat ? <img src={fotoLawChat} alt="" className="lc-av-foto" /> : iniciaisDe(eu.nome)}</span> }} />
+      )}
     </MotionConfig>
     )}
   </>);
@@ -511,74 +416,36 @@ function useFilhosVisiveis() {
   return (grupo: GrupoDoMenu) => grupo.filhos.filter((f) => f.para !== "/consumo" || verCreditos);
 }
 
-function GrupoMenu({ item, grupo }: { item: Item; grupo: GrupoDoMenu }) {
-  const local = useLocation();
-  const dentro = dentroDo(grupo, local.pathname);
-  const filhos = useFilhosVisiveis()(grupo);
-  const [aberto, setAberto] = useState(dentro);
-  useEffect(() => { if (dentro) setAberto(true); }, [dentro]);
-  return (
-    <>
-      <button type="button" className={`lc-item lc-item-grupo${dentro ? " active" : ""}`} onClick={() => setAberto(!aberto)} aria-expanded={aberto}>
-        {dentro && <span className="lc-item-ativo" />}
-        <span className="lc-item-icone">{item.icone}</span>
-        <span className="lc-item-rot">{item.rotulo}</span>
-        <ChevronDown size={15} className={`lc-grupo-seta${aberto ? " aberta" : ""}`} aria-hidden />
-      </button>
-      {aberto && (
-        <div className="lc-sub">
-          <div className="lc-sub-itens">
-            {filhos.map((f) => (
-              <NavLink key={f.para} to={f.para}>{f.icone}<span>{f.rotulo}</span></NavLink>
-            ))}
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
-/** Um item do menu. A seleção é um único fundo (layoutId) que desliza de um item para o outro. */
-function ItemMenu({ item, compacto, end, ativo = false }: { item: Item; compacto: boolean; end: boolean; ativo?: boolean }) {
-  const local = useLocation();
-  // Itens com ?aba= (Planos, Recargas, Financeiro) dividem a mesma tela: ativo só o da aba aberta.
-  const comAba = item.para.includes("?");
-  const abaAtual = new URLSearchParams(local.search).get("aba") ?? "carteiras";
-  const ativoPorAba = comAba && local.pathname === item.para.split("?")[0] && new URLSearchParams(item.para.split("?")[1]).get("aba") === abaAtual;
-  // "Meus agentes" fica aceso também com um agente aberto (/agentes/:id/...), que aparece como submenu dele.
-  const porTambem = Boolean(item.tambem?.some((t) => local.pathname === t || local.pathname.startsWith(t + "/")));
-  const aceso = (padrao: boolean) => ativo || porTambem || (comAba ? ativoPorAba : padrao);
-  const link = (
-    <NavLink to={item.para} end={end} aria-label={compacto ? item.rotulo : undefined}
-      className={({ isActive: ativoPadrao }) => `lc-item${aceso(ativoPadrao) ? " active" : ""}`}
-      aria-current={comAba ? (ativoPorAba ? "page" : undefined) : ativo ? "page" : undefined}>
-      {({ isActive: ativoPadrao }) => { const isActive = aceso(ativoPadrao); return (
-        <>
-          {isActive && (
-            <motion.span layoutId="lc-menu-ativo" className="lc-item-ativo" transition={{ type: "spring", stiffness: 420, damping: 34 }} />
-          )}
-          <span className="lc-item-icone">
-            {item.icone}
-            {compacto && item.contador ? <i className="lc-item-ponto" aria-hidden /> : null}
-          </span>
-          {!compacto && <span className="lc-item-rot">{item.rotulo}</span>}
-          {!compacto && item.contador ? <span className="lc-item-cnt num">{item.contador > 99 ? "99+" : item.contador}</span> : null}
-        </>
-      ); }}
-    </NavLink>
-  );
-  if (!compacto) return link;
-  return (
-    <Tooltip>
-      {/* Embrulho próprio: o TooltipTrigger (asChild) junta o className e estragava o className-função do NavLink
-          (os itens do menu recolhido ficavam sem a classe lc-item). */}
-      <TooltipTrigger asChild><span className="lc-item-dica">{link}</span></TooltipTrigger>
-      <TooltipContent side="right" sideOffset={12} className="lc-dica">
-        {item.rotulo}{item.contador ? ` · ${item.contador}` : ""}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
+// ------------------------------------------------------------------ celular: o que vai na barra de baixo
+const ABAS_CONTA_CELULAR: AbaCelular[] = [
+  { chave: "inicio", rotulo: "Início", icone: <Home className="i" />, raiz: "/", dentro: /^\/$/ },
+  { chave: "atendimento", rotulo: "Atendimento", icone: <Headset className="i" />, raiz: "/atendimento", dentro: /^\/atendimento(\/|$)/ },
+  { chave: "crm", rotulo: "CRM", icone: <Workflow className="i" />, raiz: "/crm/paineis", dentro: /^\/crm(\/|$)/ },
+  { chave: "relatorios", rotulo: "Relatórios", icone: <BarChart3 className="i" />, raiz: "/relatorios/dashboard", dentro: /^\/relatorios(\/|$)/ },
+];
+const ABAS_ADMIN_CELULAR: AbaCelular[] = [
+  { chave: "contas", rotulo: "Contas", icone: <Building2 className="i" />, raiz: "/admin/escritorios", dentro: /^\/admin\/escritorios(\/|$)/ },
+  { chave: "placar", rotulo: "Placar", icone: <Trophy className="i" />, raiz: "/admin/placar", dentro: /^\/admin\/placar(\/|$)/ },
+  { chave: "tempo-real", rotulo: "Tempo real", icone: <Radio className="i" />, raiz: "/admin/tempo-real", dentro: /^\/admin\/tempo-real(\/|$)/ },
+  { chave: "monitoramento", rotulo: "Monitorar", icone: <Activity className="i" />, raiz: "/admin/status", dentro: /^\/admin\/(status|erros|execucoes|logs)(\/|$)/ },
+];
+/** Telas irmãs: em vez de voltar ao menu para trocar, a faixa embaixo do topo. */
+const FAIXAS_CELULAR: { dentro: RegExp; rotulo: string; secoes: SecaoCelular[] }[] = [
+  { dentro: /^\/crm(\/|$)/, rotulo: "CRM", secoes: [...PAGINAS_CRM].reverse().map((p) => ({ para: `/crm/${p.codigo}`, rotulo: p.rotulo })) },
+  { dentro: /^\/relatorios\//, rotulo: "Relatórios", secoes: GRUPOS_DO_MENU["/relatorios/dashboard"].filhos.map((f) => ({ para: f.para, rotulo: f.rotulo })) },
+  { dentro: /^\/minha-conta\/(conta|horario|canais|consumo)$/, rotulo: "Conta", secoes: PAGINAS_CONFIG.map((p) => ({ para: `/minha-conta/${p.codigo}`, rotulo: p.rotulo })) },
+  { dentro: /^\/admin\/(status|erros|execucoes|logs)$/, rotulo: "Monitoramento", secoes: ABAS_MONITORAMENTO },
+  { dentro: /^\/admin\/(produtos|modelos)$/, rotulo: "Produtos", secoes: ABAS_PRODUTOS },
+];
+/** Itens do superadmin com abas dentro: no "Mais" cada aba tem a própria linha. */
+const ICONE_DA_ABA: Record<string, ReactNode> = {
+  "/admin/status": <Activity />, "/admin/erros": <TriangleAlert />, "/admin/execucoes": <Waypoints />, "/admin/logs": <ScrollText />,
+  "/admin/produtos": <LayoutGrid />, "/admin/modelos": <Bot />,
+};
+const linhasDasAbas = (abas: Aba[]) => abas.map((a) => ({ ...a, icone: ICONE_DA_ABA[a.para] }));
+const ABAS_DO_ITEM: Record<string, GrupoMais["linhas"]> = {
+  "/admin/status": linhasDasAbas(ABAS_MONITORAMENTO), "/admin/produtos": linhasDasAbas(ABAS_PRODUTOS),
+};
 
 /** Busca de telas (Ctrl K): digita e vai. */
 function BuscaRapida({ itens, aoFechar }: { itens: Item[]; aoFechar: () => void }) {

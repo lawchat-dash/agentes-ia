@@ -73,7 +73,7 @@ const BibliotecaDetalhes = () => {
   const tags: string[] = Array.isArray(t.tags) ? t.tags : [];
 
   return (
-    <div className="px-6 lg:px-8 py-5 lg:py-6 max-w-[1240px] mx-auto space-y-5">
+    <div className="cel-solta px-6 lg:px-8 py-5 lg:py-6 max-w-[1240px] mx-auto space-y-5">
       {/* Voltar */}
       <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground">
         <Link to="/biblioteca"><ArrowLeft className="size-4 mr-1" /> Voltar à biblioteca</Link>

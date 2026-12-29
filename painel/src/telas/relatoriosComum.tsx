@@ -19,6 +19,8 @@ import {
 import { toast } from "sonner";
 import { useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
+import { Filtros as FiltrosDaTela } from "../componentes/celular/Filtros";
+import { useCelular } from "@/lib/celular";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -243,6 +245,7 @@ export function MenuFiltro({ icone, textoTodos, opcoes, valor, aoMudar, multi = 
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState("");
   const lista = useRef<HTMLDivElement>(null);
+  const celular = useCelular();                          // dentro da folha de filtros a lista precisa receber o toque
   const comBusca = opcoes.length > 8;
   const q = busca.trim().toLowerCase();
   const filtradas = q ? opcoes.filter((o) => `${o.rotulo} ${o.sub ?? ""}`.toLowerCase().includes(q)) : opcoes;
@@ -271,7 +274,7 @@ export function MenuFiltro({ icone, textoTodos, opcoes, valor, aoMudar, multi = 
         ativo ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300 bg-white")}>{ativo && <Check className="h-3 w-3" strokeWidth={3} />}</span>
     : <Check className={cn("h-4 w-4 shrink-0 text-emerald-600 transition-opacity", ativo ? "opacity-100" : "opacity-0")} />;
   return (
-    <Popover open={aberto} onOpenChange={(v) => { setAberto(v); if (!v) setBusca(""); }}>
+    <Popover modal={celular} open={aberto} onOpenChange={(v) => { setAberto(v); if (!v) setBusca(""); }}>
       <PopoverTrigger asChild>
         <button type="button" aria-haspopup="listbox"
           className={cn("lc-brilho lc-brilho--borda rl-menu-botao group inline-flex h-9 max-w-[240px] items-center gap-2 max-sm:w-full max-sm:max-w-none rounded-xl border bg-white px-3 text-sm font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-all hover:-translate-y-px hover:border-emerald-300 hover:shadow-md data-[state=open]:border-emerald-500 data-[state=open]:ring-2 data-[state=open]:ring-emerald-500/20",
@@ -354,7 +357,8 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
   const [maisAberto, setMaisAberto] = useState(false);
   const tem = (c: CampoFiltro) => campos.includes(c);
   const [maisFiltros, setMaisFiltros] = useState(false);
-  const mostrar = (c: CampoFiltro) => tem(c) && (!principais || principais.includes(c) || maisFiltros);
+  const celular = useCelular();
+  const mostrar = (c: CampoFiltro) => tem(c) && (celular || !principais || principais.includes(c) || maisFiltros);
   const escondidos = principais ? campos.filter((c) => !principais.includes(c)) : [];
   const ativoNaLinha = NA_LINHA.includes(filtros.periodo);
   const rotuloMais = filtros.periodo === "personalizado" ? `${fmtCurta(filtros.de)} → ${fmtCurta(filtros.ate)}`
@@ -383,7 +387,7 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
           </div>
         )}
         <GrupoFiltro rotulo="Período">
-          <div className="flex flex-wrap items-center gap-0.5 rounded-xl bg-slate-100/80 p-0.5" role="radiogroup" aria-label="Período">
+          <div className="rl-periodos flex flex-wrap items-center gap-0.5 rounded-xl bg-slate-100/80 p-0.5" role="radiogroup" aria-label="Período">
             {PERIODOS.filter((p) => NA_LINHA.includes(p.valor)).map((p) => {
               const ativo = filtros.periodo === p.valor;
               return (
@@ -427,6 +431,7 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
           </div>
         </GrupoFiltro>
 
+        <FiltrosDaTela ativos={qtd} aoLimpar={() => mudar({ agente: "", campanha: "", fonte: "", modo: "criacao", painel: [], etapa: [], responsavel: [], numero: [], tag: [] })}>
         {mostrar("modo") && (
           <GrupoFiltro rotulo="Modo">
             <div className="flex items-center gap-0.5 rounded-xl bg-slate-100/80 p-0.5 max-sm:w-full" role="radiogroup" aria-label="Data do card que conta">
@@ -503,7 +508,8 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
           </GrupoFiltro>
         )}
 
-        <div className={cn("flex items-end gap-2", !titulo && "ml-auto")}>
+        </FiltrosDaTela>
+        {!celular && <div className={cn("flex items-end gap-2", !titulo && "ml-auto")}>
           {escondidos.length > 0 && (
             <button type="button" onClick={() => setMaisFiltros((v) => !v)} aria-expanded={maisFiltros}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
@@ -521,7 +527,7 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
             <RefreshCw className={cn("relative z-10 h-3.5 w-3.5", atualizando && "animate-spin")} />
             <span className="relative z-10">Atualizar</span>
           </button>
-        </div>
+        </div>}
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
         <span className="inline-flex items-center gap-1.5"><Calendar className="h-3 w-3" />Mostrando {periodoTexto}</span>

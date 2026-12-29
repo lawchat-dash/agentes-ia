@@ -132,7 +132,7 @@ function Carteiras() {
         </select>
         <span className="fin-conta-n">{lista.length} de {dados.length}</span>
       </div>
-      <div className="lst fin-tabela"><table>
+      <div className="lst fin-tabela densa"><table>
         <thead><tr><th>Conta</th><th>Plano</th><th className="num">Saldo</th><th className="num">Recarregado</th><th className="num">Bônus</th>
           <th className="num">Gasto</th><th className="num">Lucro</th><th className="num">Markup</th><th>Status</th><th /></tr></thead>
         <tbody>{lista.map((c) => {
@@ -212,7 +212,7 @@ function HistoricoRecargas() {
       </div>
       {lista.length === 0 ? <div className="panel"><Vazio icone={<Wallet />}>Nenhuma recarga com esse filtro.<br />
         <span className="muted" style={{ fontSize: 12 }}>Os escritórios recarregam em Créditos (Pix, cartão ou boleto pelo Asaas). Bônus do plano não é recarga.</span></Vazio></div> : (
-        <div className="lst fin-tabela"><table>
+        <div className="lst fin-tabela densa"><table>
           <thead><tr><th>Data</th><th>Conta</th><th>Método</th><th className="num">Valor</th><th>Status</th><th>Origem</th><th /></tr></thead>
           <tbody>{lista.map((r) => (
             <tr key={r.id}>
@@ -279,7 +279,7 @@ function Faturamento() {
         </select>
         <span className="fin-conta-n">{lista.length} conta(s)</span>
       </div>
-      <div className="lst fin-tabela"><table>
+      <div className="lst fin-tabela densa"><table>
         <thead><tr><th>Conta</th><th>Plano</th><th className="num">Mensalidade</th><th className="num">Recargas no mês</th><th className="num">IA cobrada no mês</th><th className="num">Custo real</th></tr></thead>
         <tbody>{lista.map((c) => (
           <tr key={c.id_escritorio}>

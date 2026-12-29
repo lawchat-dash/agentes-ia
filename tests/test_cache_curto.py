@@ -151,3 +151,8 @@ def test_erro_nao_fica_guardado(ligado):
             await cache.obter("x", falha)
         assert await cache.obter("x", certo) == 7
     asyncio.run(rodar())
+
+
+def test_guardar_as_conversas_nao_apaga_os_caches():
+    """29/12: a aba Atendimento pede as últimas mensagens por POST; isso não muda nada e não pode esvaziar o painel de todos."""
+    assert "/api/supervisao/conversas" in cache_curto._NAO_ALTERAM

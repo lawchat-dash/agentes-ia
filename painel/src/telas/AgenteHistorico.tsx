@@ -12,7 +12,7 @@ export function HistoricoDoAgente({ agente }: { agente: Pick<Agente, "id" | "eta
   const ids = new Set([agente.id, ...(agente.etapas ?? []).map((e) => e.id)]);
   const doAgente = dados.filter((h) => ids.has(h.id_registro));
   return (
-    <div className="lst">
+    <div className="lst cel-historico">
       {doAgente.length === 0 ? <Vazio>Nenhuma alteração registrada.</Vazio> : (
         <table>
           <thead><tr><th>Quando</th><th>Quem</th><th>O quê</th></tr></thead>

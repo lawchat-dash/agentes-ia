@@ -278,7 +278,7 @@ function TabelaRecargas({ recargas, erro, aoNova, aoVerTodas }: { recargas: Reca
         <div className="px-5 pb-5"><div className="crt-vazio">Nenhum pedido de recarga ainda.</div></div>
       ) : (
         <>
-          <div className="crt-tabela">
+          <div className="crt-tabela densa">
             <table>
               <thead><tr><th>Data</th><th>Forma</th><th>Situação</th><th className="n">Valor</th><th className="n">Saldo depois</th></tr></thead>
               <tbody>{visiveis.map((r) => {

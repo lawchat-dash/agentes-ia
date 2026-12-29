@@ -313,7 +313,7 @@ const MeusProdutos = () => {
 
 
   return (
-    <div className="p-6 lg:p-8 space-y-5 max-w-[1400px] mx-auto">
+    <div className="cel-solta p-6 lg:p-8 space-y-5 max-w-[1400px] mx-auto">
       {/* Hero — mesma linguagem da Biblioteca */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
@@ -336,7 +336,7 @@ const MeusProdutos = () => {
           ]} />
         </div>
 
-        <div className="relative max-w-[62%]">
+        <div className="cel-hero relative max-w-[62%]">
           <div className="inline-flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-full bg-success/10 border border-success/20 text-success text-[12px] font-semibold">
             <span className="inline-flex items-center gap-1.5"><Package className="size-3.5" /> {stats.total} produto{stats.total === 1 ? "" : "s"} na conta</span>
             <span className="w-px h-3 bg-success/30" />

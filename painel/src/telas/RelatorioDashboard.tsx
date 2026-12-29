@@ -970,7 +970,7 @@ function Agentes({ d }: { d: Dashboard }) {
       <div className="mb-1 flex items-center gap-2"><Bot className="h-4 w-4 text-primary" /><h3 className="text-sm font-semibold text-foreground">Desempenho por Agente</h3></div>
       <p className="mb-3 text-[11px] text-muted-foreground">Leads de cada agente no período e até onde foram</p>
       {!d.agentes.length ? <Vazio>Nenhum agente recebeu leads no período.</Vazio> : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto densa">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border">
@@ -1127,7 +1127,7 @@ function CardsDoCrm({ d, pedirImportacao, pedindo }: { d: Dashboard; pedirImport
                   </div>
                 ))}
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto densa">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border">
