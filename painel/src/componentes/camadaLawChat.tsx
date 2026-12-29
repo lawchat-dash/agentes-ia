@@ -94,6 +94,11 @@ interface Quadro { codigo: string; titulo: string; estilo: CSSProperties; url: s
 let ultimaVez = 0;
 /** Abaixo disso a plataforma vira tela de celular, sem a lista ao lado da conversa. */
 const LARGURA_COM_LISTA = 960;
+/**
+ * Conversa direta: depois de "carregada", a plataforma ainda mostra a tela escura "Sincronizando" (medido em 29/12: carregou em
+ * 2 s, chat na tela em 5,3 s). Ela não avisa quando acaba; a folga acompanha o tempo que ela levou para carregar neste computador.
+ */
+const folgaDaConversa = (carregouEm: number) => Math.min(6000, Math.max(2800, carregouEm * 1.7));
 /** O último clique ou tecla no painel: as telas que entram por trás esperam a pessoa parar. */
 let ultimoGesto = 0;
 if (typeof window !== "undefined") for (const g of ["pointerdown", "keydown", "wheel"]) window.addEventListener(g, () => { ultimoGesto = Date.now(); }, { capture: true, passive: true });
@@ -223,7 +228,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   const abrindoVez = central?.proximo ? (central.proximo.url ? central.proximo.vez : null) : central && !central.pronto && central.url ? central.vez : null;
   useEffect(() => {
     if (abrindoVez === null) return;
-    const t = window.setTimeout(() => terminou("atendimento", abrindoVez), 15_000);
+    const t = window.setTimeout(() => terminou("atendimento", abrindoVez), 18_000);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrindoVez]);
@@ -380,6 +385,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
             {!q.erro && [{ url: q.url, vez: q.vez, atras: false }, { url: q.proximo?.url ?? null, vez: q.proximo?.vez ?? 0, atras: true }].map((tela) => tela.url && (
               <div key={tela.vez} className={`lc-quadro-tela${tela.atras ? " atras" : ""}`} aria-hidden={tela.atras || undefined}>
               <iframe title={q.titulo} src={tela.url} className="border-0" style={estilo} tabIndex={tela.atras ? -1 : undefined}
+                ref={(e) => { if (e && !e.dataset.desde) e.dataset.desde = String(Date.now()); }}
                 onLoad={(e) => {
                   loginPronto = true;
                   const quadro = e.currentTarget;
@@ -388,7 +394,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
                   const reaplicar = () => { if (quadro.isConnected && !celular) Object.assign(quadro.style, q.estilo); };
                   reaplicar();
                   window.setTimeout(reaplicar, 2000);
-                  window.setTimeout(() => terminou(q.codigo, tela.vez), 1200);
+                  window.setTimeout(() => terminou(q.codigo, tela.vez), q.codigo === "atendimento" && abrindo ? folgaDaConversa(Date.now() - Number(quadro.dataset.desde)) : 1200);
                 }}
                 allow="clipboard-read; clipboard-write; microphone; camera" referrerPolicy="no-referrer" />
               </div>

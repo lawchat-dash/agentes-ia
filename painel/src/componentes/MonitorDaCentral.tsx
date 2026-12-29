@@ -89,6 +89,23 @@ function Recado({ l, agora }: { l: Lead; agora: number }) {
   return r && <p className={`aov-cartao-recado tom-${r.tom}`}>{r.tom === "pronto" ? <Check size={14} /> : r.tom === "alerta" ? <Clock3 size={14} /> : <BotOff size={14} />}{r.texto}</p>;
 }
 
+const PRIMEIROS = 6, POR_VEZ = 15;
+/** A lista desenha os cartões que cabem na tela, completa 15 logo em seguida e carrega mais ao rolar: a fila pode ter centenas, e
+ * desenhar 15 de uma vez segurava a troca de aba (dono, 17/12 e 29/12). */
+export function useAosPoucos(chave: string) {
+  const [lista, setLista] = useState({ chave, n: PRIMEIROS });
+  const mostrar = lista.chave === chave ? lista.n : PRIMEIROS;
+  useEffect(() => {
+    const t = window.setTimeout(() => setLista((v) => (v.chave === chave && v.n > PRIMEIROS ? v : { chave, n: POR_VEZ })), 60);
+    return () => window.clearTimeout(t);
+  }, [chave]);
+  const aoRolar = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight > el.scrollHeight - 300) setLista((v) => ({ chave, n: (v.chave === chave ? v.n : PRIMEIROS) + POR_VEZ }));
+  };
+  return { mostrar, aoRolar };
+}
+
 export type Filtro = "todos" | "potencial" | "analise" | "desativada";
 const TITULO: Record<Filtro, string> = { todos: "Ao vivo com a IA", potencial: "Leads com potencial", analise: "Análise humana", desativada: "IA desativada" };
 const ROTULO: Record<Filtro, string> = { todos: "Todos", potencial: "🔥 Potencial", analise: "🙋 Análise humana", desativada: "IA desativada" };
@@ -314,14 +331,7 @@ export function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixa
       });
   }, [todos, filtro, fase, busca]);
   const conta = (f: (l: Lead) => boolean) => todos.filter(f).length;
-  // A lista desenha 15 cartões por vez e carrega mais ao rolar (dono, 17/12: "a aba está lenta").
-  const POR_VEZ = 15;
-  const [mostrar, setMostrar] = useState(POR_VEZ);
-  useEffect(() => setMostrar(POR_VEZ), [filtro, fase, busca]);
-  const aoRolar = (e: React.UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    if (el.scrollTop + el.clientHeight > el.scrollHeight - 240 && mostrar < leads.length) setMostrar((m) => m + POR_VEZ);
-  };
+  const { mostrar, aoRolar } = useAosPoucos(`${filtro}|${fase}|${busca}`);
   // Score ao vivo (dono, 17/12): a média do % da etapa dos leads da aba; atualiza sozinho a cada busca.
   const score = leads.length ? Math.round(leads.reduce((t, l) => t + (l.pct ?? 0), 0) / leads.length) : 0;
   const perto = leads.filter((l) => !l.faltam.length || l.faltam.length === 1).length;

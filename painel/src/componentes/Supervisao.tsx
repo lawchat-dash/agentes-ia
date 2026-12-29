@@ -27,7 +27,7 @@ import { useSessao } from "../sessao";
 import { ETAPAS, haQuanto, useVisivel, type Fase } from "../telas/AoVivo";
 import { pedirConversaNaCentral } from "./camadaLawChat";
 import {
-  CartaoLead, POR_EXTENSO, PopupAoVivo, TrilhoDaIA, ePotencial, naAba, useEncaixado, useLeadsAoVivo, type Filtro,
+  CartaoLead, POR_EXTENSO, PopupAoVivo, TrilhoDaIA, ePotencial, naAba, useAosPoucos, useEncaixado, useLeadsAoVivo, type Filtro,
 } from "./MonitorDaCentral";
 import { prepararConversas } from "./conversasProntas";
 import { useAtualizarSemAtrapalhar } from "./versaoNova";
@@ -594,17 +594,6 @@ function Moldura({ titulo, fechar, lugar, encaixado, focar, children }: Vista & 
       {children}
     </motion.div>
   );
-}
-
-const POR_VEZ = 15;       // desenha 15 cartões e carrega mais ao rolar: a fila pode ter 90
-function useAosPoucos(zerarQuando: unknown) {
-  const [mostrar, setMostrar] = useState(POR_VEZ);
-  useEffect(() => setMostrar(POR_VEZ), [zerarQuando]);
-  const aoRolar = (e: React.UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    if (el.scrollTop + el.clientHeight > el.scrollHeight - 300) setMostrar((m) => m + POR_VEZ);
-  };
-  return { mostrar, aoRolar };
 }
 
 function Busca({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
