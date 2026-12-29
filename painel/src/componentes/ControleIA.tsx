@@ -208,7 +208,7 @@ export function PainelDoLead({ ctl, alvo, aoBuscar = true }: { ctl: ReturnType<t
   );
 }
 
-function BuscaDeLead({ aoEscolher }: { aoEscolher: (l: LeadIA) => void }) {
+export function BuscaDeLead({ aoEscolher }: { aoEscolher: (l: LeadIA) => void }) {
   const [q, setQ] = useState("");
   const [lista, setLista] = useState<LeadIA[]>([]);
   const [buscando, setBuscando] = useState(false);

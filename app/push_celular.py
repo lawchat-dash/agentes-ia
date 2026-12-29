@@ -51,6 +51,7 @@ GRUPOS: tuple[dict[str, str], ...] = (
     {"codigo": "qualificado", "nome": "Lead qualificado", "descricao": "Passou da triagem para a proposta"},
 )
 PADRAO = ("precisa", "assinado")
+PADRAO_LAWCHAT = ("assinado",)         # dono, 29/12: contrato assinado de todas as contas; o resto, só se a pessoa marcar
 CODIGOS = tuple(g["codigo"] for g in GRUPOS)
 _TITULO = {"precisa": "Um lead precisa da equipe", "assinado": "Contrato assinado", "contrato": "Contrato enviado",
            "qualificado": "Lead qualificado"}
@@ -233,14 +234,26 @@ def _sql_eventos() -> str:
          where i.momento is not null order by i.momento"""
 
 
+def padrao(lawchat: bool) -> tuple[str, ...]:
+    return PADRAO_LAWCHAT if lawchat else PADRAO
+
+
 def montar(eventos: list[Any], lawchat: bool) -> list[tuple[list[str], bytes]]:
-    """(chaves, mensagem) de cada notificação. Poucos avisos saem um a um, abrindo a conversa; muitos viram um resumo."""
+    """(chaves, mensagem) de cada notificação. Poucos avisos saem um a um, abrindo a conversa; muitos viram um resumo.
+    Equipe LawChat: o título é o escritório ("Sousa & Costa" / "Contrato assinado") e contrato assinado nunca entra em resumo."""
     def caminho(ev: Any) -> str:
         return f"/atendimento?lead={ev['id_lead']}" + (f"&escritorio={ev['id_escritorio']}" if lawchat else "")
+    def uma(ev: Any) -> tuple[list[str], bytes]:
+        o_que = _TITULO[grupo_do_tipo(ev["tipo"])]                                                           # type: ignore[index]
+        titulo, detalhe = (ev["escritorio"], o_que) if lawchat else (o_que, "Toque para abrir a conversa")
+        return [ev["chave"]], mensagem(titulo, detalhe, caminho(ev), ev["chave"])
+    if lawchat:
+        assinados = [ev for ev in eventos if grupo_do_tipo(ev["tipo"]) == "assinado"]
+        eventos = [ev for ev in eventos if grupo_do_tipo(ev["tipo"]) != "assinado"]
+        if assinados:
+            return [uma(ev) for ev in assinados] + montar(eventos, lawchat)
     if len(eventos) < JUNTAR_A_PARTIR:
-        return [([ev["chave"]], mensagem(_TITULO[grupo_do_tipo(ev["tipo"])],                                  # type: ignore[index]
-                                         (ev["escritorio"] if lawchat else "Toque para abrir a conversa"), caminho(ev), ev["chave"]))
-                for ev in eventos]
+        return [uma(ev) for ev in eventos]
     por_grupo: dict[str, list[Any]] = {}
     for ev in eventos:
         por_grupo.setdefault(grupo_do_tipo(ev["tipo"]) or "", []).append(ev)
@@ -286,7 +299,7 @@ async def varrer(pool: Any, http: httpx.AsyncClient, agora: datetime | None = No
     saidas = 0
     for id_usuario, aparelhos in pessoas.items():
         dela = aparelhos[0]
-        grupos = set(PADRAO if dela["grupos"] is None else dela["grupos"])
+        grupos = set(padrao(dela["id_escritorio"] is None) if dela["grupos"] is None else dela["grupos"])
         das_contas = {dela["id_escritorio"]} if dela["id_escritorio"] else (None if dela["contas"] is None else set(dela["contas"]))
         desde = min(a["criado_em"] for a in aparelhos)                      # ligou agora: não recebe o que já tinha passado
         meus = [ev for ev in eventos if grupo_do_tipo(ev["tipo"]) in grupos and ev["momento"] >= desde

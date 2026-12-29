@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from "react";
 
 export interface Detalhes { fazer?: string; proxima?: { nome: string; abrir: () => void }; lista?: () => void }
-interface Cheia { nome: string | null }
+interface Cheia { nome: string | null; id: string | null }
 
 let cheia: Cheia | null = null;
 let detalhes: Detalhes = {};
@@ -16,7 +16,7 @@ const ouvintes = new Set<() => void>();
 const avisar = () => ouvintes.forEach((f) => f());
 const assinar = (f: () => void) => { ouvintes.add(f); return () => { ouvintes.delete(f); }; };
 
-export function abrirTelaCheia(nome: string | null) { cheia = { nome }; avisar(); }
+export function abrirTelaCheia(nome: string | null, id: string | null = null) { cheia = { nome, id }; avisar(); }
 export function sairDaTelaCheia() { if (cheia) { cheia = null; avisar(); } }
 export function detalharConversa(d: Detalhes) { detalhes = d; avisar(); }
 export const useTelaCheia = () => useSyncExternalStore(assinar, () => cheia);

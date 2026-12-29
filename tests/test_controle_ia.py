@@ -407,3 +407,42 @@ async def test_link_sem_segredo_confere_o_atendimento_na_plataforma(ambiente):  
     assert r.status_code == 401
     assert await _notas(pool, id_lead) == 1
     ci._conferidos.clear()
+
+
+@pg
+async def test_atalhos_da_rodinha_do_celular(ambiente, monkeypatch):  # noqa: F811
+    """Só os apps que a conta tem, com os dados da conversa; lead de outro escritório não aparece (29/12)."""
+    from urllib.parse import parse_qs, urlsplit
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(ci.api)
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    marca = uuid.uuid4().hex[:6]
+    esc, h, canal, agente, conta = await _semear(cliente, pool, f"Rodinha {marca}")
+    _e2, h2, _c2, _a2, _conta2 = await _semear(cliente, pool, f"Rodinha outro {marca}")
+    sessao = f"sess-r-{marca}"
+    lead = await _lead(pool, esc, canal, agente, f"Rita {marca}", "55439" + str(uuid.uuid4().int)[:8], sessao, f"cont-r-{marca}")
+    sem_conversa = await _lead(pool, esc, canal, agente, f"Sem {marca}", "55439" + str(uuid.uuid4().int)[:8])
+
+    async def pedir(quem, cab=h):
+        return await cliente.get("/api/controle-ia/atalhos", params={"id_lead": quem}, headers=cab)
+    liberado = {"sim": False}
+
+    async def libera(*_a, **_k):
+        return liberado["sim"]
+    monkeypatch.setattr(ci.cobranca, "libera_no_plano", libera)
+    d = (await pedir(lead)).json()
+    assert [a["codigo"] for a in d["apps"]] == ["agendar", "comandos"] and d["sessao"] == sessao      # abaixo do Ouro
+    liberado["sim"] = True
+    monkeypatch.setenv("AGENTESIA_ANALISTA_SEGREDO", "s")
+    d = (await pedir(lead)).json()
+    assert [a["codigo"] for a in d["apps"]] == ["resumo", "agendar", "analista", "exportar", "comandos"]
+    for a in d["apps"]:
+        campos = parse_qs(urlsplit(a["url"]).query)
+        assert campos["id_da_conta"] == [conta] and campos["id_do_atendimento"] == [sessao], a
+        assert ("assinatura" in campos) == (a["codigo"] == "analista")
+    assert (await pedir(sem_conversa)).json()["apps"] == []
+    assert (await pedir(lead, h2)).status_code == 404 and (await pedir("x")).status_code == 400
+    # Quem é do escritório não vê o painel de comandos, que é da equipe LawChat.
+    from app.gestao.rotas import Contexto
+    assert "lawchat" in Contexto.__dict__ and ("comandos", "lawchat") in {(a[0], a[3]) for a in ci._APPS}

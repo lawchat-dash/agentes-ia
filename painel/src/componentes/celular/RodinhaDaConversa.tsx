@@ -1,0 +1,173 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
+import { useLocation } from "react-router-dom";
+import { Bot, CalendarClock, ExternalLink, FileDown, LayoutGrid, Loader2, MessagesSquare, ScrollText, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
+import { api } from "../../api";
+import { useTelaCheia } from "@/lib/telaCheia";
+import { BuscaDeLead, PainelDoLead, useLeadIA } from "../ControleIA";
+import { Folha } from "./Folha";
+
+/*
+ * Botão flutuante do Atendimento no celular (dono, 29/12). No computador a plataforma mostra os botões da conversa (desativar
+ * IA, resumo, agendar...); no celular ela esconde. O círculo abre uma rodinha com os mesmos apps, já com os dados da conversa.
+ *  - conversa aberta por uma lista do painel: o painel sabe quem é;
+ *  - aberta pela lista da própria plataforma: ele não tem como saber (é outro site dentro do quadro), então pergunta quem é.
+ * O nome fica sempre no meio da rodinha, para ninguém mexer na conversa errada.
+ */
+interface Atalhos { id_lead: string; nome: string; sessao: string | null; contato: string | null; apps: { codigo: string; url: string }[] }
+interface Quem { id: string; nome: string }
+
+const APPS: Record<string, { rotulo: string; titulo: string; Icone: LucideIcon; cor: string }> = {
+  ia: { rotulo: "IA", titulo: "Ligar ou desativar a IA", Icone: Bot, cor: "#0a8f35" },
+  resumo: { rotulo: "Resumo", titulo: "Resumo da conversa", Icone: ScrollText, cor: "#7c3aed" },
+  agendar: { rotulo: "Agendar", titulo: "Mensagem agendada", Icone: CalendarClock, cor: "#d97706" },
+  analista: { rotulo: "Analista", titulo: "Law IA Analista", Icone: MessagesSquare, cor: "#2563eb" },
+  exportar: { rotulo: "PDF", titulo: "Conversa em PDF", Icone: FileDown, cor: "#dc2626" },
+  comandos: { rotulo: "Comandos", titulo: "Comandos da equipe LawChat", Icone: SlidersHorizontal, cor: "#0c1811" },
+};
+const CHAVE = "agentesia_rodinha_lugar";
+const TAMANHO = 54;
+
+function lerLugar(): { lado: "e" | "d"; y: number } {
+  try {
+    const l = JSON.parse(localStorage.getItem(CHAVE) || "null");
+    if (l && (l.lado === "e" || l.lado === "d") && l.y >= 0 && l.y <= 1) return l;
+  } catch { /* lugar padrão */ }
+  return { lado: "d", y: 0.62 };
+}
+
+export function RodinhaDaConversa({ escritorio }: { escritorio: string }) {
+  const { pathname } = useLocation();
+  const cheia = useTelaCheia();
+  const [escolhido, setEscolhido] = useState<Quem | null>(null);
+  const [aberta, setAberta] = useState(false);
+  const [perguntando, setPerguntando] = useState(false);
+  const [app, setApp] = useState<string | null>(null);
+  const [atalhos, setAtalhos] = useState<Atalhos | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  // Mudou a conversa aberta (ou saiu dela): esquece quem tinha sido escolhido.
+  useEffect(() => { setEscolhido(null); setAberta(false); setApp(null); }, [cheia, escritorio, pathname]);
+
+  const quem = escolhido ?? (cheia?.id ? { id: cheia.id, nome: cheia.nome ?? "Lead" } : null);
+  const idQuem = quem?.id;
+  useEffect(() => {
+    setAtalhos(null); setErro(null);
+    if (!aberta || !idQuem) return;
+    let vale = true;
+    api<Atalhos>(`/controle-ia/atalhos?id_lead=${encodeURIComponent(idQuem)}`)
+      .then((a) => { if (vale) setAtalhos(a); }).catch((e) => { if (vale) setErro((e as Error).message); });
+    return () => { vale = false; };
+  }, [aberta, idQuem]);
+  useEffect(() => {
+    if (!aberta) return;
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") setAberta(false); };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [aberta]);
+
+  if (!/^\/atendimento\/?$/.test(pathname)) return null;
+  const itens = atalhos ? ["ia", ...atalhos.apps.map((a) => a.codigo).filter((c) => APPS[c])] : [];
+  const link = atalhos?.apps.find((a) => a.codigo === app)?.url;
+  const raio = 112;
+  return (
+    <>
+      <Circulo aoTocar={() => { if (quem) setAberta(true); else setPerguntando(true); }} />
+      <Folha aberta={perguntando} aoFechar={() => setPerguntando(false)} titulo="De quem é a conversa?" cheia classe="rod-folha">
+        <p className="cel-nota">Busque pelo nome ou telefone da pessoa. Quem você abre pelas listas do painel já vem sozinho.</p>
+        <BuscaDeLead aoEscolher={(l) => { setEscolhido({ id: l.id_lead, nome: l.nome }); setPerguntando(false); setAberta(true); }} />
+      </Folha>
+      {aberta && quem && createPortal(
+        <div className="rod-veu" role="dialog" aria-modal="true" aria-label={`Ações da conversa de ${quem.nome}`} onClick={() => setAberta(false)}>
+          <div className="rod" onClick={(e) => e.stopPropagation()}>
+            <div className="rod-meio">
+              <small>Conversa de</small><b>{quem.nome}</b>
+              {!atalhos && !erro && <Loader2 className="cia-gira" size={18} aria-label="Carregando" />}
+              {erro && <em role="alert">{erro}</em>}
+              <button type="button" onClick={() => { setAberta(false); setPerguntando(true); }}>Trocar</button>
+            </div>
+            {itens.map((codigo, i) => {
+              const { rotulo, Icone, cor } = APPS[codigo];
+              const giro = (i / itens.length) * 2 * Math.PI - Math.PI / 2;
+              return (
+                <button key={codigo} type="button" className="rod-item" onClick={() => { setAberta(false); setApp(codigo); }}
+                  style={{ "--x": `${Math.round(Math.cos(giro) * raio)}px`, "--y": `${Math.round(Math.sin(giro) * raio)}px`, "--c": cor, animationDelay: `${i * 28}ms` } as CSSProperties}>
+                  <i aria-hidden><Icone /></i><span>{rotulo}</span>
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" className="rod-fechar" onClick={() => setAberta(false)} aria-label="Fechar"><X aria-hidden /></button>
+        </div>, document.body)}
+      <AbreApp app={app} quem={quem} atalhos={atalhos} link={link} aoFechar={() => setApp(null)} />
+    </>
+  );
+}
+
+function AbreApp({ app, quem, atalhos, link, aoFechar }: { app: string | null; quem: Quem | null; atalhos: Atalhos | null; link?: string; aoFechar: () => void }) {
+  // Os dados ficam guardados enquanto a folha está aberta: a rodinha já fechou e limpou os dela.
+  const guardado = useRef<{ atalhos: Atalhos; link?: string } | null>(null);
+  if (app && atalhos) guardado.current = { atalhos, link };
+  if (!app) guardado.current = null;
+  const g = guardado.current;
+  const def = app ? APPS[app] : null;
+  return (
+    <Folha aberta={!!def} aoFechar={aoFechar} titulo={def?.titulo ?? ""} cheia classe={`rod-folha${app && app !== "ia" ? " rod-app" : ""}`}
+      acao={g?.link ? <a className="cel-folha-x" href={g.link} target="_blank" rel="noopener noreferrer" aria-label="Abrir fora do painel"><ExternalLink aria-hidden /></a> : undefined}>
+      {app === "ia" && g && <IADaConversa atalhos={g.atalhos} />}
+      {app && app !== "ia" && g?.link && <Quadro key={g.link} titulo={`${def?.titulo} · ${quem?.nome ?? ""}`} url={g.link} />}
+    </Folha>
+  );
+}
+
+function IADaConversa({ atalhos }: { atalhos: Atalhos }) {
+  const [alvo] = useState(() => ({ sessao: atalhos.sessao ?? undefined, contato: atalhos.contato ?? undefined }));
+  const ctl = useLeadIA(alvo, true);
+  return <PainelDoLead ctl={ctl} alvo={alvo} aoBuscar={false} />;
+}
+
+function Quadro({ titulo, url }: { titulo: string; url: string }) {
+  const [pronto, setPronto] = useState(false);
+  return (
+    <div className="rod-quadro">
+      {!pronto && <span className="rod-espera"><Loader2 className="cia-gira" size={22} aria-label="Abrindo" /></span>}
+      <iframe title={titulo} src={url} onLoad={() => setPronto(true)} allow="clipboard-read; clipboard-write; microphone" />
+    </div>
+  );
+}
+
+/** O círculo: toca para abrir, arrasta para tirar da frente. Gruda na beirada mais perto e lembra o lugar neste aparelho. */
+function Circulo({ aoTocar }: { aoTocar: () => void }) {
+  const [lugar, setLugar] = useState(lerLugar);
+  const [solto, setSolto] = useState<{ x: number; y: number } | null>(null);
+  const inicio = useRef<{ x: number; y: number; andou: boolean } | null>(null);
+  const arrastou = useRef(false);
+  const desceu = (e: PointerEvent<HTMLButtonElement>) => {
+    inicio.current = { x: e.clientX, y: e.clientY, andou: false };
+    arrastou.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const moveu = (e: PointerEvent) => {
+    const i = inicio.current;
+    if (!i || (!i.andou && Math.hypot(e.clientX - i.x, e.clientY - i.y) < 8)) return;
+    i.andou = true;
+    setSolto({ x: e.clientX, y: e.clientY });
+  };
+  const parou = (e: PointerEvent) => {
+    if (inicio.current?.andou) {
+      arrastou.current = true;
+      const novo = { lado: e.clientX < window.innerWidth / 2 ? "e" as const : "d" as const, y: Math.min(0.86, Math.max(0.16, e.clientY / window.innerHeight)) };
+      setLugar(novo);
+      try { localStorage.setItem(CHAVE, JSON.stringify(novo)); } catch { /* só nesta vez */ }
+    }
+    inicio.current = null; setSolto(null);
+  };
+  const estilo: CSSProperties = solto ? { left: solto.x - TAMANHO / 2, top: solto.y - TAMANHO / 2 }
+    : { top: `calc(${lugar.y * 100}% - ${TAMANHO / 2}px)`, ...(lugar.lado === "e" ? { left: "max(10px, var(--cel-esq))" } : { right: "max(10px, var(--cel-dir))" }) };
+  return (
+    <button type="button" className={`rod-circulo${solto ? " solto" : ""}`} style={estilo} aria-label="Ações da conversa" aria-haspopup="dialog"
+      onPointerDown={desceu} onPointerMove={moveu} onPointerUp={parou} onPointerCancel={parou}
+      onClick={() => { if (arrastou.current) { arrastou.current = false; return; } aoTocar(); }}>
+      <LayoutGrid aria-hidden />
+    </button>
+  );
+}

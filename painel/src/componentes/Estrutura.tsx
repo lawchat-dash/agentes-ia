@@ -28,6 +28,7 @@ import { FaixaCelular, type SecaoCelular } from "./celular/FaixaCelular";
 import { MaisCelular, type GrupoMais } from "./celular/MaisCelular";
 import { PuxarParaAtualizar } from "./celular/PuxarParaAtualizar";
 import { TopoCelular } from "./celular/TopoCelular";
+import { RodinhaDaConversa } from "./celular/RodinhaDaConversa";
 import { useTrocaDeTela } from "./celular/trocaDeTela";
 // Visual: brilho dos botões (um ouvinte só) e o acabamento geral (fundo, cartões, cabeçalhos, estados vazios).
 import "@/lib/brilhoBotoes";
@@ -300,6 +301,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
           <GuiaRealce />
           {/* Atalhos num Dock (React Bits) no rodapé da área de conteúdo; aparece com o mouse perto da borda de baixo. */}
         </div>
+        {celular && escritorio && !modoAdmin && <RodinhaDaConversa escritorio={escritorio} />}
         {celular && <BarraCelular abas={abasDoCelular} conta={`${escritorio}-${visao}`} maisAberto={mais} aoAbrirMais={() => setMais(true)} />}
       </div>
       {celular && (

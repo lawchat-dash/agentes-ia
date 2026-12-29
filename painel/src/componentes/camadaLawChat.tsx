@@ -174,7 +174,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   useEffect(() => {
     if (!naCentral || !leadPedido || pedidoFeito.current === local.key) return;
     const nomePedido = conversaPedida?.idLead === leadPedido ? conversaPedida.nome : null;
-    if (celular && LEAD_VALIDO.test(leadPedido)) abrirTelaCheia(nomePedido ?? "Lead");
+    if (celular && LEAD_VALIDO.test(leadPedido)) abrirTelaCheia(nomePedido ?? "Lead", leadPedido);
     if (LEAD_VALIDO.test(leadPedido)) setAbrindo((a) => (a?.id === leadPedido ? a : { id: leadPedido, nome: nomePedido ?? "Lead" }));
     if (!central || (!central.erro && !central.pronto && !centralEntrou)) return;   // espera a Central terminar de entrar
     const meu = pedidoFeito.current = local.key;

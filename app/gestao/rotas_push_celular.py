@@ -69,7 +69,7 @@ async def ler(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]
     except asyncpg.UndefinedTableError:                  # migração 041 ainda não aplicada
         return {"disponivel": False}
     saida: dict[str, Any] = {"disponivel": True, "chave": push_celular.chave().publica, "grupos": push_celular.GRUPOS,  # type: ignore[union-attr]
-                             "escolhidos": list(pref["grupos"] if pref else push_celular.PADRAO), "contas": None, "opcoes_contas": None}
+                             "escolhidos": list(pref["grupos"] if pref else push_celular.padrao(bool(ctx.lawchat))), "contas": None, "opcoes_contas": None}
     if ctx.lawchat:
         saida["contas"] = pref["contas"] if pref else None
         saida["opcoes_contas"] = [{"id": str(r["id"]), "nome": r["nome"]} for r in await pool.fetch(

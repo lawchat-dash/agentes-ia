@@ -5,6 +5,7 @@
                                                           fluxo antigo); devolve o status da IA e "por" (como achou)
   POST /api/controle-ia/desativar {id_lead, minutos?}     0 = até religar; 30, 120 ou 1440 = volta sozinha depois
   POST /api/controle-ia/reativar  {id_lead}
+  GET  /api/controle-ia/atalhos?id_lead=                  rodinha do celular: os apps da conversa que a conta tem, com o link
   GET  /api/controle-ia/buscar?q=                         plano B: até 10 leads do escritório por nome ou telefone
 
 Link da conversa (link FIXO cadastrado na plataforma de atendimento, aberto como popup na conversa, SEM login):
@@ -29,16 +30,20 @@ Telefone sempre mascarado na resposta.
 from __future__ import annotations
 
 import hmac
+import os
 import re
 import time
 from collections import deque
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from app import cobranca
+from app.analista import assinatura
 from app.canal.helena import normalizar_telefone, so_digitos
 from app.canal.webhook import segredo_do_escritorio
 from app.gestao.rotas import NOMES_ETAPAS, TODOS, Contexto, _repo
@@ -166,6 +171,47 @@ async def lead_da_conversa(pedido: Request, sessao: str = "", contato: str = "",
             return _resumo_sem_cadastro(telefone)        # ainda sem lead: Desativar grava o contato já desativado
         raise HTTPException(404, NAO_ACHOU)
     return _resumo(*achado)
+
+
+# Rodinha do celular (dono, 29/12): no celular a plataforma não mostra os botões da conversa. Os apps são os mesmos dos
+# botões do computador; cada um confere conta, plano e atendimento por conta própria. (código, variável, endereço, régua)
+_APPS = (
+    ("resumo", "AGENTESIA_RESUMO_URL_PUBLICA", "https://resumo.lawchat.com.br", "ouro"),
+    ("agendar", "AGENTESIA_AGENDADOR_URL_PUBLICA", "https://agendador.lawchat.com.br", "todos"),
+    ("analista", "AGENTESIA_ANALISTA_URL_PUBLICA", "https://analista.lawchat.com.br", "ouro"),
+    ("exportar", "AGENTESIA_EXPORTAR_URL_PUBLICA", "https://conversaempdf.lawchat.com.br", "ouro"),
+    ("comandos", "AGENTESIA_COMANDOS_URL_PUBLICA", "https://comandos.lawchat.com.br", "lawchat"),
+)
+
+
+@api.get("/atalhos")
+async def atalhos(pedido: Request, id_lead: str = "", ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """Os apps que abrem sobre a conversa deste lead, já com o link. Só lê; lead de outro escritório não existe aqui."""
+    if not UUID.fullmatch(id_lead.strip()):
+        raise HTTPException(400, "Lead inválido.")
+    pool, id_escritorio = _repo(pedido).pool, ctx.escritorio()
+    linha = await pool.fetchrow(
+        """select c.nome, l.id_sessao_helena as sessao, c.id_contato_helena as contato, es.id_conta_helena::text as conta
+           from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
+           join agentesia_escritorios es on es.id = l.id_escritorio
+           where l.id_escritorio = $1::uuid and l.id = $2::uuid""", id_escritorio, id_lead.strip())
+    if not linha:
+        raise HTTPException(404, "Lead não encontrado neste escritório.")
+    apps: list[dict[str, str]] = []
+    if linha["conta"] and linha["sessao"]:
+        libera = {"todos": True, "lawchat": bool(ctx.lawchat),
+                  "ouro": await cobranca.libera_no_plano(pool, id_escritorio, cobranca.PLANO_OURO)}
+        ids = {"id_da_conta": linha["conta"], "id_do_atendimento": linha["sessao"], "id_do_contato": linha["contato"],
+               "id_do_usuario": ctx.usuario.get("id_usuario_helena"), "nome_usuario": ctx.usuario.get("nome")}
+        for codigo, variavel, endereco, regua in _APPS:
+            if not libera[regua]:
+                continue
+            campos = {k: str(v) for k, v in ids.items() if v}
+            if codigo == "analista" and assinatura.segredo():
+                campos["assinatura"] = assinatura.assinar(linha["conta"])
+            base = (os.environ.get(variavel, "").strip() or endereco).rstrip("/")
+            apps.append({"codigo": codigo, "url": f"{base}/?{urlencode(campos)}"})
+    return {"id_lead": id_lead.strip(), "nome": linha["nome"] or "Sem nome", "sessao": linha["sessao"], "contato": linha["contato"], "apps": apps}
 
 
 @api.get("/buscar")
