@@ -570,6 +570,10 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
     texto_lead = normalizar(" ".join(novas))
     _servidor_pelo_regime(extracao, historico, novas, aceitas | extras, normalizar)
     _desconto_em_folha(extracao, historico, novas, aceitas | extras, normalizar)
+    from app.cerebro import catalogo
+
+    if catalogo.familia_do_produto(getattr(produto, "config", {}) or {}) == "auxilio_acidente":
+        _comissionado_na_data(extracao, historico, novas, aceitas | extras, normalizar)
     # Advogado de antes não é advogado de hoje (tickets TK-1557, TK-1589, TK-1361, TK-1552: "a advogada mexeu, foi negado
     # e eu falei pra ela deixar quieto" desqualificava). Só fica "sim" se o lead não disse que acabou.
     motivo_adv = ("advogado_de_antes" if _ADVOGADO_DE_ANTES.search(texto_lead) and not _ADVOGADO_HOJE.search(texto_lead)
@@ -980,6 +984,46 @@ def _servidor_pelo_regime(extracao: Extracao, historico: list[dict[str, str]], n
             extracao.fatos.remove(fato)
             extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
                                         "motivo": "servidor_sem_regime"})
+
+
+# Dono (10/12, confirmado em 29/12): no Auxílio-Acidente, cargo comissionado ou de confiança no serviço público na data do
+# acidente desqualifica, mesmo com desconto do INSS. "Era INSS" virava carteira assinada e o lead seguia para o Closer.
+# Vendedor comissionado e cargo de confiança em empresa são carteira comum: só vale com o serviço público dito.
+_COMISSIONADO = re.compile(r"\bcomissionad[oa]s?\b|\bcargo (?:em|de|por) (?:comissao|confianca)\b")
+_NAO_COMISSIONADO = re.compile(r"\b(?:nao|nunca|nem|sem ser)\b(?: \w+){0,3}? (?:comissionad\w*|cargo (?:em|de|por) (?:comissao|confianca))\b|"
+                               r"\b(?:hoje|agora|atualmente|depois do acidente|antes do acidente)\b")
+_SERVICO_PUBLICO = re.compile(r"\b(?:prefeitura|municip\w*|camara|secretaria (?:de|da|do|municipal|estadual)|governo|vereador\w*|"
+                              r"(?:servidora?|servico|funcionari[oa]|cargo|setor|orgao) public[oa]|assembleia legislativa|"
+                              r"(?:pelo|do|no|para o|pro) estado)\b")
+_COM_CARTEIRA = re.compile(r"(?<!sem )(?<!nao tinha )(?<!nao era de )\b(?:carteira assinada|de carteira|clt)\b")
+_PERGUNTA_DO_VINCULO = re.compile(r"\b(?:carteira|registrad\w*|clt|vinculo|trabalhava|contratad\w*)\b")
+
+
+def _comissionado_na_data(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], aceitas: set[str],
+                          normalizar: Callable[[str], str]) -> None:
+    if "vinculo_na_data" not in aceitas:
+        return
+    # Com a pontuação: "Não, era comissionado" (a carteira é que não tinha) não é "não era comissionado".
+    agora = _minusculo_com_pontuacao(" ".join(novas))
+    antes = [_minusculo_com_pontuacao(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
+    pergunta = normalizar(resposta_curta.ultima_pergunta(historico))
+    do_regime = bool(PERGUNTA_DO_REGIME.search(pergunta))
+    # A fala de agora responde ao vínculo na data, ou agora veio só o regime de quem já tinha contado do cargo.
+    fala = agora if _COMISSIONADO.search(agora) and (do_regime or _PERGUNTA_DO_VINCULO.search(pergunta)) else next(
+        (f for f in reversed(antes) if _COMISSIONADO.search(f)), "") if do_regime or _DESCONTO_EM_FOLHA.search(agora) else ""
+    if not fala or _NAO_COMISSIONADO.search(fala) or _COM_CARTEIRA.search(fala) or _COM_CARTEIRA.search(agora) \
+            or _NAO_COMISSIONADO.search(agora) or any("?" in str(n) for n in novas) \
+            or not _SERVICO_PUBLICO.search(" | ".join([*antes, agora])):
+        return
+    extracao.fatos = [f for f in extracao.fatos if f.chave not in ("vinculo_na_data", "contribuiu_por_conta_propria")]
+    extracao.fatos.append(FatoExtraido("vinculo_na_data", "servidor_estatutario", fala[:120]))
+    extracao.rejeitados = [r for r in extracao.rejeitados
+                           if not (r.get("chave") == "vinculo_na_data" and r.get("motivo") == "servidor_sem_regime")]
+
+
+def disse_que_era_comissionado(falas: list[str]) -> bool:
+    return any(_COMISSIONADO.search(f) and not _NAO_COMISSIONADO.search(f) and not _COM_CARTEIRA.search(f)
+               for f in map(_minusculo_com_pontuacao, falas))
 
 
 # 19/12 (dono, Elson 289c334c): "eu recebo o auxílio incapacitado" é o auxílio por incapacidade (o auxílio-doença).

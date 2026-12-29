@@ -13244,7 +13244,8 @@ def _corrigiu_o_motivo(entrada: Entrada, produto: Any, saida: Saida) -> bool:
     if burnout.do_produto(produto):
         # 29/12 (n8n: 94 de 228 recusados tinham direito a seguir): a correção vale mesmo sem o extrator gravar o fato.
         falas = [_so_a_fala_do_lead(t) for t in entrada.novas or []]
-        if str(entrada.fatos.get("vinculo_na_data") or "") == "servidor_estatutario" and any(map(burnout.desconta_para_o_inss, falas)):
+        if str(entrada.fatos.get("vinculo_na_data") or "") == "servidor_estatutario" and any(map(burnout.desconta_para_o_inss, falas)) \
+                and not extrator.disse_que_era_comissionado([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])):
             saida.fatos_depois.pop("vinculo_na_data", None)       # a triagem confirma o vínculo de novo
             return True
         if any(burnout.foi_o_trabalho(o) for t in entrada.novas or [] for o in _oracoes(t)):
