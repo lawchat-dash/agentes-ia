@@ -918,6 +918,34 @@ def linha_quer_gente(novas: list[str] | None) -> str | None:
     return LINHA_NAO_DIGA_QUE_E_PESSOA if any(len(_n(t).split()) <= 45 and _QUER_GENTE.search(_n(t)) for t in novas or []) else None
 
 
+# --- 29/12 (27 vezes em 7 dias): "Vi que você deseja tratar sobre outro assunto... me conte mais" saía de novo para quem já tinha
+# contado, e para quem recusou, chegou por engano ou já recebe o auxílio-acidente.
+_FRASE_OUTRO_ASSUNTO = re.compile(r"\bdeseja tratar sobre outro assunto\b")
+_NAO_E_OUTRO_ASSUNTO = (
+    (re.compile(r"\bquero nao\b|\bnao quero (?:nada|seguir|continuar|mais|conferir)\b|\bnao tenho interesse\b|^(?:nao )*nao sou eu\b|"
+                r"^(?:nao )*nao e (?:eu|comigo)\b|\b(?:foi|por) engano\b"), 25,
+     "O lead recusou ou chegou por engano: agradeça e despeça-se em 1 frase, sem pergunta."),
+    (re.compile(r"(?<!nao )(?<!nunca )\b(?:recebo|ganhei|ganho|recebi|estou recebendo)\b(?: \w+){0,6}? auxilio (?:de |e )?acidente\b"), 80,
+     "O lead disse que recebe ou já ganhou o auxílio-acidente: vale a regra de quem já recebe."),
+)
+
+
+def linha_outro_assunto(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str | None:
+    aviso = "(sistema) {} Não use a frase \"Vi que você deseja tratar sobre outro assunto\" nesta resposta."
+    for bruto in novas or []:
+        tamanho = len(_n(bruto).split())
+        for frase in re.split(r"[.!\n]+", str(bruto or "")):
+            if "?" in frase or len((fala := _n(frase)).split()) > 40:
+                continue
+            for padrao, maximo, texto in _NAO_E_OUTRO_ASSUNTO:
+                if tamanho <= maximo and padrao.search(fala):
+                    return aviso.format(texto)
+    if any(m.get("autor") in _IA and _FRASE_OUTRO_ASSUNTO.search(_n(m.get("texto"))) for m in historico or []):
+        return aviso.format("Você já disse que ele quer tratar de outro assunto e pediu para contar mais. Não peça de novo o que ele já "
+                            "contou: responda ao que ele disse agora e pergunte só o que ainda falta.")
+    return None
+
+
 # --- 29/12: o contrato que ficou combinado sem o CEP.
 _RESUMO_SEM_CEP = re.compile(r"(?is)nome completo\s*:.*\bcep\s*:\W*n[ãa]o informado")
 _SEGUIMOS_SEM = re.compile(r"\b(?:seguimos|sigo|vamos seguir|podemos seguir) sem (?:o )?cep\b")

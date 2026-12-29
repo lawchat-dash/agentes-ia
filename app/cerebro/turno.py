@@ -2295,6 +2295,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         elif etapa != "periododegraca" and (sem_motivo := _desqualificacao_sem_motivo(entrada, produto, saida, destino)):
             # No Período de Graça quem decide é a conta das datas (linhas do sistema), não um fato de desqualificar.
             guardas.append(_Guarda("desqualificacao_sem_motivo", sem_motivo))
+        if _dispensou_sem_registro(entrada, produto, saida, etapa, destino):
+            guardas = [g for g in guardas if g.codigo not in ("periodo_desqualifica_sem_conta", "desqualificacao_sem_motivo")]
+            guardas.append(_Guarda("dispensou_sem_registro", ORIENTACAO_PERIODO_NAO_COBRE["sem_registro"]))     # conselho
         if not destino and (motivo_a_confirmar := _confirmacao_esquecida(saida, mensagens)):
             guardas.append(_Guarda("motivo_sem_confirmar", ORIENTACAO_CONFIRME_O_MOTIVO.format(
                 pergunta=PERGUNTA_DO_MOTIVO.get(motivo_a_confirmar, "é isso mesmo?"))))
@@ -8519,8 +8522,8 @@ ORIENTACAO_ANTES_A_CONTRIBUICAO = (
 ORIENTACAO_PERIODO_NAO_COBRE = {
     **{estado: ("Falta saber uma coisa antes de decidir. Não passe para o Closer nem desqualifique: deixe transferir_para "
                 f"vazio e pergunte só isso: \"{pergunta}\"") for estado, pergunta in PERGUNTA_DO_PERIODO_NAO_COBRE.items()},
-    "sem_registro": ("O lead trabalhava para patrão ou empresa sem registro e nunca teve carteira antes: não passe para o "
-                     "Closer nem desqualifique. Deixe transferir_para vazio e marque notificacao = \"analise_humana\"."),
+    "sem_registro": ("O lead trabalhava para patrão ou empresa sem registro na data do acidente, e esse vínculo pode ser "
+                     "reconhecido: quem avalia é a equipe. Não passe para o Closer nem desqualifique. Deixe transferir_para vazio e marque notificacao = \"analise_humana\"."),
     "sem_carteira": ("O lead nunca teve carteira assinada antes do acidente e não era empregado na data: não estava coberto "
                      "pelo INSS. Não passe para o Closer: siga a regra do roteiro (desqualificar, com cuidado e acolhimento)."),
     "incerto": ("O lead não confirmou a data da última carteira, ou pagava o INSS por conta própria: a conta das datas não "
@@ -8738,11 +8741,27 @@ def _periodo_nao_cobre(entrada: Entrada, saida: Saida, regras: Any) -> str:
         return "incerto"
     if vinculo == "mei_autonomo_ci":
         return "fora"
+    if vinculo == "empregado_sem_registro":
+        return "sem_registro"           # a carteira antiga não cobre, mas o trabalho sem registro pode ser reconhecido
     contribuiu = str(fatos.get("contribuiu_por_conta_propria") or "")
     # Quem pagava carnê sem ser MEI: a conta manda para a equipe (aa.calcular_periodo_graca).
     if contribuiu == "sim" or (contribuiu != "nao" and _PAGOU_INSS_NA_FALA.search(falas)):
         return "incerto"
     return "fora" if _contribuicao_ja_tratada(entrada, saida) else "falta_contribuicao"
+
+
+def _dispensou_sem_registro(entrada: Entrada, produto: Any, saida: Saida, etapa: str, destino: str | None) -> bool:
+    """29/12: em 7 dias, 5 leads que trabalhavam para patrão sem registro (um com ação na Justiça, outro com a carteira
+    mandada assinar por ela) foram dispensados como "não coberto". A regra é da equipe avaliar; só a ida ao Closer segurava."""
+    from app.cerebro import catalogo
+
+    fatos = saida.fatos_depois
+    return destino == "desqualificado" and etapa in ("sdr", "periododegraca") and _familia(produto) == "auxilio_acidente" \
+        and str(fatos.get("vinculo_na_data") or "") == "empregado_sem_registro" \
+        and not catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, fatos) \
+        and not any(str(fatos.get(c) or "") == "sim" for c in ("ja_recebe_auxilio_acidente", "recebe_bpc", "aposentadoria_pedida")) \
+        and not fatos.get(MARCA_ACIDENTE_CRIANCA) and not _doenca_sem_acidente(entrada) \
+        and not _assinou_com_outro_advogado(entrada) and not _recusou_ou_vai_pensar(entrada)
 
 
 def _disse_que_era_clt(saida: Saida) -> bool:
@@ -9199,6 +9218,8 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
     if etapa in ("contratos", "assinatura"):
         linhas.append(situacoes.linha_copia_do_contrato(entrada.novas))
     linhas.append(situacoes.linha_quer_gente(entrada.novas))
+    if etapa == "sdr" and familia == "auxilio_acidente":
+        linhas.append(situacoes.linha_outro_assunto(entrada.historico, entrada.novas))
     if situacoes.aceitou_por_texto(entrada.historico, entrada.novas):
         linhas.append(situacoes.LINHA_POR_TEXTO)
     if etapa in ("sdr", "periododegraca", "closer", "contratos"):       # causas de 24/12
@@ -15786,7 +15807,7 @@ def _guardas_do_catalogo(entrada: Entrada, produto: Any, saida: Saida, *, etapa:
     fora = calculadora and etapa == "periododegraca" and not fatos.get("aposentado") == "sim" \
         and _fora_do_periodo(entrada, saida, regras) and not _data_negada(entrada, saida)
     if not destino:
-        if fora and _conta_fechada(entrada, saida, regras) and any(
+        if fora and str(fatos.get("vinculo_na_data") or "") != "empregado_sem_registro" and _conta_fechada(entrada, saida, regras) and any(
                 _PERGUNTA_DE_DATA_DO_PERIODO.search(normalizar_texto(q)) for t in textos for q in _PERGUNTA.findall(t)):
             # 17/12 (Sousa & Costa da2ca07a): com a conta já fechada, perguntou quando começou o MEI, "em que dia e mês" e
             # "qual foi o dia de novembro"; o lead desistiu. A trava só agia quando a IA marcava uma passagem.
@@ -18511,7 +18532,7 @@ def _roteiro_esgotado(entrada: Entrada, saida: Saida, produto: Any, etapa: str, 
         return False
     if etapa == "periododegraca":
         return _familia(produto) == "auxilio_acidente" and (
-            _data_negada(entrada, saida) or _periodo_nao_cobre(entrada, saida, regras) in ("fora", "incerto"))
+            _data_negada(entrada, saida) or _periodo_nao_cobre(entrada, saida, regras) in ("fora", "incerto", "sem_registro"))
     return _conta_da_renda_fechada(entrada, saida, produto, etapa) or (
         _e_bpc(_familia(produto)) and str(saida.fatos_depois.get("renda_a_conferir") or "") == "sim"
         and _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico) is None
