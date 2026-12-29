@@ -203,3 +203,10 @@ def test_pedido_que_so_le_nao_esvazia_o_cache():
         assert f'"{caminho}"' in lista and f"/api{caminho}" in cache_curto._NAO_ALTERAM
     from app.main import _SEMPRE_CONFERIDOS
     assert {"sw.js", "manifest.webmanifest"} <= set(_SEMPRE_CONFERIDOS)
+
+
+def test_a_de_teste_da_equipe_e_igual_a_de_contrato_assinado():
+    n = json.loads(push.mensagem_de_teste(True))["notification"]
+    assert n["title"] == "Escritório de exemplo" and n["body"] == "Contrato assinado (teste)"
+    assert n["tag"].startswith("teste:")
+    assert json.loads(push.mensagem_de_teste(False))["notification"]["title"] == "Notificações ligadas"

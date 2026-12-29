@@ -319,7 +319,16 @@ async def varrer(pool: Any, http: httpx.AsyncClient, agora: datetime | None = No
     return saidas
 
 
-async def testar(pool: Any, id_usuario: str, endereco: str) -> bool:
+def mensagem_de_teste(lawchat: bool) -> bytes:
+    """Equipe LawChat: igual ao aviso de contrato assinado de verdade, com "teste" no texto (dono, 29/12). A marca muda a cada
+    envio: com a mesma, o celular só troca a notificação anterior, sem tocar."""
+    marca = f"teste:{time.time_ns()}"
+    if lawchat:
+        return mensagem("Escritório de exemplo", f"{_TITULO['assinado']} (teste)", "/atendimento", marca)
+    return mensagem("Notificações ligadas", "É assim que os avisos vão chegar.", "/atendimento", marca)
+
+
+async def testar(pool: Any, id_usuario: str, endereco: str, lawchat: bool = False) -> bool:
     minha = chave()
     aparelho = await pool.fetchrow(
         "select id, endereco, chave, segredo from agentesia_push_inscricoes where id_usuario = $1::uuid and endereco = $2",
@@ -327,8 +336,7 @@ async def testar(pool: Any, id_usuario: str, endereco: str) -> bool:
     if minha is None or aparelho is None:
         return False
     async with httpx.AsyncClient(timeout=10) as http:
-        return await _entregar(pool, http, minha, [aparelho], mensagem(
-            "Notificações ligadas", "É assim que os avisos vão chegar.", "/atendimento", "teste"))
+        return await _entregar(pool, http, minha, [aparelho], mensagem_de_teste(lawchat))
 
 
 async def rodar(pool: Any) -> None:
