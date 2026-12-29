@@ -36,7 +36,8 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 :focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 
 /* ---------------------------------------------------------------- o painel */
-.painel { width: 100%; max-width: 900px; margin: 0 auto; padding: 8px 8px 24px; }
+.painel { width: 100%; max-width: 900px; margin: 0 auto; padding: 16px 8px; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; }
+.painel > * { flex: none; }
 .top { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 2px rgba(30, 41, 59, .04); }
 .brand-mark {
   width: 36px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: #fff;
@@ -52,7 +53,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .lig:not(:disabled):hover { background: var(--surface-3); color: var(--ink); }
 
 .ficha { margin-top: 20px; }
-.quem { display: flex; align-items: center; gap: 14px; padding: 0 4px; }
+.quem { display: flex; align-items: center; gap: 14px; }
 .letra {
   width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font-weight: 700; font-size: 18px;
   background: radial-gradient(120% 120% at 20% 0%, #2C3D34, var(--ink) 62%); box-shadow: 0 8px 18px -10px rgb(12 24 17 / .6);
@@ -61,7 +62,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .quem h1 { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
 .quem p { margin-top: 2px; color: var(--ink-3); font-size: 13.5px; }
 .sinais { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
-.sinais li { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 1px 10px; align-items: center; align-content: start; padding: 11px 14px; border-radius: var(--r); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.sinais li { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 1px 10px; align-items: center; align-content: center; padding: 11px 14px; border-radius: var(--r); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
 .sinais b { font-size: 14px; font-weight: 600; }
 .sinais span { grid-column: 2; color: var(--ink-3); font-size: 13px; }
 .sinais .dito { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink-2); overflow-wrap: anywhere; }
@@ -74,7 +75,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .luz.viva { position: relative; }                    /* a IA ligada respira: a única coisa que se mexe com a tela parada */
 .luz.viva::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: onda 2.6s var(--ease-out) infinite; }
 
-.titulo { margin: 20px 4px 8px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+.titulo { margin: 20px 0 8px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
 .titulo span { margin-left: 8px; font-weight: 400; color: var(--ink-3); }
 .andares { isolation: isolate; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-3); }
 .andares li { flex: 1 1 auto; }
@@ -91,7 +92,14 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .cmd { display: grid; grid-template-columns: 40px minmax(0, 1fr) 180px 242px; gap: 14px; align-items: center; padding: 10px 12px 10px 14px; transition: background-color .15s; }
 .cmd + .cmd { border-top: 1px solid var(--line); }
 .cmd:hover { background: var(--surface-2); }
-.cmd:hover .anel { transform: scale(1.06); }
+.cmd:hover .anel { transform: scale(1.08); }
+/* Cada desenho responde do seu jeito quando o mouse chega na linha. */
+.anel svg { transition: transform .55s var(--ease-spring); }
+:is(.cmd, .bola):hover .i-repetir svg { transform: rotate(360deg); }
+:is(.cmd, .bola):hover .i-etapas svg { transform: translateY(-3px); }
+:is(.cmd, .bola):hover :is(.i-relogio, .i-lupa) svg { transform: rotate(18deg); }
+:is(.cmd, .bola):hover :is(.i-ligar, .i-desligar) svg { transform: translateY(-2px) rotate(-6deg); }
+:is(.cmd, .bola):hover .i-lista svg { transform: translateX(3px); }
 /* O que mudou fica marcado de verde e apaga devagar. Com o pop-up aberto por cima, espera ele fechar para dar para ver. */
 .mudou { animation: marca-verde 1.5s ease-out; }
 .mudou .agora span { animation: trocar .4s var(--ease-out) backwards; }
@@ -99,6 +107,10 @@ body:has(dialog[open]) :is(.mudou, .mudou .agora span) { animation-play-state: p
 /* A entrada, uma vez só, de cima para baixo. */
 .entrando > * { animation: subir .42s var(--ease-out) backwards; }
 .entrando > :nth-child(2) { animation-delay: .05s; } .entrando > nav { animation-delay: .1s; } .entrando > nav ~ * { animation-delay: .15s; } .entrando > .linhas-cmd ~ * { animation-delay: .3s; }
+.entrando .anel { animation: brotar .5s var(--ease-spring) calc(.26s + var(--i, 0) * 45ms) backwards; }
+.entrando .letra { animation: brotar .5s var(--ease-spring) .1s backwards; }
+.entrando .andares li { animation: surgir .4s ease-out calc(.16s + var(--i, 0) * 30ms) backwards; }
+.entrando .bola { animation: subir .42s var(--ease-out) calc(.36s + var(--i, 0) * 60ms) backwards; }
 .entrando .cmd { animation: subir .4s var(--ease-out) calc(.17s + var(--i, 0) * 45ms) backwards; }
 .cmd .anel { width: 40px; height: 40px; } .cmd .anel svg { width: 20px; height: 20px; }
 .cmd h3 { font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
@@ -110,7 +122,7 @@ body:has(dialog[open]) :is(.mudou, .mudou .agora span) { animation-play-state: p
 .cmd .acao:not(.outra) { box-shadow: inset 0 1px 0 rgb(255 255 255 / .16); }
 .bolas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .bola {
-  display: flex; align-items: center; gap: 13px; min-width: 0; padding: 14px; text-align: left; border: 1.5px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
+  display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px 14px; text-align: left; border: 1.5px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
   transition: border-color .18s, box-shadow .2s, transform .18s;
 }
 .bola:hover { border-color: var(--line-2); box-shadow: var(--sombra); transform: translateY(-2px); }
@@ -121,12 +133,14 @@ body:has(dialog[open]) :is(.mudou, .mudou .agora span) { animation-play-state: p
 }
 .anel svg { width: 21px; height: 21px; }
 .bola:hover .anel { transform: scale(1.07) rotate(-3deg); }
+.bola .anel { width: 40px; height: 40px; }
 .bola .tx { min-width: 0; }
 .bola .nome { display: block; font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
 .bola .legenda { display: block; margin-top: 2px; color: var(--ink-3); font-size: 13px; line-height: 1.3; }
 .bola.atencao { border-color: color-mix(in srgb, var(--cor) 45%, #fff); background: linear-gradient(120deg, color-mix(in srgb, var(--cor) 9%, #fff), var(--surface) 62%); }
 .bola.atencao .legenda { color: var(--warn); font-weight: 600; }
-#recado { min-height: 22px; margin: 12px 4px 0; font-weight: 600; font-size: 14px; }
+#recado { min-height: 22px; margin: 12px 0 0; font-weight: 600; font-size: 14px; }
+#recado:empty { display: none; }
 #recado.ruim { color: var(--bad); }
 
 /* ---------------------------------------------------------------- pop-up */
@@ -136,17 +150,21 @@ dialog {
 }
 /* Abre subindo e fecha descendo, mais rápido na saída. */
 dialog, dialog::backdrop { opacity: 0; transition: opacity .16s ease-in, transform .16s ease-in, display .16s allow-discrete, overlay .16s allow-discrete; }
-dialog { transform: translateY(8px) scale(.98); }
+dialog { transform: scale(.94); }
 dialog::backdrop { background: rgb(12 24 17 / .42); }
 dialog[open] { display: flex; flex-direction: column; transform: none; }
-dialog[open], dialog[open]::backdrop { opacity: 1; transition-duration: .28s; transition-timing-function: var(--ease-out); }
+dialog[open], dialog[open]::backdrop { opacity: 1; transition-duration: .36s; transition-timing-function: var(--ease-out); }
 @starting-style {
   dialog[open], dialog[open]::backdrop { opacity: 0; }
-  dialog[open] { transform: translateY(16px) scale(.965); }
+  dialog[open] { transform: scale(.86); }
 }
 dialog:not([open]) { pointer-events: none; }
 dialog.crescendo .corpo { overflow-y: hidden; }
+.cabeca .anel { animation: brotar .5s var(--ease-spring) .08s backwards; }
 .corpo > *, #campos > * { animation: surgir .26s ease-out; }
+/* Quando a prévia chega, as partes entram uma atrás da outra. Refazer a prévia (escolher outra opção) não repete. */
+.chegando .parte > *, .chegando #campos > * { animation: subir .4s var(--ease-out) backwards; }
+.chegando .parte > :nth-child(2) { animation-delay: .06s; } .chegando #campos > * { animation-delay: .08s; } .chegando #baixo > * { animation-delay: .14s; } .chegando #baixo > :nth-child(n + 2) { animation-delay: .2s; }
 .falha > * { animation: trocar .26s var(--ease-out); }
 .cabeca { flex: none; display: grid; grid-template-columns: auto 1fr auto; gap: 13px; align-items: center; padding: 16px 12px 14px 18px; border-bottom: 1px solid var(--line); }
 .cabeca h2 { font-size: 18px; font-weight: 700; line-height: 1.2; }
@@ -265,6 +283,7 @@ input[type="datetime-local"].caixa { max-width: 270px; }
 .painel[aria-busy] > .ossos { margin-top: 24px; }
 
 @keyframes subir { from { opacity: 0; transform: translateY(10px); } }
+@keyframes brotar { from { opacity: 0; transform: scale(.4); } }
 @keyframes trocar { from { opacity: 0; transform: translateY(5px); } }
 @keyframes marca-verde { from { background-color: #D3EEDC; } }
 @keyframes onda { from { opacity: .5; } 70%, to { opacity: 0; transform: scale(2.6); } }
@@ -274,6 +293,11 @@ input[type="datetime-local"].caixa { max-width: 270px; }
 @keyframes piscar { from { opacity: .45; } }
 @keyframes girar { to { transform: rotate(360deg); } }
 
+/* No computador, a coluna do meio começa junto com o cartão da direita, em cima e embaixo. */
+@media (min-width: 880px) {
+  .cmd { grid-template-columns: 40px minmax(0, 1fr) calc(50% - 264px) 232px; }
+  .cmd .acao { min-width: 112px; }
+}
 @media (max-width: 720px) {
   .cmd { grid-template-columns: 40px minmax(0, 1fr); gap: 4px 13px; padding: 14px; }
   .cmd .anel { grid-row: span 2; align-self: start; }
@@ -348,7 +372,7 @@ function pintar(no, cor) {
   no.style.setProperty('--cor', cor);
   return no;
 }
-const anel = (nome) => el('span', { class: 'anel' }, icone(nome));
+const anel = (nome) => el('span', { class: 'anel i-' + nome }, icone(nome));
 const marca = () => el('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'L', el('b', {}, '.'));
 const semMovimento = matchMedia('(prefers-reduced-motion: reduce)');
 const espera = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
@@ -592,6 +616,7 @@ function montarPainel(ids) {
   funcoes.filter((f) => f.consulta).forEach((f) => {
     const bola = pintar(el('button', { class: 'bola', type: 'button', title: f.frase, onclick: () => abrirFuncao(f.id, {}) },
       anel(f.icone), el('span', { class: 'tx' }, el('span', { class: 'nome' }, f.nome), el('span', { class: 'legenda' }))), f.cor);
+    bola.style.setProperty('--i', bolas.size);
     bolas.set(f.id, bola);
   });
   // As etapas na ordem do funil; o desqualificado fica separado, no fim.
@@ -599,7 +624,9 @@ function montarPainel(ids) {
   const andar = (e) => {
     const no = el('button', { class: 'andar', type: 'button', onclick: () => abrirFuncao('mudar_etapa', { etapa: e.codigo }) }, e.nome);
     andares.set(e.codigo, no);
-    return el('li', { class: e.codigo === 'desqualificado' ? 'fora' : '' }, no);
+    const li = el('li', { class: e.codigo === 'desqualificado' ? 'fora' : '' }, no);
+    li.style.setProperty('--i', andares.size);
+    return li;
   };
   const funil = [...etapas].sort((a, b) => (a.codigo === 'desqualificado') - (b.codigo === 'desqualificado'));
   const principal = el('main', { class: 'painel entrando' },
@@ -617,7 +644,7 @@ function montarPainel(ids) {
     el('p', { id: 'recado', role: 'status' }));
   principal.dataset.ids = ids;
   tela.replaceChildren(principal);
-  setTimeout(() => principal.classList.remove('entrando'), 1000);          // atualizar não repete a entrada
+  setTimeout(() => principal.classList.remove('entrando'), 1300);          // atualizar não repete a entrada
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - atualizadoEm > 30000 && !popup.open) atualizar(); });
@@ -629,6 +656,7 @@ function abrirFuncao(id, dados) {
   const f = painel?.funcoes.find((x) => x.id === id);
   if (!f) return;
   clearTimeout(aberto?.relogio);
+  const botao = document.activeElement;
   // A chave vale para o que está preenchido: o clique repetido chega com a mesma e o sistema não faz duas vezes.
   // O lead também fica preso ao pop-up: se a conversa passar para outro no meio, o sistema recusa em vez de agir no errado.
   aberto = { f, lead: painel.lead.id, dados: { ...dados }, chave: chaveNova(), visto: {}, vez: 0, campos: new Map(), quadro: null, calculando: true };
@@ -641,7 +669,11 @@ function abrirFuncao(id, dados) {
       el('button', { class: 'fechar', type: 'button', 'aria-label': 'Fechar', onclick: () => popup.close() }, icone('fechar'))),
     a.corpo, a.falha, a.rodape);
   desenhar();
-  if (!popup.open) popup.showModal();
+  if (!popup.open) {                                       // cresce a partir do botão clicado, e volta para ele ao fechar
+    const b = tela.contains(botao) && botao.getBoundingClientRect();
+    popup.showModal();
+    popup.style.transformOrigin = b ? `${b.left + b.width / 2 - popup.offsetLeft}px ${b.top + b.height / 2 - popup.offsetTop}px` : '';
+  }
   popup.querySelector('h2').focus();
   pedirPrevia();
 }
@@ -745,6 +777,8 @@ function preencher() {
       a.partes = { alto: parte('alto'), campos: parte('campos'), baixo: parte('baixo') };
       a.corpo.replaceChildren(a.partes.alto, a.partes.campos, a.partes.baixo);
       a.partes.alto.className = a.partes.baixo.className = 'parte';
+      a.corpo.classList.add('chegando');
+      setTimeout(() => a.corpo.classList.remove('chegando'), 700);
     }
     a.partes.alto.replaceChildren(...[q.impede && nota(q.impede, 'parada'), q.texto && el('p', { class: 'resposta' }, q.texto),
       q.falas.length > 0 && falas(q.falas), q.linhas.length > 0 && linhas(q.linhas)].filter(Boolean));
