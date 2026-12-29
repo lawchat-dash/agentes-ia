@@ -10901,7 +10901,7 @@ def _renda_da_conversa_diverge(entrada: Entrada, produto: Any, fatos: dict[str, 
     lista mais nova do lead na conversa é somada; se não bate com a ficha (diferença de mais de 15% e R$ 200), vale a
     conversa: a IA confirma o total com o lead antes de seguir. Se ela já perguntou e o lead confirmou, a conta usa a
     soma da conversa."""
-    if not _e_bpc(_familia(produto)) or entrada.etapa in ("contratos", "assinatura"):
+    if not _e_bpc(_familia(produto)) or getattr(entrada, "etapa", "") in ("contratos", "assinatura"):
         return None                          # na ficha do contrato chegam datas e documentos: a renda já foi conferida
     anotada = fatos.get("renda_total_reais")
     try:
