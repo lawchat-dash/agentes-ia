@@ -422,10 +422,10 @@ async def _avisos(pool: Any, linhas: list[Any], momento: datetime) -> tuple[dict
 
 
 async def _ler(pool: Any, id_escritorio: str) -> dict[str, Any]:
-    """Fila e contratos da conta, só com o banco. Em sequência de propósito: o pool é pequeno."""
+    """Fila e contratos da conta, só com o banco. As duas leituras grandes vão juntas; o resto, em sequência: o pool é pequeno."""
     momento = agora()
-    linhas_f = await pool.fetch(_SQL_FILA, id_escritorio, momento)
-    linhas_k = [(r, placar) for r in await pool.fetch(_SQL_CONTRATOS, id_escritorio, momento)
+    linhas_f, contratos_lidos = await asyncio.gather(pool.fetch(_SQL_FILA, id_escritorio, momento), pool.fetch(_SQL_CONTRATOS, id_escritorio, momento))
+    linhas_k = [(r, placar) for r in contratos_lidos
                 if (placar := _no_placar(r["id"])) not in ("fechado", "card_equipe") and not contato_salvo_como_cliente(r["nome"])]
     esperar, recusou = await _avisos(pool, [r for r, _ in linhas_k] + [r for r in linhas_f if _motivo(r, momento) in _IA_FORA], momento)
     fila, resolvidos, lembrados = [], [], []
@@ -479,6 +479,7 @@ _conversas: dict[str, tuple[datetime, bool, str | None]] = {}       # atendiment
 _atendendo: dict[str, tuple[datetime, dict[str, str], bool]] = {}    # conta -> (lida em, {atendimento: quem atende}, veio inteira)
 _proxima_rodada: dict[str, float] = {}
 _sem_lista: dict[str, float] = {}
+_lista_provada: set[str] = set()     # contas em que a lista já foi lida desde que o servidor subiu (fica uma linha no log)
 _tarefas: set[Any] = set()
 _nomes_da_equipe = CacheCurto(300)
 
@@ -540,6 +541,11 @@ async def _conferir(pedido: Request, id_escritorio: str, sessoes: list[str], com
                                            rotulo="Não deu para ler quem está atendendo na plataforma", erro=erro.motivo)
             return
         _atendendo[id_escritorio] = (agora(), pegas, inteira)
+        if id_escritorio not in _lista_provada:
+            _lista_provada.add(id_escritorio)
+            from app.gestao import log_plataforma
+            await log_plataforma.registrar(pedido, funcao="supervisao.em_atendimento", ctx=None, id_escritorio=id_escritorio,
+                                           rotulo="Leu quem está atendendo na plataforma", resultado={"em_atendimento": len(pegas), "inteira": inteira})
 
     try:
         repo = _repo(pedido)

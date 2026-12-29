@@ -282,6 +282,7 @@ def _sem_restos(monkeypatch):
     monkeypatch.setattr(rotas_supervisao, "_proxima_rodada", {})
     monkeypatch.setattr(rotas_supervisao, "_atendendo", {})
     monkeypatch.setattr(rotas_supervisao, "_sem_lista", {})
+    monkeypatch.setattr(rotas_supervisao, "_lista_provada", set())
 
 
 async def _preparar(ambiente, **kwargs):  # noqa: F811
@@ -864,6 +865,8 @@ async def test_conversa_encerrada_na_plataforma_e_quem_esta_atendendo(ambiente, 
     assert por[s]["atendente"] is None and not por[s]["alguem_pegou"]
     assert por[k]["grupo"] == "perto" and por[k]["fazer"] == "Faça o contrato e envie"
     assert (d["numeros"]["encerrada"], d["numeros"]["esperando"], d["numeros"]["agora"]) == (1, 2, 2)
+    # A leitura que deu certo fica no log uma vez, para saber de fora que ela funciona.
+    assert await c.pool.fetchval("select count(*) from agentesia_log_plataforma where funcao = 'supervisao.em_atendimento' and status = 'ok' and id_escritorio = $1::uuid", str(c.id)) == 1
     # Não lê de novo a cada atualização da tela.
     rotas_supervisao._proxima_rodada.clear()
     await cliente.get("/api/supervisao", headers=h)

@@ -236,15 +236,35 @@ function useSaidas(sup: Supervisao, leadAberto: string | null) {
 }
 type Saidas = ReturnType<typeof useSaidas>;
 
-function RecadoDaSaida({ saidas, proxima, abrir }: { saidas: Saidas; proxima: Pessoa | null; abrir: (l: Pessoa) => void }) {
-  const { recado, limpar, desfazer } = saidas;
+function RecadoDaSaida({ saidas, acabou }: { saidas: Saidas; acabou: boolean }) {
+  const { recado, desfazer } = saidas;
   if (!recado) return null;
   return (
     <>
-      <Check size={15} aria-hidden /><span><b>{recado.nome}</b> {recado.texto ?? "saiu da lista."}</span>
-      {recado.desfaz ? <button type="button" onClick={() => void desfazer(recado.id)}>Desfazer</button>
-        : proxima && <button type="button" onClick={() => { limpar(); abrir(proxima); }}>Abrir a próxima</button>}
+      <i className="sup-feito" aria-hidden><Check size={14} /></i>
+      <span><b>{recado.nome}</b> {recado.texto ?? "saiu da lista."}{acabou && " Ninguém mais esperando."}</span>
+      {recado.desfaz && <button type="button" onClick={() => void desfazer(recado.id)}>Desfazer</button>}
     </>
+  );
+}
+
+const iconeDe = (l: NaFila | Contrato) => ("grupo" in l ? ICONES[l.icone] ?? MessageCircle : l.situacao === "falta_assinar" ? PenLine : FileText);
+const desdeDe = (l: NaFila | Contrato) => ("grupo" in l ? l.espera_desde : l.desde);
+
+/** Quem vem depois: o nome, o que fazer e há quanto tempo espera, para a pessoa já ir sabendo (dono, 29/12: o botão "Próxima"
+ *  sozinho ficava sem vida). O cartão inteiro abre a conversa. `restam`: quantos ainda ficam na lista depois deste. */
+function ASeguir({ l, restam, chama = false, abrir }: { l: NaFila | Contrato; restam: number; chama?: boolean; abrir: (l: Pessoa) => void }) {
+  const Icone = iconeDe(l), espera = haQuanto(desdeDe(l), Date.now());
+  return (
+    <AnimatePresence mode="popLayout" initial={false}>
+      <motion.button key={l.id} type="button" className={`sup-seguir e-${doCartao(l).fase}${"grupo" in l && l.grupo === "risco" ? " risco" : ""}${chama ? " chama" : ""}`} onClick={() => abrir(l)}
+        aria-label={`Abrir a próxima: ${quem(l)}. ${l.fazer}, ${espera}`} title={`${quem(l)}: ${l.fazer}`}
+        initial={{ opacity: 0, x: 22 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -22 }} transition={{ duration: .26, ease: [.22, 1, .36, 1] }}>
+        <i aria-hidden><Icone size={16} /></i>
+        <span><small>Próxima{restam > 0 && `, e mais ${restam} depois`}</small><b>{quem(l)}</b><em>{l.fazer}{espera && ` · ${espera}`}</em></span>
+        <ChevronRight size={18} className="sup-seguir-seta" aria-hidden />
+      </motion.button>
+    </AnimatePresence>
   );
 }
 
@@ -430,7 +450,10 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
   const conversa = daFila ?? doContrato;
   // Quem abriu pela lista de Contratos segue por ela.
   const segueContratos = doContrato ? porContratos || !daFila : porContratos && !!saidas.recado;
-  const seguinte = segueContratos ? quemVem(contratos.filter((c) => c.parado), leadAberto) : proxima;
+  const parados = contratos.filter((c) => c.parado);
+  const seguinte = segueContratos ? quemVem(parados, leadAberto) : proxima;
+  const depois = (segueContratos ? parados : sup.fila).filter((l) => l.id !== leadAberto && l.id !== seguinte?.id).length;
+  const irPara = (l: Pessoa) => { saidas.limpar(); abrirConversa(l); };
   const comFaixa = !aberto && atual === "central" && (!!conversa || !!saidas.recado || !!saidas.falhou);
   // Saiu da lista (respondida ou resolvida): se escrever de novo, volta a ter a vez na hora.
   useEffect(() => {
@@ -472,14 +495,14 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
       {dica && createPortal(<div className="sup-dica" style={{ left: dica.left, top: dica.top }} aria-hidden><b>{dica.rotulo}</b>{dica.texto}</div>, document.body)}
       <span className={`aov-encaixe compacto${aberto && encaixado ? " aberto" : ""}`} aria-hidden />
       {comFaixa && (
-        <Faixa conversa={conversa} saidas={saidas} proxima={seguinte} abrir={abrirConversa}
+        <Faixa conversa={conversa} saidas={saidas} proxima={seguinte} restam={depois} abrir={irPara}
           verLista={() => { clicou.current = true; escolher(segueContratos ? "contratos" : "agora"); }} />
       )}
       {createPortal(
         <AnimatePresence>
           {aberto && lugar && !eu?.trocar_senha && (          /* a janela "Crie a sua senha" vem antes */
             aberto === "agora" ? <PainelFaleAgora key="agora" {...vista} sup={sup} saidas={saidas} comAIa={comAIa} leadAberto={leadAberto} proxima={proxima}
-              abrir={abrirConversa} ver={escolher} />
+              abrir={irPara} ver={escolher} />
               : aberto === "contratos" ? <PainelContratos key="contratos" {...vista} sup={sup} leadAberto={leadAberto} abrir={abrirConversa} />
                 : aberto === "equipe" ? <PainelEquipe key="equipe" {...vista} sup={sup} leadAberto={leadAberto} abrir={abrirConversa} />
                   : <PopupAoVivo key="vivo" filtroInicial={aberto} dados={aoVivo.dados} erro={aoVivo.erro} nova marcado={leadAberto} {...vistaDeAntes} />
@@ -492,17 +515,15 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
 }
 
 /** Com o painel fechado (na tela menor ele sai da frente sozinho), esta faixa em cima da conversa diz o que fazer e leva à próxima. */
-function Faixa({ conversa, saidas, proxima, abrir, verLista }: {
-  conversa: NaFila | Contrato | undefined; saidas: Saidas; proxima: NaFila | Contrato | null; abrir: (l: Pessoa) => void; verLista: () => void;
+function Faixa({ conversa, saidas, proxima, restam, abrir, verLista }: {
+  conversa: NaFila | Contrato | undefined; saidas: Saidas; proxima: NaFila | Contrato | null; restam: number; abrir: (l: Pessoa) => void; verLista: () => void;
 }) {
   return (
     <section className={`sup-faixa${saidas.recado ? " saiu" : ""}`} aria-label="A conversa que você abriu pela lista">
-      {saidas.recado ? <RecadoDaSaida saidas={saidas} proxima={proxima} abrir={abrir} /> : saidas.falhou ? <span className="sup-faixa-t" role="alert">{saidas.falhou}</span> : conversa && (
-        <>
-          <span className="sup-faixa-t"><span title={quem(conversa)}>Você abriu {quem(conversa)}</span><b>{conversa.fazer}</b></span>
-          {proxima && <button type="button" className="btn sm" onClick={() => abrir(proxima)} title={`${quem(proxima)}: ${proxima.fazer}`}>Próxima <ChevronRight size={14} /></button>}
-        </>
+      {saidas.recado ? <RecadoDaSaida saidas={saidas} acabou={!proxima} /> : saidas.falhou ? <span className="sup-faixa-t" role="alert">{saidas.falhou}</span> : conversa && (
+        <span className={`sup-faixa-t e-${doCartao(conversa).fase}`}><small title={quem(conversa)}>Você está com {quem(conversa)}</small><b title={conversa.fazer}>{conversa.fazer}</b></span>
       )}
+      {proxima && <ASeguir l={proxima} restam={restam} chama={!!saidas.recado} abrir={abrir} />}
       <button type="button" className="btn sm" onClick={verLista}>Ver a lista</button>
     </section>
   );
@@ -720,11 +741,14 @@ function PainelFaleAgora({ sup, saidas, comAIa, leadAberto, proxima, abrir, ver,
       <AnimatePresence initial={false}>
         {saidas.recado && (
           <motion.div key={saidas.recado.id} className="sup-recado" role="status" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} transition={{ duration: .18 }}>
-            <RecadoDaSaida saidas={saidas} proxima={proxima} abrir={abrir} />
+            <RecadoDaSaida saidas={saidas} acabou={!proxima} />
           </motion.div>
         )}
       </AnimatePresence>
-      {!emDia && !saidas.recado && <p className="sup-pe">Assumiu ou respondeu? O lead vai sozinho para Com a equipe.</p>}
+      {proxima && (saidas.recado || leadAberto) && (
+        <div className="sup-pe-seguir"><ASeguir l={proxima} restam={fila.filter((l) => l.id !== leadAberto && l.id !== proxima.id).length} chama={!!saidas.recado} abrir={abrir} /></div>
+      )}
+      {!emDia && !saidas.recado && !(proxima && leadAberto) && <p className="sup-pe">Assumiu ou respondeu? O lead vai sozinho para Com a equipe.</p>}
     </Moldura>
   );
 }

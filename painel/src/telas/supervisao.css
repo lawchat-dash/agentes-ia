@@ -176,21 +176,47 @@ button.sup-grupo-topo:hover span { text-decoration: underline; text-underline-of
 .sup-em-dia p { max-width: 30ch; margin: 0 0 8px; font-size: 13px; color: var(--ink-2); }
 
 /* painel fechado: em cima da conversa, o que fazer com quem a pessoa abriu e quem é a próxima. A conversa desce para dar lugar */
-.sup-faixa { position: absolute; left: 108px; right: 8px; top: 8px; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px;
+.sup-faixa { position: absolute; left: 108px; right: 8px; top: 8px; height: 60px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 16px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; color: var(--ink-2); }
-.sup-faixa ~ .aov-central-vaga { margin-top: 62px; }
+.sup-faixa ~ .aov-central-vaga { margin-top: 76px; }
 .sup-faixa-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sup-faixa-t b { margin-left: 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.sup-faixa-t :is(small, b) { display: block; overflow: hidden; text-overflow: ellipsis; }
+.sup-faixa-t small { font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.sup-faixa-t b { font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--ink); }
 .sup-faixa .btn { flex: none; }
 .sup-faixa.saiu { border-color: transparent; background: var(--acento-suave); color: var(--acento-texto); }
+
+/* quem vem depois: nome, o que fazer e a espera, na cor da etapa. Entra deslizando; quando a anterior foi resolvida, chama */
+.sup-seguir { position: relative; flex: none; display: flex; align-items: center; gap: 10px; width: min(330px, 40vw); min-width: 0; padding: 6px 8px 6px 7px; border: 1px solid color-mix(in srgb, var(--e) 38%, var(--line)); border-radius: 11px;
+  background: color-mix(in srgb, var(--e) 9%, var(--surface)); color: var(--ink); text-align: left; transition: border-color .15s, background .15s; }
+:is(.sup-faixa, .sup-painel) .sup-seguir.risco { --e: var(--bad); }
+.sup-seguir:hover { border-color: var(--e); background: color-mix(in srgb, var(--e) 15%, var(--surface)); }
+.sup-seguir > i { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--e); color: #fff; }
+.sup-seguir > span { flex: 1; min-width: 0; }
+.sup-seguir :is(small, b, em) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sup-seguir small { font-size: 10.5px; line-height: 1.3; color: var(--ink-2); }
+.sup-seguir b { font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--ink); }
+.sup-seguir em { font-size: 11.5px; font-style: normal; line-height: 1.35; color: var(--ink-2); }
+.sup-seguir-seta { flex: none; color: var(--e); transition: transform .18s; }
+.sup-seguir:hover .sup-seguir-seta { transform: translateX(3px); }
+.sup-pe-seguir { flex: none; padding: 8px; border-top: 1px solid var(--line); background: var(--surface); overflow: hidden; }
+.sup-pe-seguir .sup-seguir { width: 100%; }
+.sup-feito { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--brand-700); color: #fff; }
+@media (prefers-reduced-motion: no-preference) {
+  .sup-seguir.chama { animation: sup-acena 1.5s .35s ease-out 2; }
+  .sup-seguir.chama .sup-seguir-seta { animation: sup-anda 1.5s .35s ease-in-out 2; }
+  .sup-feito { animation: sup-chega .35s ease-out; }
+}
+@keyframes sup-acena { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--e) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 9px transparent; } }
+@keyframes sup-anda { 30% { transform: translateX(4px); } 60% { transform: none; } }
 
 /* pé: como a lista funciona, ou o recado de quem acabou de sair */
 .sup-pe { flex: none; margin: 0; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.4; color: var(--ink-3); }
 .sup-recado { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-top: 1px solid var(--line); background: var(--acento-suave); color: var(--acento-texto); font-size: 13px; }
 :is(.sup-recado, .sup-faixa.saiu) > svg { flex: none; }
 :is(.sup-recado, .sup-faixa.saiu) > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-:is(.sup-recado, .sup-faixa.saiu) > button:not(.btn) { flex: none; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-:is(.sup-recado, .sup-faixa.saiu) > button:not(.btn):hover { background: rgb(0 0 0 / .05); }
+:is(.sup-recado, .sup-faixa.saiu) > button:not(.btn, .sup-seguir) { flex: none; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+:is(.sup-recado, .sup-faixa.saiu) > button:not(.btn, .sup-seguir):hover { background: rgb(0 0 0 / .05); }
 
 /* a conversa na hora do clique, enquanto a tela da plataforma abre por trás (componentes/ConversaAbrindo.tsx) */
 .sup-abrindo { position: absolute; inset: 0; z-index: 10; display: flex; background: var(--surface); overflow: hidden; }
@@ -234,6 +260,6 @@ button.sup-grupo-topo:hover span { text-decoration: underline; text-underline-of
   .sup-busca button { width: 34px; height: 40px; }
   .sup-faixa { position: static; flex-wrap: wrap; height: auto; margin: 8px 8px 0; padding: 8px 10px; }
   .sup-faixa-t { flex-basis: 100%; }
-  .sup-faixa-t > :is(span, b) { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+  .sup-faixa .sup-seguir { flex: 1; width: auto; }
   .sup-faixa ~ .aov-central-vaga { margin-top: 8px; }
 }
