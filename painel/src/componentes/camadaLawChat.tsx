@@ -101,6 +101,7 @@ const LARGURA_COM_LISTA = 960;
 const folgaDaConversa = (carregouEm: number) => Math.min(7500, Math.max(4300, carregouEm * 2));
 /** O último clique ou tecla no painel: as telas que entram por trás esperam a pessoa parar. */
 let ultimoGesto = 0;
+const SEM_MEXER_MS = 8000;
 if (typeof window !== "undefined") for (const g of ["pointerdown", "keydown", "wheel"]) window.addEventListener(g, () => { ultimoGesto = Date.now(); }, { capture: true, passive: true });
 
 /** Caminho de cada tela dentro da LawChat (o mesmo do servidor, app/gestao/rotas.py PAGINAS_DE_AJUSTES). */
@@ -299,7 +300,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atual?.codigo, escritorio]);
 
-  // Abre por trás as telas pedidas, uma a cada 0,6 s (não disputa com a tela que está na frente).
+  // Abre por trás as telas pedidas, uma de cada vez (não disputa com a tela que está na frente).
   // No celular só as principais (a Central e o CRM): cada tela dela é um sistema inteiro na memória, e o aparelho fecha o
   // painel quando passa do limite. As outras abrem no toque.
   useEffect(() => {
@@ -308,14 +309,14 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     const faltam = fila.filter((p) => !quadros[p.codigo] && (!cabem || cabem.has(p.codigo)));
     if (!faltam.length) return;
     const algumaEntrando = Object.values(quadros).some((q) => !q.pronto);
-    if (!loginPronto && algumaEntrando) return; // espera o login único terminar
+    if (algumaEntrando) return;      // uma de cada vez: todas dividem o mesmo motor com o chat, e entrando juntas a conversa levava 14 s (29/12)
     if (quadros.atendimento?.proximo) return;     // a conversa que a pessoa pediu vem antes
     // Uma por vez e com folga (1,2 s): o painel continua leve enquanto as telas entram por trás.
     // Cada tela dessas é um sistema inteiro e pesa ao entrar: com a pessoa clicando ou rolando, espera ela parar (29/12, dono:
     // a lateral travava logo depois de abrir o painel).
     let t = 0;
     const entrar = () => {
-      if (!celular && Date.now() - ultimoGesto < 2500) { t = window.setTimeout(entrar, 1000); return; }
+      if (!celular && Date.now() - ultimoGesto < SEM_MEXER_MS) { t = window.setTimeout(entrar, 1000); return; }
       if (celular) preabrindoNoCelular();
       abrir(faltam[0].codigo, faltam[0].titulo, faltam[0].estilo);
     };
