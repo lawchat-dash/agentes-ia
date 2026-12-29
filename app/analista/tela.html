@@ -238,7 +238,7 @@
 
   /* lateral estreita do CRM: o cartão ocupa a tela */
   @media (max-width: 560px) {
-    .app { width: 100%; height: 100vh; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+    .app { width: 100%; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
     .top { padding: 10px 12px; } .nome span { display: none; } .btn .rot { display: none; }
     .col { padding: 0 14px; } .rodape-caixa { padding: 6px 10px 10px; }
     .hero h1 { font-size: 24px; } .hero p.sub { font-size: 14px; margin: 8px 0 20px; }
@@ -247,6 +247,8 @@
     .menu { width: min(280px, calc(100vw - 40px)); }
     .sugestoes { grid-template-columns: 1fr; } .card-sug { padding: 10px 12px; }
   }
+  /* iPhone: campo com letra menor que 16 px dá zoom sozinho ao tocar e a tela fica torta (dono, 29/12). */
+  @media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
 </style>
 </head>
 <body>

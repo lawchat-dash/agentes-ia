@@ -111,7 +111,7 @@ const haQuanto = (iso?: string | null) => {
 };
 
 /** As últimas conversas, prontas para tocar. Digitou: procura em todas (com ou sem acento, telefone com ou sem o 9). */
-function EscolherConversa({ aoEscolher }: { aoEscolher: (l: LeadIA) => void }) {
+export function EscolherConversa({ aoEscolher }: { aoEscolher: (l: LeadIA) => void }) {
   const [q, setQ] = useState("");
   const [recentes, setRecentes] = useState<Conversa[] | null>(null);
   const [achados, setAchados] = useState<{ termo: string; lista: Conversa[] } | null>(null);

@@ -17,7 +17,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bot, BotOff, Check, ChevronDown, ChevronRight, Clock3, Copy, FileText, Headset, LifeBuoy, Link2, MapPin, MessageCircle,
-  MessageCircleWarning, MessagesSquare, Mic, MoreHorizontal, PanelLeftClose, PenLine, Phone, Radio, RefreshCw, ScanText, Search, TrendingUp, UserCheck,
+  MessageCircleWarning, MessagesSquare, History, Mic, MoreHorizontal, PanelLeftClose, PenLine, Phone, Radio, RefreshCw, ScanText, Search, TrendingUp, UserCheck,
   Users, Video, X, type LucideIcon,
 } from "lucide-react";
 import { ErroApi, api, enviar, formatarTelefone } from "../api";
@@ -30,6 +30,7 @@ import {
   CartaoLead, POR_EXTENSO, PopupAoVivo, TrilhoDaIA, ePotencial, naAba, useEncaixado, useLeadsAoVivo, type Filtro,
 } from "./MonitorDaCentral";
 import { prepararConversas } from "./conversasProntas";
+import { EscolherConversa } from "./celular/RodinhaDaConversa";
 import { useAtualizarSemAtrapalhar } from "./versaoNova";
 import "../telas/aoVivo.css";
 import "../telas/supervisao.css";
@@ -276,7 +277,8 @@ function ASeguir({ l, restam, chama = false, abrir }: { l: NaFila | Contrato; re
 }
 
 // ------------------------------------------------------------------ o trilho
-type Painel = "agora" | "contratos" | "equipe" | Filtro;
+/** "recentes" só existe no celular: a conversa aberta por ela já chega na rodinha, sem escolher a pessoa (dono, 29/12). */
+type Painel = "agora" | "contratos" | "equipe" | "recentes" | Filtro;
 const PAINEIS: Painel[] = ["agora", "contratos", "equipe", "todos", "potencial", "analise", "desativada"];
 const CHAVE_MINIMIZADA = "lc-supervisao:minimizada";
 const CHAVE_PAINEL = "lc-supervisao:painel";       // "dia|painel" que ficou aberto (sem painel = a pessoa fechou); dia novo abre em "Fale agora"
@@ -367,6 +369,7 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
     setLeadAberto(leadNoEndereco);
   }, [leadNoEndereco]);
   const encaixado = useEncaixado(CABE_AO_LADO);
+  const celular = useEncaixado(DEITADO);
   const sup = useSupervisao(semAcesso, leadAberto);
   const saidas = useSaidas(sup, leadAberto);
   const aoVivoInteiro = useLeadsAoVivo();
@@ -504,6 +507,7 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
       <nav ref={trilho} className="sup-trilho" aria-label="Supervisão do atendimento">
         <ItemDoTrilho rotulo="Conversas" dica="Todas as conversas, na tela inteira" Icone={Headset} dizer={dizer} anima="conversas" ativo={atual === "central" && !aberto}
           clique={() => { setAberto(null); lembrarPainel(null); ultimoAberto = null; setLeadAberto(null); navegar("/atendimento"); }} />
+        {celular && botao("recentes", "Recentes", "As últimas conversas: abra por aqui e a rodinha já sabe de quem é", History)}
         <span className="sup-sep" />
         {botao("agora", "Fale agora", "Quem está esperando uma pessoa da equipe, em ordem de prioridade", MessageCircleWarning, agora || atrasados, agora ? "urgente" : "atrasado")}
         {botao("contratos", "Contratos", "Quem falta assinar e quem parou nos dados", PenLine, contratos.length, "verde")}
@@ -535,6 +539,7 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
               abrir={irPara} ver={escolher} />
               : aberto === "contratos" ? <PainelContratos key="contratos" {...vista} sup={sup} leadAberto={leadAberto} abrir={abrirConversa} />
                 : aberto === "equipe" ? <PainelEquipe key="equipe" {...vista} sup={sup} leadAberto={leadAberto} abrir={abrirConversa} />
+                  : aberto === "recentes" ? <Moldura key="recentes" {...vista} titulo="Conversas recentes"><div className="rod-rola"><EscolherConversa aoEscolher={(l) => abrirConversa({ id: l.id_lead, nome: l.nome, telefone: l.telefone ?? null })} /></div></Moldura>
                   : <PopupAoVivo key="vivo" filtroInicial={aberto} dados={aoVivo.dados} erro={aoVivo.erro} nova marcado={leadAberto} {...vistaDeAntes} />
           )}
         </AnimatePresence>,

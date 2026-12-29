@@ -119,7 +119,7 @@
   /* cartões de opção (.opcao do painel) */
   .grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .lista { display: flex; flex-direction: column; gap: 10px; }
-  @media (max-width: 560px) { .grade { grid-template-columns: 1fr; } .seg .rot { display: none; } }
+  @media (max-width: 560px) { .grade { grid-template-columns: minmax(0, 1fr); } .seg .rot { display: none; } }
   .opcao { position: relative; width: 100%; text-align: left; background: var(--surface); border: 1.5px solid var(--line); border-radius: var(--r-lg);
            padding: 14px 16px; display: flex; align-items: center; gap: 13px;
            transition: border-color .18s ease, box-shadow .2s ease, transform .2s var(--ease-out), background .2s ease;
@@ -493,7 +493,7 @@
   .cal-dig:focus { background: var(--surface); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 45%, transparent); }
   .cal-ok { justify-content: center; margin-top: auto; }
   #c-q-txt.troca { animation: cal-troca .3s var(--ease-out); }
-  @media (max-width: 560px) { .cal-corpo { grid-template-columns: 1fr; } .cal-hora { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+  @media (max-width: 560px) { .cal-corpo { grid-template-columns: minmax(0, 1fr); } .cal-hora { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
                               .cal-hs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
   /* modelos da API oficial e montar sequência */
@@ -636,7 +636,7 @@
   /* anexo: blocos grandes, cartão com prévia, gravação ao vivo */
   .ax-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .ax-grade.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  @media (max-width: 560px) { .ax-grade, .ax-grade.tres { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .ax-grade, .ax-grade.tres { grid-template-columns: minmax(0, 1fr); } }
   .ax-bloco { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 18px 12px 14px;
               border-radius: 16px; border: 1.5px solid var(--line); background: var(--surface); cursor: pointer; overflow: hidden;
               transition: border-color .18s, transform .2s var(--ease-out), box-shadow .2s, background .2s; animation: subir .32s var(--ease-out) both; }
@@ -754,6 +754,9 @@
   .opcao b { font-size: 16px; }
   .opcao .tx .ds { font-size: 13.5px; }
   .grade > .opcao:last-child:nth-child(odd) { width: calc(50% - 7px); }
+  /* iPhone: campo com letra menor que 16 px dá zoom sozinho ao tocar e a tela fica torta (dono, 29/12). */
+  @media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
+  @media (max-width: 560px) { .opcao .tx .ds { white-space: normal; } }
 </style>
 </head>
 <body>
@@ -1396,7 +1399,7 @@
     return `<div class="ax-grade${t === "audio" ? " tres" : ""}">
       ${t === "audio" ? `<button type="button" class="ax-bloco gravar" id="c-gravar"><span class="ax-ic">${I.audio}</span><b>Gravar agora</b><small>pelo microfone, chega como voz</small></button>` : ""}
       <button type="button" class="ax-bloco bib ${e.biblioteca ? "on" : ""}" id="c-biblioteca"><span class="ax-ic">${I.modelo}</span><b>Da biblioteca</b><small>o que o escritório já subiu</small></button>
-      <label class="ax-bloco envio" id="c-zona"><span class="ax-ic">${I.clipe}</span><b>Do computador</b><small>clique ou arraste ${nome} aqui · até 16 MB</small>
+      <label class="ax-bloco envio" id="c-zona"><span class="ax-ic">${I.clipe}</span><b>${matchMedia("(pointer: coarse)").matches ? "Do celular" : "Do computador"}</b><small>${matchMedia("(pointer: coarse)").matches ? "toque para escolher" : `clique ou arraste ${nome} aqui`} · até 16 MB</small>
         <input type="file" id="c-arquivo" accept="${aceita}" hidden></label>
     </div>`;
   }
