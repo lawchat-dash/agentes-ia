@@ -383,7 +383,7 @@ class Executor:
         """Lead com contato, canal e agente. Com id_escritorio, só se o lead for dele (senão a ação falha sem enviar).
         Sem ele, vale o _executar, que já recusa ação cujo lead não é do escritório da ação."""
         linha = await self._pool.fetchrow(
-            """select l.*, ct.nome, ct.telefone_normalizado, ca.id_canal_helena, ag.config as config_agente, ag.produto, et.codigo as etapa
+            """select l.*, ct.nome, ct.telefone_normalizado, ca.id_canal_helena, ca.tipo as tipo_canal, ag.config as config_agente, ag.produto, et.codigo as etapa
                from agentesia_leads l join agentesia_contatos ct on ct.id = l.id_contato
                join agentesia_canais ca on ca.id = l.id_canal
                left join agentesia_agentes ag on ag.id = l.id_agente
@@ -711,7 +711,19 @@ class Executor:
             equipe = next((e["id"] for e in await contexto["helena"].equipes() if _chave_nome(e.get("nome")) == alvo), None)
             if not equipe:
                 return {"pulado": "equipe da IA não existe na conta"}
-        await contexto["helena"].transferir(sessao, equipe)
+        try:
+            await contexto["helena"].transferir(sessao, equipe)
+        except ErroHelenaApi as erro:
+            if not dados.get("esperar_reabrir") or not atendimento_concluido(erro):
+                raise
+            # 28/12 (Sousa & Costa, 88276030): o lead assinou pelo link dias depois de o atendimento ter sido concluído por
+            # falta de resposta. A Helena não transfere atendimento concluído e a fila desistia em 2h36. Agora espera o
+            # lead ou a equipe voltar a falar (a sessão reabre, ou o webhook troca a sessão do lead) e aí transfere.
+            idade = await self._pool.fetchval(
+                "select extract(epoch from now() - criado_em)::float8 from agentesia_acoes where id = $1", dados["_id_acao"])
+            if (idade or 0) >= REABRIR_DIAS * 86400:
+                raise ErroDeCadastro(f"o atendimento ficou concluído por {REABRIR_DIAS} dias; se o lead voltar, transfira à mão") from erro
+            raise EsperarDeNovo(REABRIR_CADA_S, {}) from erro
         return {"equipe": equipe}
 
     async def _concluir_atendimento(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
@@ -1925,7 +1937,8 @@ class Executor:
             id_equipe = (config_contrato if isinstance(config_contrato, dict) else {}).get("id_equipe_assinado") \
                 or config.get("id_equipe_assinado")
             if id_equipe and lead.get("id_sessao_helena"):
-                await self._enfileirar(contexto, "transferir", f"{base}:transferir", {"id_equipe": str(id_equipe)})
+                await self._enfileirar(contexto, "transferir", f"{base}:transferir",
+                                       {"id_equipe": str(id_equipe), "esperar_reabrir": True})
             avisos_nota = []
             if verificacao:
                 avisos_nota.append("✔️ Assinatura confirmada pela verificação na ZapSign (o lead disse que assinou).")
@@ -2797,6 +2810,19 @@ class Executor:
                 await self._enfileirar(contexto, "lembrar_assinatura", f"{dados.get('_id_acao')}:lembrete-adiado",
                                        {"id_contrato": str(contrato["id"]), "adiado": True}, minutos=60)
             return {"lembrete": "adiado", "motivo": "o lead abriu o link há menos de 1 h", **para_ia}
+        if lead.get("tipo_canal") == "oficial" and (
+                not lead.get("ultima_mensagem_lead_em")
+                or datetime.now(timezone.utc) - lead["ultima_mensagem_lead_em"] >= timedelta(hours=24)):
+            # 28/12 (Sousa & Costa, 88276030): no número oficial, depois de 24 h sem o lead falar, este texto não chega. Ele
+            # ficava preso e saía quando o lead voltava, até depois de assinar (de 19 em 10 dias, 17 nunca chegaram).
+            # Sem mandar, também não segura o follow-up, que usa a mensagem aprovada.
+            try:
+                await self._nota_da_consulta(contexto, lead, f"{lead['id']}:assinatura:{contrato['id']}:consulta:{dados.get('_id_acao')}",
+                                             leitura, "", "O lembrete com o link não saiu: o lead está há mais de 24 h sem falar, e o "
+                                                          "número oficial só entrega mensagem aprovada.")
+            except Exception:
+                log.exception("falha ao pôr a nota do lembrete do lead %s na fila", lead["id"])
+            return {"lembrete": "janela_fechada", **para_ia}
         chave = "lembrete_abriu" if leitura.abertura == "abriu_sem_assinar" else "lembrete"
         await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, chave, link=contrato["link"]))
         try:
@@ -2842,6 +2868,14 @@ VEZES_DO_AVISO_INCERTO = 3             # aviso à equipe sem confirmação de en
 
 FOLGA_DO_VIDEO_S = 35                  # do envio do vídeo até o link (o vídeo leva até 30 s para chegar ao WhatsApp)
 TETO_DO_VIDEO_S = 180                  # vídeo que não sai: depois disso o link vai sozinho
+
+
+REABRIR_CADA_S, REABRIR_DIAS = 900, 30     # transferência do assinado com o atendimento concluído: de quanto em quanto, até quando
+
+
+def atendimento_concluido(erro: ErroHelenaApi) -> bool:
+    """A Helena recusou porque o atendimento está concluído ("Não é possível transferir uma sessão encerrada")."""
+    return bool(re.search(r"sess[aã]o encerrada", str(erro), re.I))
 
 
 class EsperarDeNovo(Exception):
