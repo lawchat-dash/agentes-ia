@@ -186,5 +186,52 @@ async def test_aviso_sai_uma_vez_no_grupo_pela_lawchat_mesmo_com_canal_oficial()
         await repo.fechar()
 
 
+@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_segundo_grupo_so_do_contrato_assinado():
+    """29/12 (Sousa & Costa): o contrato assinado sai nos dois grupos; os outros avisos, só no de sempre."""
+    from app.acoes import Executor
+    from app.banco.postgres import RepositorioPostgres
+    from tests.test_zapsign_agente import _montar
+
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=1)
+    pool, zapi, normal = repo._pool, ZapiFalsa(), "120363777000000003-group"
+    rd.HTTP_DE_TESTE = httpx.AsyncClient(transport=httpx.MockTransport(zapi))
+    try:
+        esc, lead, _ = await _montar(pool)
+        segredo = await pool.fetchval("select vault.create_secret('TOKEN-Z', 'teste-zapi')")
+        await pool.execute("""insert into agentesia_zapi (id, id_instancia, id_segredo_token, situacao) values (1, 'INST', $1, 'ok')
+                              on conflict (id) do update set id_instancia = 'INST', id_segredo_token = excluded.id_segredo_token""", segredo)
+        await pool.execute("delete from agentesia_grupo_alerta where id_grupo = $1", normal)
+        await pool.execute("insert into agentesia_grupo_alerta (id_escritorio, id_grupo, nome) values ($1, $2, 'Sempre')", esc, normal)
+        await pool.execute("update agentesia_escritorios set config = '{\"avisos_janela_h\": 0}'::jsonb where id = $1", esc)
+        for evento in ("contrato_assinado", "sinal:quer_videochamada"):
+            await pool.execute("""insert into agentesia_notificacoes (id_escritorio, tipo_evento, nome, modelo_mensagem, destinatarios, habilitada)
+                                  values ($1, $2, $2, $3, '[]'::jsonb, true)""", esc, evento, notificacoes.MODELO_PADRAO)
+        executor = Executor(pool, "https://api.helena.run")
+
+        async def rodar(tipo, dados, chave):
+            await repo.enfileirar_acoes(id_escritorio=str(esc), id_lead=None if tipo == "criar_grupo_assinado" else str(lead), id_turno=None,
+                                        acoes=[{"tipo": tipo, "chave_unica": f"{lead}:{chave}", "dados": dados}])
+            antes = len(zapi.de("send-text"))
+            for _ in range(3):
+                await executor.rodar_uma_vez()
+            return sorted(p["phone"] for p in zapi.de("send-text")[antes:])
+
+        assert await rodar("preparar_aviso", {"evento": "contrato_assinado"}, "a") == [normal]        # sem o 2º grupo, igual a antes
+        for vez in ("c1", "c2"):                                                                       # pedir de novo não cria outro
+            await rodar("criar_grupo_assinado", {"numeros": ["31 98888-1111", "12"]}, vez)
+        [pedido] = zapi.de("create-group")
+        assert pedido["groupName"] == "Alerta de Contrato Assinado | ZapSign agente" and pedido["phones"] == ["5531988881111", "553140035627"]
+        guardado = grupo_alerta.dados_json(await pool.fetchval("select config from agentesia_escritorios where id = $1", esc))
+        assert guardado["avisos_janela_h"] == 0 and guardado["grupo_contrato_assinado"]["link"] == "https://chat.whatsapp.com/LINK1"
+        assert await rodar("preparar_aviso", {"evento": "contrato_assinado"}, "b") == sorted([normal, GRUPO])
+        assert await rodar("preparar_aviso", {"evento": "sinal:quer_videochamada"}, "v") == [normal]
+    finally:
+        await pool.execute("update agentesia_acoes set situacao = 'cancelada' where situacao in ('pendente', 'executando')")
+        await rd.HTTP_DE_TESTE.aclose()
+        rd.HTTP_DE_TESTE = None
+        await repo.fechar()
+
+
 # fixture do painel (Helena simulada); importada aqui para o pytest achar
 from tests.test_gestao import ambiente  # noqa: E402,F401

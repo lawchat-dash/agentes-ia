@@ -883,6 +883,9 @@ class Executor:
         texto = notificacoes.renderizar_modelo(modelo_aviso, valores)
         if resumo_no_aviso:
             texto = cresumo.com_resumo_no_aviso(texto, resumo_no_aviso)
+        # 29/12 (Sousa & Costa): o contrato assinado sai também no 2º grupo da conta, quando ela tem.
+        if (so_assinado := grupo_alerta.grupo_do_assinado(config_escritorio, dados["evento"])) and so_assinado != id_grupo:
+            await self._enfileirar_no_grupo(dados["_id_acao"], so_assinado, texto, dados["evento"], "grupo_assinado")
         if id_grupo:
             await self._enfileirar_no_grupo(dados["_id_acao"], id_grupo, texto, dados["evento"])
             return {"enviados": 1, "aviso": aviso["nome"], "grupo": True}
@@ -987,12 +990,25 @@ class Executor:
         except ErroZapi as erro:
             raise ErroHelenaApi("talvez_enviado" if erro.talvez_enviado else "indisponivel", f"Z-API: {erro}") from erro
 
-    async def _enfileirar_no_grupo(self, id_acao: Any, id_grupo: str, texto: str, evento: str) -> None:
+    async def _criar_grupo_assinado(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """Interna (dono, 29/12): cria e vincula o 2º grupo, só do contrato assinado. Falhou, não repete sozinha: criaria
+        outro grupo."""
+        from app import grupo_alerta
+        from app.gestao.relatorio_diario import ErroZapi
+
+        numeros = [n for n in (grupo_alerta.numero_valido(x) for x in dados.get("numeros") or []) if n]
+        try:
+            return await grupo_alerta.criar_do_assinado(self._pool, contexto["id_escritorio"], numeros)
+        except (ErroZapi, grupo_alerta.SemZapi) as erro:
+            raise ErroDeCadastro(f"grupo do contrato assinado: {erro}") from erro
+
+    async def _enfileirar_no_grupo(self, id_acao: Any, id_grupo: str, texto: str, evento: str,
+                                   qual: str = "grupo") -> None:
         await self._pool.execute(
             """insert into agentesia_acoes (id_escritorio, id_lead, id_turno, tipo, chave_unica, dados)
                select id_escritorio, id_lead, id_turno, 'notificar', $2, $3::jsonb from agentesia_acoes where id = $1
                on conflict (chave_unica) do nothing""",
-            id_acao, f"{id_acao}:grupo",
+            id_acao, f"{id_acao}:{qual}",
             json.dumps({"via": "grupo", "grupo": id_grupo, "para": id_grupo, "rotulo": "Grupo de alerta", "texto": texto,
                         "evento": evento}, ensure_ascii=False))
 
@@ -2835,7 +2851,7 @@ class Executor:
 
 POR_TRAS = {"ficha_contrato"}          # rodam fora do laço da fila: demoram na IA e ninguém espera por elas
 GASTAM_IA_SEM_ESPERA = {"resumir_conversa", "classificar_origem"}    # sem saldo: pula (feita, motivo sem_saldo)
-SEM_HELENA = {"alertar_dono", "conferir_desqualificacao", "supervisionar_troca", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado",
+SEM_HELENA = {"alertar_dono", "criar_grupo_assinado", "conferir_desqualificacao", "supervisionar_troca", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado",
               "adicionar_testemunhas", "largar_contrato"}      # ações que não falam com a Helena
 TRAVADAS_S = 60                        # de quanto em quanto tempo o laço procura ação presa por queda do servidor
 CONSULTA_ZAPSIGN_S = 300               # de quanto em quanto tempo o executor agenda a consulta periódica da ZapSign
@@ -2893,7 +2909,7 @@ class ErroDeCadastro(Exception):
 DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiquetas",
               "nota": "escrever a nota no atendimento", "transferir": "transferir o atendimento",
               "concluir_atendimento": "concluir o atendimento do lead parado",
-              "preparar_aviso": "preparar o aviso à equipe", "notificar": "enviar o aviso à equipe",
+              "preparar_aviso": "preparar o aviso à equipe", "criar_grupo_assinado": "criar o grupo do contrato assinado", "notificar": "enviar o aviso à equipe",
               "enviar_mensagem": "enviar a mensagem ao lead", "gerar_contrato": "gerar o contrato na ZapSign",
               "verificar_assinatura": "conferir a assinatura na ZapSign", "lembrar_assinatura": "lembrar o lead de assinar",
               "reenviar_link": "reenviar o link do contrato", "resumir_contrato": "fazer o resumo do contrato assinado",

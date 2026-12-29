@@ -120,11 +120,27 @@ async def criar(pool: Any, id_escritorio: str, *, nome_escritorio: str | None, t
     from app.gestao.relatorio_diario import ErroZapi
 
     zapi = await cliente(pool, http)
-    admins = admins_lawchat()
-    telefones = list(dict.fromkeys([titular, *extras, *admins]))
-    criado = await zapi.criar_grupo(nome_do_grupo(nome_escritorio), telefones)
+    criado = await zapi.criar_grupo(nome_do_grupo(nome_escritorio), list(dict.fromkeys([titular, *extras, *admins_lawchat()])))
     id_grupo = str(criado["phone"])
-    link = criado.get("invitationLink")
+    link, foto_ok, descricao_ok = await _arrumar(zapi, id_escritorio, id_grupo, criado.get("invitationLink"),
+                                                 lambda convite: descricao(nome_escritorio, convite))
+    await pool.execute(
+        """insert into agentesia_grupo_alerta (id_escritorio, id_grupo, nome, link_convite, titular, foto_ok, descricao_ok,
+                                                ativo, id_usuario)
+           values ($1::uuid, $2, $3, $4, $5, $6, $7, true, $8::uuid)
+           on conflict (id_escritorio) do update set id_grupo = excluded.id_grupo, nome = excluded.nome,
+             link_convite = excluded.link_convite, titular = excluded.titular, foto_ok = excluded.foto_ok,
+             descricao_ok = excluded.descricao_ok, ativo = true, id_usuario = excluded.id_usuario, atualizado_em = now()""",
+        id_escritorio, id_grupo, nome_do_grupo(nome_escritorio), link, titular, foto_ok, descricao_ok, id_usuario)
+    return {"id_grupo": id_grupo, "link": link, "nao_adicionados": criado.get("phonesNotAdded") or [],
+            "foto_ok": foto_ok, "descricao_ok": descricao_ok}
+
+
+async def _arrumar(zapi: Any, id_escritorio: str, id_grupo: str, link: str | None, texto: Any) -> tuple[str | None, bool, bool]:
+    """Grupo recém-criado: equipe LawChat como admin, link, foto e descrição. O que falhar não desfaz o grupo."""
+    from app.gestao.relatorio_diario import ErroZapi
+
+    admins = admins_lawchat()
     foto_ok = descricao_ok = False
     if admins:
         try:
@@ -142,19 +158,51 @@ async def criar(pool: Any, id_escritorio: str, *, nome_escritorio: str | None, t
     except ErroZapi as erro:
         log.warning("grupo de alerta %s: foto falhou (%s)", id_escritorio, erro)
     try:
-        descricao_ok = await zapi.descricao_do_grupo(id_grupo, descricao(nome_escritorio, link))
+        descricao_ok = await zapi.descricao_do_grupo(id_grupo, texto(link))
     except ErroZapi as erro:
         log.warning("grupo de alerta %s: descrição falhou (%s)", id_escritorio, erro)
-    await pool.execute(
-        """insert into agentesia_grupo_alerta (id_escritorio, id_grupo, nome, link_convite, titular, foto_ok, descricao_ok,
-                                                ativo, id_usuario)
-           values ($1::uuid, $2, $3, $4, $5, $6, $7, true, $8::uuid)
-           on conflict (id_escritorio) do update set id_grupo = excluded.id_grupo, nome = excluded.nome,
-             link_convite = excluded.link_convite, titular = excluded.titular, foto_ok = excluded.foto_ok,
-             descricao_ok = excluded.descricao_ok, ativo = true, id_usuario = excluded.id_usuario, atualizado_em = now()""",
-        id_escritorio, id_grupo, nome_do_grupo(nome_escritorio), link, titular, foto_ok, descricao_ok, id_usuario)
-    return {"id_grupo": id_grupo, "link": link, "nao_adicionados": criado.get("phonesNotAdded") or [],
-            "foto_ok": foto_ok, "descricao_ok": descricao_ok}
+    return link, foto_ok, descricao_ok
+
+
+# 29/12 (dono): a Sousa & Costa (Diamante) quer um 2º grupo só com o contrato assinado. O aviso sai nos dois grupos; os
+# outros avisos, só no de sempre. Ajuste interno da conta: fica em agentesia_escritorios.config, sem tela.
+CONFIG_GRUPO_ASSINADO = "grupo_contrato_assinado"
+EVENTOS_DO_ASSINADO = ("contrato_assinado", "etapa:contrato_assinado")
+PREFIXO_ASSINADO = "Alerta de Contrato Assinado | "
+
+
+def descricao_assinado(escritorio: str | None, link: str | None) -> str:
+    linhas = [f"✅ Contratos assinados{(' de ' + str(escritorio).strip()) if str(escritorio or '').strip() else ''}.", "",
+              "Aqui chega só o aviso de contrato assinado, na hora. Os outros avisos continuam no grupo de alerta de sempre.", "",
+              "👥 Pode convidar quem precisa acompanhar pelo link abaixo.",
+              "🛡️ O grupo é administrado pela LawChat: não remova o número da LawChat, senão os avisos param."]
+    return "\n".join([*linhas, *(["", f"🔗 Convite: {link}"] if link else [])])
+
+
+def grupo_do_assinado(config_escritorio: dict[str, Any] | None, evento: str) -> str | None:
+    grupo = (config_escritorio or {}).get(CONFIG_GRUPO_ASSINADO)
+    return (str(grupo.get("id_grupo") or "") or None) if evento in EVENTOS_DO_ASSINADO and isinstance(grupo, dict) else None
+
+
+async def criar_do_assinado(pool: Any, id_escritorio: str, numeros: list[str], http: httpx.AsyncClient | None = None) -> dict[str, Any]:
+    """Cria o 2º grupo e já o vincula. Conta que tem o grupo não ganha outro; o vínculo é gravado logo depois de criar."""
+    async def gravar(dados: dict[str, Any]) -> None:
+        await pool.execute("""update agentesia_escritorios set config = coalesce(config, '{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb)
+                              where id = $1::uuid""", id_escritorio, CONFIG_GRUPO_ASSINADO, json.dumps(dados, ensure_ascii=False))
+
+    conta = await pool.fetchrow("select nome, config from agentesia_escritorios where id = $1::uuid", id_escritorio)
+    ja = dados_json(conta["config"]).get(CONFIG_GRUPO_ASSINADO)
+    if isinstance(ja, dict) and ja.get("id_grupo"):
+        return {**ja, "ja_existia": True}
+    zapi = await cliente(pool, http)
+    nome = (PREFIXO_ASSINADO + str(conta["nome"] or "Escritório").strip())[:MAX_NOME]
+    criado = await zapi.criar_grupo(nome, list(dict.fromkeys([*numeros, *admins_lawchat()])))
+    grupo = {"id_grupo": str(criado["phone"]), "nome": nome, "link": criado.get("invitationLink")}
+    await gravar(grupo)
+    grupo["link"], foto_ok, descricao_ok = await _arrumar(zapi, id_escritorio, grupo["id_grupo"], grupo["link"],
+                                                          lambda convite: descricao_assinado(conta["nome"], convite))
+    await gravar(grupo)
+    return {**grupo, "foto_ok": foto_ok, "descricao_ok": descricao_ok, "nao_adicionados": criado.get("phonesNotAdded") or []}
 
 
 async def vincular(pool: Any, id_escritorio: str, id_grupo: str, *, nome_escritorio: str | None, titular: str | None,
