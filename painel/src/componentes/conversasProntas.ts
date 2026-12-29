@@ -1,11 +1,9 @@
-// As conversas aparecem na hora do clique (dono, 28/12). A tela da plataforma leva alguns segundos para abrir; o navegador
-// guarda as últimas mensagens dos primeiros leads de cada aba e mostra na hora (ConversaAbrindo.tsx), enquanto a conversa abre
-// por trás. Só em memória: some ao fechar a aba ou trocar de conta. Abrir as telas de verdade por antecipação não serve: a
-// plataforma marcaria as mensagens como lidas sem ninguém ter lido.
+// Abrir a conversa sem espera extra: o navegador guarda o endereço da conversa dos primeiros leads de cada aba, e o clique em
+// "Abrir conversa" vai direto. Só em memória: some ao fechar a aba ou trocar de conta. Abrir as telas de verdade por
+// antecipação não serve: a plataforma marcaria as mensagens como lidas sem ninguém ter lido.
 import { enviar } from "../api";
 
-export interface MensagemPronta { autor: "lead" | "ia" | "humano"; texto: string; em: string | null }
-export interface ConversaPronta { sessao: string | null; mensagens: MensagemPronta[]; ate: string }
+interface ConversaPronta { sessao: string | null; ate: string }
 interface Pedida { id: string; ultima_em?: string | null }
 
 const POR_VEZ = 15;          // o servidor aceita até 15 por pedido
@@ -16,25 +14,21 @@ const guardadas = new Map<string, ConversaPronta>();
 let conta: string | null = null;
 let espera: Pedida[] = [];
 let andando = false;
-const ouvintes = new Set<() => void>();
-export const assinarProntas = (f: () => void) => { ouvintes.add(f); return () => { ouvintes.delete(f); }; };
 
-export const conversaPronta = (escritorio: string | null, id: string): ConversaPronta | null =>
+const conversaPronta = (escritorio: string | null, id: string): ConversaPronta | null =>
   (escritorio === conta ? guardadas.get(id) ?? null : null);
 
 async function buscar(lote: Pedida[]) {
   const daConta = conta;
-  const r = await enviar<{ conversas: Record<string, Omit<ConversaPronta, "ate">> }>("/supervisao/conversas", { ids: lote.map((l) => l.id) });
+  const r = await enviar<{ conversas: Record<string, Omit<ConversaPronta, "ate">> }>("/supervisao/conversas", { ids: lote.map((l) => l.id), so_endereco: true });
   if (daConta !== conta) return;                               // trocou de conta no meio: não é desta
   for (const l of lote) {
     const c = r.conversas[l.id];
     if (!c) continue;
-    const ultima = c.mensagens[c.mensagens.length - 1]?.em ?? "";
     guardadas.delete(l.id);                                    // volta para o fim: sai primeiro quem foi lido há mais tempo
-    guardadas.set(l.id, { ...c, ate: ultima > (l.ultima_em ?? "") ? ultima : l.ultima_em ?? "" });
+    guardadas.set(l.id, { sessao: c.sessao, ate: l.ultima_em ?? "" });
   }
   for (const velha of guardadas.keys()) { if (guardadas.size <= MAXIMO) break; guardadas.delete(velha); }
-  ouvintes.forEach((f) => f());
 }
 
 function daConta(escritorio: string | null) {
@@ -66,6 +60,6 @@ export function prepararConversas(escritorio: string | null, leads: Pedida[]) {
 /** Esta, agora (a pessoa clicou em quem ainda não estava guardado). */
 export async function buscarConversa(escritorio: string | null, id: string): Promise<ConversaPronta | null> {
   daConta(escritorio);
-  if (!guardadas.has(id)) { try { await buscar([{ id }]); } catch { /* abre do mesmo jeito, sem as mensagens */ } }
+  if (!guardadas.has(id)) { try { await buscar([{ id }]); } catch { /* abre do mesmo jeito, com login novo */ } }
   return conversaPronta(escritorio, id);
 }

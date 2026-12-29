@@ -1105,6 +1105,8 @@ async def test_ultimas_mensagens_para_abrir_na_hora(ambiente):  # noqa: F811
     d = r.json()["conversas"]
     assert list(d) == [a] and d[a]["sessao"] == "sessao-1"                       # lead de outra conta nunca vem
     assert [m["texto"] for m in d[a]["mensagens"]] == [f"fala {n}" for n in range(5, 25)]
+    r = await cliente.post("/api/supervisao/conversas", headers=h, json={"ids": [a, de_fora, "nao-e-id"], "so_endereco": True})
+    assert r.json() == {"conversas": {a: {"sessao": "sessao-1"}}}
 
 
 async def test_lista_de_quem_esta_atendendo_confere_a_situacao():

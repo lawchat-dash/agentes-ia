@@ -5,7 +5,7 @@ import { RefreshCw, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { Alerta } from "./ui";
 import { MENSAGEM_POPUP_ABERTO } from "./ControleIA";
-import { TelaEntrando, estiloNoCelular, linkDaHelena } from "../telas/Atendimento";
+import { CORTE_DIREITA, TelaEntrando, estiloNoCelular, linkDaHelena } from "../telas/Atendimento";
 import { ConversaAbrindo } from "./ConversaAbrindo";
 import { buscarConversa } from "./conversasProntas";
 import { noAplicativo, useCelular } from "@/lib/celular";
@@ -34,7 +34,7 @@ const lerRecarga = () => pedidoDeRecarga;
  * Abrir a conversa de um lead direto na Central (sino do topo: "Assumir conversa"). Quem pede guarda aqui o nome do
  * lead (só para o aviso, não vai na URL) e navega para /atendimento?lead=<id_lead>. A camada, ao ver o parâmetro,
  * espera o quadro da Central estar pronto e abre a conversa pelo endereço dela, aproveitando o login que já existe (28/12:
- * um login novo por conversa levava alguns segundos). Enquanto abre, a tela já mostra as últimas mensagens (ConversaAbrindo).
+ * um login novo por conversa levava alguns segundos). Enquanto abre, um carregamento pequeno (ConversaAbrindo).
  * Login antigo, conversa sem endereço ou "Abrir de novo": pede um link de entrada novo (POST /atendimento/entrar com id_lead).
  * Sem atendimento aberto (404) ou erro: fica a Central normal e um aviso para abrir a conversa na lista.
  */
@@ -86,7 +86,17 @@ export function useVagaLawChat(ref: RefObject<HTMLElement>, codigo: string, titu
   }, [ref, codigo, titulo]);
 }
 
-interface Quadro { codigo: string; titulo: string; estilo: CSSProperties; url: string | null; erro: string | null; pronto: boolean; vez: number }
+interface Quadro { codigo: string; titulo: string; estilo: CSSProperties; url: string | null; erro: string | null; pronto: boolean; vez: number;
+  /** A conversa que está abrindo por trás (29/12): a tela de agora continua na frente e as duas trocam quando ela termina. */
+  proximo?: { url: string | null; vez: number } | null }
+
+/** Cada carga de tela tem o seu número: é ele que diz ao React qual quadro é novo e qual continua. */
+let ultimaVez = 0;
+/** Abaixo disso a plataforma vira tela de celular, sem a lista ao lado da conversa. */
+const LARGURA_COM_LISTA = 960;
+/** O último clique ou tecla no painel: as telas que entram por trás esperam a pessoa parar. */
+let ultimoGesto = 0;
+if (typeof window !== "undefined") for (const g of ["pointerdown", "keydown", "wheel"]) window.addEventListener(g, () => { ultimoGesto = Date.now(); }, { capture: true, passive: true });
 
 /** Caminho de cada tela dentro da LawChat (o mesmo do servidor, app/gestao/rotas.py PAGINAS_DE_AJUSTES). */
 const CAMINHOS: Record<string, string> = {
@@ -177,30 +187,55 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     if (celular && LEAD_VALIDO.test(leadPedido)) abrirTelaCheia(nomePedido ?? "Lead", leadPedido);
     if (LEAD_VALIDO.test(leadPedido)) setAbrindo((a) => (a?.id === leadPedido ? a : { id: leadPedido, nome: nomePedido ?? "Lead" }));
     if (!central || (!central.erro && !central.pronto && !centralEntrou)) return;   // espera a Central terminar de entrar
+    if (central.proximo?.url && ultimaDireta === leadPedido) { navegar("/atendimento", { replace: true }); return; }      // clicou de novo na que já está abrindo
     const meu = pedidoFeito.current = local.key;
     const nome = nomePedido ?? "o lead";
     conversaPedida = null;
     navegar("/atendimento", { replace: true });
     if (!LEAD_VALIDO.test(leadPedido)) { semConversa(nome); return; }
     const conta = escritorio;
-    setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, pronto: false } } : q));      // a conversa aparece já
-    const voltar = () => setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, pronto: true } } : q));
     const deNovo = ultimaDireta === leadPedido;
+    const comLoginNovo = deNovo || !!central.erro || !loginPronto || !origemLawChat || Date.now() - loginEm > LOGIN_VALE_MS;
+    // A lista continua na tela e a conversa abre por trás. Com login novo não dá: ele derruba a tela que está aberta.
+    const porTras = !comLoginNovo && !celular && central.pronto && !!central.url && (vaga?.caixa?.width ?? 0) + CORTE_DIREITA >= LARGURA_COM_LISTA;
+    const vez = ++ultimaVez;
+    setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, ...(porTras ? { proximo: { url: null, vez } } : { pronto: false, proximo: null }) } } : q));      // o carregamento aparece já
+    const voltar = () => setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, pronto: true, proximo: null } } : q));
+    let direta = false;
     ultimaDireta = null;
     buscarConversa(conta, leadPedido)
       .then((c) => {
-        if (!c?.sessao || deNovo || central.erro || !loginPronto || !origemLawChat || Date.now() - loginEm > LOGIN_VALE_MS) return linkDaHelena(leadPedido);
+        if (!c?.sessao || comLoginNovo) return linkDaHelena(leadPedido);
+        direta = true;
         ultimaDireta = leadPedido;
         return `${origemLawChat}${CAMINHOS.atendimento}/${encodeURIComponent(c.sessao)}`;
       })
       .then((url) => setQuadros((q) => {
         if (conta !== contaAtual.current || !q.atendimento || pedidoFeito.current !== meu) return q;      // clicou em outra no meio: vale a última
         const a = q.atendimento;
-        return { ...q, atendimento: { ...a, url, erro: null, pronto: false, vez: a.url === url ? a.vez + 1 : a.vez } };      // mesmo endereço: só recarrega se o quadro for outro
+        if (porTras && direta) return { ...q, atendimento: { ...a, proximo: { url, vez } } };
+        return { ...q, atendimento: { ...a, url, erro: null, pronto: false, proximo: null, vez } };
       }))
       .catch(() => { if (conta === contaAtual.current && pedidoFeito.current === meu) { voltar(); semConversa(nome); } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [naCentral, leadPedido, local.key, central?.pronto, central?.erro]);
+  // A plataforma não avisou que terminou de abrir: o carregamento sai sozinho, nunca fica preso na frente do chat.
+  const abrindoVez = central?.proximo ? (central.proximo.url ? central.proximo.vez : null) : central && !central.pronto && central.url ? central.vez : null;
+  useEffect(() => {
+    if (abrindoVez === null) return;
+    const t = window.setTimeout(() => terminou("atendimento", abrindoVez), 15_000);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrindoVez]);
+  /** Esta carga terminou: a tela aparece; se era a conversa de trás, ela passa para a frente. */
+  const terminou = (codigo: string, vez: number) => {
+    if (codigo === "atendimento") centralEntrou = true;
+    setQuadros((s) => {
+      const a = s[codigo];
+      if (a?.proximo?.vez === vez) return { ...s, [codigo]: { ...a, url: a.proximo.url, vez, erro: null, pronto: true, proximo: null } };
+      return a?.vez === vez ? { ...s, [codigo]: { ...a, pronto: true } } : s;
+    });
+  };
   /** Marca o pedido como atendido, tira o ?lead= do endereço e devolve o lead com o nome (só para o aviso). */
   const pegarPedido = (idLead: string) => {
     pedidoFeito.current = local.key;
@@ -216,7 +251,8 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   const semConversa = (nome: string) => { setAbrindo(null); sairDaTelaCheia(); toast.info(`Abra a conversa de ${nome} na lista.`); };
   const abrir = (codigo: string, titulo: string, estilo: CSSProperties, comLogin = false, deNovo = false, lead?: { id: string; nome: string }) => {
     if (codigo === "atendimento") { centralEntrou = false; if (!leadPedido) setAbrindo(null); }
-    setQuadros((q) => ({ ...q, [codigo]: { codigo, titulo, estilo, url: null, erro: null, pronto: false, vez: (q[codigo]?.vez ?? 0) + 1 } }));
+    const vez = ++ultimaVez;
+    setQuadros((q) => ({ ...q, [codigo]: { codigo, titulo, estilo, url: null, erro: null, pronto: false, vez } }));
     if (!comLogin && loginPronto && origemLawChat && CAMINHOS[codigo]) {
       const url = origemLawChat + CAMINHOS[codigo];
       setQuadros((q) => (q[codigo] ? { ...q, [codigo]: { ...q[codigo], url } } : q));
@@ -268,8 +304,17 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     if (!faltam.length) return;
     const algumaEntrando = Object.values(quadros).some((q) => !q.pronto);
     if (!loginPronto && algumaEntrando) return; // espera o login único terminar
+    if (quadros.atendimento?.proximo) return;     // a conversa que a pessoa pediu vem antes
     // Uma por vez e com folga (1,2 s): o painel continua leve enquanto as telas entram por trás.
-    const t = window.setTimeout(() => { if (celular) preabrindoNoCelular(); abrir(faltam[0].codigo, faltam[0].titulo, faltam[0].estilo); }, 1200);
+    // Cada tela dessas é um sistema inteiro e pesa ao entrar: com a pessoa clicando ou rolando, espera ela parar (29/12, dono:
+    // a lateral travava logo depois de abrir o painel).
+    let t = 0;
+    const entrar = () => {
+      if (!celular && Date.now() - ultimoGesto < 2500) { t = window.setTimeout(entrar, 1000); return; }
+      if (celular) preabrindoNoCelular();
+      abrir(faltam[0].codigo, faltam[0].titulo, faltam[0].estilo);
+    };
+    t = window.setTimeout(entrar, 1200);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fila, quadros, escritorio, celular, atual?.codigo]);
@@ -331,27 +376,30 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
         const estilo = celular ? estiloNoCelular(q.codigo, visivel ? caixa : guarda) : q.estilo;
         return (
           <div key={q.codigo} className="lc-quadro-lawchat" style={posicao} aria-hidden={!visivel}>
-            {q.url && !q.erro && (
-              <iframe key={`${q.vez}`} title={q.titulo} src={q.url} className="border-0" style={estilo}
+            {/* Duas telas só enquanto a conversa nova abre por trás. A que fica nunca muda de lugar: mover um quadro recarrega. */}
+            {!q.erro && [{ url: q.url, vez: q.vez, atras: false }, { url: q.proximo?.url ?? null, vez: q.proximo?.vez ?? 0, atras: true }].map((tela) => tela.url && (
+              <div key={tela.vez} className={`lc-quadro-tela${tela.atras ? " atras" : ""}`} aria-hidden={tela.atras || undefined}>
+              <iframe title={q.titulo} src={tela.url} className="border-0" style={estilo} tabIndex={tela.atras ? -1 : undefined}
                 onLoad={(e) => {
                   loginPronto = true;
-                  const aberta = q.url;
                   const quadro = e.currentTarget;
                   // Conferência dupla do corte: reaplica o recorte ao carregar e de novo 2 s depois (a LawChat às vezes
                   // monta a tela em duas etapas); o tamanho também se reajusta sozinho com zoom e janela (vaga).
                   const reaplicar = () => { if (quadro.isConnected && !celular) Object.assign(quadro.style, q.estilo); };
                   reaplicar();
                   window.setTimeout(reaplicar, 2000);
-                  window.setTimeout(() => { if (q.codigo === "atendimento") centralEntrou = true; setQuadros((s) => (s[q.codigo]?.url === aberta ? { ...s, [q.codigo]: { ...s[q.codigo], pronto: true } } : s)); }, 1200);
+                  window.setTimeout(() => terminou(q.codigo, tela.vez), 1200);
                 }}
                 allow="clipboard-read; clipboard-write; microphone; camera" referrerPolicy="no-referrer" />
-            )}
+              </div>
+            ))}
             {/* Central: a faixa verde "Ative as notificações na web" fica no topo da lista de conversas (400px); dentro do
                 painel o navegador não deixa ativar notificação, então ela nunca sairia. Fica coberta. */}
             {q.codigo === "atendimento" && q.pronto && !q.erro && !popupIA && !celular && (
               <div aria-hidden className="lc-central-cobre" style={{ width: 400, height: 38 }} />
             )}
-            {!q.pronto && (q.codigo === "atendimento" && abrindo ? <ConversaAbrindo key={abrindo.id} escritorio={escritorio} {...abrindo} /> : <TelaEntrando titulo={`Abrindo ${q.titulo}`} />)}
+            {q.pronto && q.proximo && abrindo && <ConversaAbrindo nome={abrindo.nome} soChat />}
+            {!q.pronto && (q.codigo === "atendimento" && abrindo ? <ConversaAbrindo nome={abrindo.nome} /> : <TelaEntrando titulo={`Abrindo ${q.titulo}`} />)}
             {q.pronto && ajustando && visivel && <div aria-hidden className="lc-quadro-ajustando" />}
             {q.erro && (
               <div className="absolute inset-0 grid place-items-center p-6 bg-[var(--lc-fundo-lawchat)]">

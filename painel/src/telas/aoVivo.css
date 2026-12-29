@@ -387,10 +387,11 @@
 :is(.aov-pop-lado, .tr-cartao, .sup-faixa) .e-assinatura { --e: #b98a0c; } :is(.aov-pop-lado, .tr-cartao, .sup-faixa) .e-analise { --e: #0e7c86; }
 .aov-mon-lista { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--surface-2); scrollbar-width: thin; }
 .aov-cartao { flex: none; display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
-  content-visibility: auto; contain-intrinsic-size: auto 128px; transition: border-color .15s, box-shadow .15s; }
+  content-visibility: auto; contain-intrinsic-size: auto 128px; transition: border-color .15s, box-shadow .15s; animation: aov-entra .22s ease-out backwards; }
+@keyframes aov-entra { from { opacity: 0; transform: translateY(8px); } }
 .aov-cartao:hover { border-color: var(--line-2); box-shadow: 0 4px 14px rgba(12, 24, 17, .07); }
 .aov-cartao.on { border-color: var(--e); box-shadow: 0 0 0 2px color-mix(in srgb, var(--e) 16%, transparent); }
-.aov-cartao.novo { animation: aov-cartao-novo 2.6s ease-out; }
+.aov-cartao.novo { animation: aov-entra .22s ease-out backwards, aov-cartao-novo 2.6s ease-out; }
 @keyframes aov-cartao-novo { 0%, 25% { background: var(--acento-suave); } 100% { background: var(--surface); } }
 .aov-cartao-topo { display: flex; align-items: center; gap: 11px; }
 .aov-cartao-anel { position: relative; flex: none; width: 42px; height: 42px; display: grid; place-items: center; font-size: 17px; line-height: 1; }
@@ -421,7 +422,7 @@
 .aov-cartao footer button:hover { background: var(--acento-suave); color: var(--acento-texto); }
 .aov-cartao .aov-fu-ciclo { margin-top: 0; }
 .aov-mon-lista .aov-mon-esqueleto { flex: none; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-@media (prefers-reduced-motion: reduce) { .aov-cartao.novo { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .aov-cartao, .aov-cartao.novo { animation: none; } }
 
 /* Análise humana (dono, 21/12): quatro abas em duas linhas iguais, sem quebrar o nome nem espremer o número. */
 .aov-pop-lado-abas.quatro { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

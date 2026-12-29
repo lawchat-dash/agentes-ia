@@ -11,7 +11,7 @@
 // 28/12 (dono): a tela de antes e a opção com os nomes saíram. A lateral é uma só e abre com a conversa na tela inteira.
 // Quem tem o Ao vivo com a IA (Ouro para cima) o servidor diz (GET /api/supervisao/versao); os outros ficam com o trilho simples.
 // As regras da lista (ordem, textos, grupos) ficam no servidor: app/gestao/supervisao.py.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
@@ -307,6 +307,16 @@ let porContratos = false;
 
 /** O nome do ícone, ao passar o mouse ou chegar pelo teclado. Fica no body: dentro do trilho, que rola, sairia cortado. */
 interface Dica { rotulo: string; texto: string; left: number; top: number }
+/** Fora do estado do trilho: passar o mouse pelos ícones redesenhava a lista inteira ao lado (29/12). */
+let dicaAgora: Dica | null = null;
+const ouvintesDaDica = new Set<() => void>();
+const dizer = (d: Dica | null) => { if (d !== dicaAgora) { dicaAgora = d; ouvintesDaDica.forEach((f) => f()); } };
+const ouvirDica = (f: () => void) => { ouvintesDaDica.add(f); return () => { ouvintesDaDica.delete(f); }; };
+function DicaDoTrilho() {
+  const dica = useSyncExternalStore(ouvirDica, () => dicaAgora);
+  useEffect(() => () => dizer(null), []);
+  return dica && createPortal(<div className="sup-dica" style={{ left: dica.left, top: dica.top }} aria-hidden><b>{dica.rotulo}</b>{dica.texto}</div>, document.body);
+}
 
 function ItemDoTrilho({ rotulo, dica, Icone, ativo, clique, dizer, anima, n = 0, tom = "", painel = false, chegando }: {
   rotulo: string; dica: string; Icone: LucideIcon; ativo: boolean; clique: () => void; dizer: (d: Dica | null) => void; anima: string;
@@ -369,7 +379,6 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
   const [minimizada, setMinimizada] = useState(() => lerGuardado<boolean>(CHAVE_MINIMIZADA) === true);
   const minimizar = (v: boolean) => { setMinimizada(v); guardar(CHAVE_MINIMIZADA, v); if (v) { setAberto(null); lembrarPainel(null); } };
   const escolher = useCallback((p: Painel | null) => { setAberto(p); if (atual === "central") lembrarPainel(p); }, [atual]);
-  const [dica, dizer] = useState<Dica | null>(null);
   const versaoNova = useAtualizarSemAtrapalhar();
   const trilho = useRef<HTMLElement>(null);
   useIconesAnimados(trilho);
@@ -431,7 +440,7 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
   const contratos = sup.dados?.contratos ?? [];
   const esperandoEquipe = sup.equipe.filter((l) => l.espera_desde).length;
 
-  // As primeiras conversas de cada aba ficam guardadas no navegador: o clique em "Abrir conversa" já mostra as mensagens.
+  // O endereço das primeiras conversas de cada aba fica guardado no navegador: o clique em "Abrir conversa" vai direto.
   useEffect(() => {
     if (!sup.dados) return;
     const primeiras = (l: Pessoa[]) => l.slice(0, 15);
@@ -513,7 +522,7 @@ export function TrilhoDaSupervisao({ atual, semAcesso }: { atual: Tela; semAcess
           clique={() => window.location.reload()} dizer={dizer} anima="gira" n={1} tom="verde" />}
         <ItemDoTrilho rotulo="Minimizar" dica="Esconde a lateral e deixa a conversa na tela inteira" Icone={PanelLeftClose} ativo={false} clique={() => minimizar(true)} dizer={dizer} anima="minimiza" />
       </nav>
-      {dica && createPortal(<div className="sup-dica" style={{ left: dica.left, top: dica.top }} aria-hidden><b>{dica.rotulo}</b>{dica.texto}</div>, document.body)}
+      <DicaDoTrilho />
       <span className={`aov-encaixe compacto${aberto && encaixado ? " aberto" : ""}`} aria-hidden />
       {comFaixa && (
         <Faixa conversa={conversa} saidas={saidas} proxima={seguinte} restam={depois} abrir={irPara}
@@ -577,7 +586,7 @@ function Moldura({ titulo, fechar, lugar, encaixado, focar, children }: Vista & 
   useEffect(() => (caixa.current ? ligarArraste(caixa.current, () => sair.current()) : undefined), []);
   return (
     <motion.div ref={caixa} tabIndex={-1} className={`aov-pop-lado compacto sup-painel${encaixado ? " encaixado" : ""}`} role="dialog" aria-label={titulo} style={lugar}
-      initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>
+      initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={encaixado ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>
       <header className="sup-topo">
         <h2>{titulo}</h2>
         <button type="button" className="btn ghost sm" onClick={fechar} aria-label="Fechar"><X size={16} /></button>

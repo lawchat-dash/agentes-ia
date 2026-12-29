@@ -525,9 +525,6 @@ html.celular .compacto .aov-cartao footer svg { width: 16px; height: 16px; }
 html.celular .sup-mais .btn { height: 44px; font-size: 14px; }
 html.celular .sup-linha { padding: 10px 12px; }
 html.celular .sup-linha b { font-size: 15px; }
-html.celular .sup-abrindo header { padding: 0 16px; }
-html.celular .sup-abrindo-falas { padding: 14px 16px; }
-html.celular .sup-abrindo footer { margin: 10px 12px 12px; font-size: 14px; }
 
 /* Atendimento no celular (dono, 29/12): o espaço é da conversa.
    Na lista, as abas da supervisão sobem para a linha do topo; os botões ficam no fim dela, por cima. */

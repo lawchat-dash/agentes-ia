@@ -51,27 +51,26 @@ function recadoDoLead(l: Lead, agora: number): { texto: string; tom: "pronto" | 
 }
 
 /** Cartão do lead (Ao vivo e Follow-up). O anel em volta do emoji é o % da etapa, na cor da etiqueta dela.
- * 19/12 (dono): cartões arredondados no lugar da lista corrida. */
+ * 19/12 (dono): cartões arredondados no lugar da lista corrida. 29/12: as animações são de CSS; com uma por cartão no
+ * JavaScript a troca de aba travava. */
 export function CartaoLead({ l, ordem, botao = "Ver chat", etapa = ETIQUETA[l.fase], aberto = false, novo = false, alerta = false, classe = "", etiquetas, direita, children, acoes, rodape, aoAbrir }: {
   l: Pick<Lead, "nome" | "fase" | "pct" | "faltam">; classe?: string; direita?: ReactNode; acoes?: ReactNode; ordem: number; botao?: string; etapa?: string; aberto?: boolean; novo?: boolean; alerta?: boolean; etiquetas?: ReactNode; children?: ReactNode; rodape: ReactNode; aoAbrir: () => void;
 }) {
   const pct = l.pct ?? 0;
   return (
-    <motion.article initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: .24, delay: Math.min(ordem, 10) * .03, ease: [.22, 1, .36, 1] }}
+    <article style={{ animationDelay: `${Math.min(ordem, 8) * 20}ms` }}
       className={`aov-cartao e-${l.fase}${aberto ? " on" : ""}${novo ? " novo" : ""}${alerta ? " sem-resposta" : ""}${classe ? ` ${classe}` : ""}`}>
       <div className="aov-cartao-topo">
         <span className="aov-cartao-anel" title={`${ETAPAS[l.fase].nome}: ${pct}% da etapa`}>
           <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" />
-            <motion.circle cx="22" cy="22" r="20" className="cheio" pathLength={100} initial={{ strokeDasharray: "0 100" }}
-              animate={{ strokeDasharray: `${pct} 100` }} transition={{ duration: .7, ease: [.22, 1, .36, 1] }} /></svg>
+            <circle cx="22" cy="22" r="20" className="cheio" pathLength={100} strokeDasharray={`${pct} 100`} /></svg>
           <span aria-hidden="true">{ETAPAS[l.fase].emoji}</span>
         </span>
         <div className="aov-cartao-quem">
           <b title={l.nome}>{l.nome}</b>
           <span className="aov-tags"><span className={`aov-tag e-${l.fase}`}>{etapa}</span>{etiquetas}</span>
         </div>
-        {direita ?? (l.pct !== null && <strong className={pct >= 100 ? "completo" : ""}><Numero valor={pct} />%</strong>)}
+        {direita ?? (l.pct !== null && <strong className={pct >= 100 ? "completo" : ""}>{pct}%</strong>)}
       </div>
       {children}
       {l.faltam.length > 0 && (
@@ -81,7 +80,7 @@ export function CartaoLead({ l, ordem, botao = "Ver chat", etapa = ETIQUETA[l.fa
         </div>
       )}
       <footer><small>{rodape}</small>{acoes}<button type="button" onClick={aoAbrir}><MessageCircle size={14} /> {botao}</button></footer>
-    </motion.article>
+    </article>
   );
 }
 
@@ -331,11 +330,11 @@ export function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixa
   const primeira = useRef(true);
   useEffect(() => {
     if (primeira.current) { primeira.current = false; return; }
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (nova || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;      // na lateral nova a troca é na hora
     setTrocando(true);
     const t = window.setTimeout(() => setTrocando(false), 320);
     return () => window.clearTimeout(t);
-  }, [filtro, fase]);
+  }, [filtro, fase, nova]);
   const { avisos, mais: maisAvisos, erro: erroAvisos } = useAvisos();
   // Notificações recolhidas por padrão (dono, 17/12): só a faixa com o total e a última; o clique abre a lista.
   const [avisosAbertos, setAvisosAbertos] = useState(() => localStorage.getItem(CHAVE_AVISOS) === "1");
@@ -352,7 +351,7 @@ export function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixa
 
   return (
     <motion.div ref={caixa} className={`aov-pop-lado${nova ? " compacto" : ""}${encaixado ? " encaixado" : ""}`} role="dialog" aria-label={TITULO[filtro]} style={lugar}
-      initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>
+      initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={encaixado ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>
       <header className="aov-pop-lado-topo">
         <span className="aov-vivo-forte" aria-hidden><i /><i /><i /></span>
         <AnimatePresence mode="wait" initial={false}>

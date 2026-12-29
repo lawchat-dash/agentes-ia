@@ -771,10 +771,10 @@ async def supervisao(pedido: Request, aberto: str = "", ctx: Contexto = Depends(
     }
 
 
-# ------------------------------------------------------------------ as últimas mensagens, para a conversa aparecer na hora do clique
-# A tela da plataforma leva alguns segundos para abrir. O navegador guarda (só em memória) as últimas mensagens dos primeiros
-# leads de cada aba e mostra na hora, enquanto a conversa abre por trás. Abrir a conversa de verdade por antecipação não dá:
-# a plataforma marcaria tudo como lido.
+# ------------------------------------------------------------------ o endereço das conversas, para o clique ir direto
+# O navegador guarda (só em memória) o endereço da conversa dos primeiros leads de cada aba. Abrir a conversa de verdade por
+# antecipação não dá: a plataforma marcaria tudo como lido. As mensagens só vão para a tela de antes de 29/12, que ainda
+# pode estar aberta no navegador de alguém (ela mostrava uma cópia da conversa; o dono trocou por um carregamento pequeno).
 CONVERSAS_POR_VEZ, MENSAGENS_POR_CONVERSA = 15, 20
 _SQL_ULTIMAS = f"""
 select l.id, l.id_sessao_helena, m.autor, m.tipo, m.texto, m.texto_extraido, m.enviada_em
@@ -787,6 +787,7 @@ select l.id, l.id_sessao_helena, m.autor, m.tipo, m.texto, m.texto_extraido, m.e
 
 class Conversas(BaseModel):
     ids: list[str]
+    so_endereco: bool = False
 
 
 @api.post("/conversas")
@@ -794,9 +795,15 @@ async def conversas(dados: Conversas, pedido: Request, ctx: Contexto = Depends(T
     pool = await _so_se_disponivel(pedido, ctx)
     ids = [i for i in dict.fromkeys(dados.ids) if _UUID.fullmatch(i)][:CONVERSAS_POR_VEZ]
     saida: dict[str, Any] = {}
-    for r in await pool.fetch(_SQL_ULTIMAS, ids, ctx.escritorio()) if ids else []:
+
+    def endereco(r: Any) -> str | None:
         sessao = str(r["id_sessao_helena"] or "")
-        c = saida.setdefault(str(r["id"]), {"sessao": sessao if re.fullmatch(r"[0-9A-Za-z-]{1,64}", sessao) else None, "mensagens": []})
+        return sessao if re.fullmatch(r"[0-9A-Za-z-]{1,64}", sessao) else None
+    if dados.so_endereco:
+        return {"conversas": {str(r["id"]): {"sessao": endereco(r)} for r in await pool.fetch(
+            "select id, id_sessao_helena from agentesia_leads where id = any($1::uuid[]) and id_escritorio = $2::uuid", ids, ctx.escritorio())}}
+    for r in await pool.fetch(_SQL_ULTIMAS, ids, ctx.escritorio()) if ids else []:
+        c = saida.setdefault(str(r["id"]), {"sessao": endereco(r), "mensagens": []})
         if r["autor"]:
             texto = (r["texto"] or "").strip()[:1500] if (r["tipo"] or "texto") == "texto" else regra.previa(r["tipo"], r["texto"], r["texto_extraido"], 600)
             c["mensagens"].append({"autor": r["autor"], "texto": texto, "em": _iso(r["enviada_em"])})
