@@ -95,10 +95,10 @@ let ultimaVez = 0;
 /** Abaixo disso a plataforma vira tela de celular, sem a lista ao lado da conversa. */
 const LARGURA_COM_LISTA = 960;
 /**
- * Conversa direta: depois de "carregada", a plataforma ainda mostra a tela escura "Sincronizando" (medido em 29/12: carregou em
- * 2 s, chat na tela em 5,3 s). Ela não avisa quando acaba; a folga acompanha o tempo que ela levou para carregar neste computador.
+ * Conversa direta: depois de "carregada", a plataforma ainda mostra a tela escura "Sincronizando" (medido em 29/12: carregou em 1,3 a
+ * 2 s, chat na tela perto de 5,5 s). Ela não avisa quando acaba; a folga acompanha o tempo que ela levou para carregar neste computador.
  */
-const folgaDaConversa = (carregouEm: number) => Math.min(6000, Math.max(2800, carregouEm * 1.7));
+const folgaDaConversa = (carregouEm: number) => Math.min(7500, Math.max(4300, carregouEm * 2));
 /** O último clique ou tecla no painel: as telas que entram por trás esperam a pessoa parar. */
 let ultimoGesto = 0;
 if (typeof window !== "undefined") for (const g of ["pointerdown", "keydown", "wheel"]) window.addEventListener(g, () => { ultimoGesto = Date.now(); }, { capture: true, passive: true });
