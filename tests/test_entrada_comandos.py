@@ -177,3 +177,25 @@ def test_dockerfile():
     assert "app.entrada_comandos:app" in texto and "USER lawchat" in texto and "/saude" in texto
     assert "--proxy-headers" in texto, "sem isto todo mundo teria o mesmo endereço no limite de tentativas"
     assert "AGENTESIA_" not in texto
+
+
+def test_a_fala_aparece_sem_o_recado_interno_da_ia():
+    from app import midia
+    from app.comandos.base import texto_da_mensagem as ver
+    imagem = "[O lead enviou uma imagem. O que dá para ver:]\n- **Tipo:** outra — cartão de saudação.\n- **Texto:** Feliz Natal\nLegenda do lead: pra vocês"
+    assert ver("imagem", imagem, None) == "📷 Imagem: cartão de saudação.\nTexto: Feliz Natal\nLegenda do lead: pra vocês"
+    assert ver("imagem", "", imagem).startswith("📷 Imagem: cartão")
+    assert ver("documento", '[O lead enviou o documento "laudo: joelho.pdf". Conteúdo:]\nLaudo médico', None) == "📎 Documento: Laudo médico"
+    assert ver("audio", "[O lead enviou um áudio encaminhado de outra pessoa. O que se ouve: vai [hoje] lá]", None) == "🎤 Áudio: vai [hoje] lá"
+    assert ver("audio", midia.AUDIO_NAO_OUVIDO, None) == "🎤 Áudio: a IA não conseguiu abrir"
+    assert ver("imagem", midia.IMAGEM_SEM_VER + "\nLegenda do lead: meu joelho", None) == "📷 Imagem: a IA não conseguiu abrir\nmeu joelho"
+    assert ver("imagem", "[O atendente enviou uma imagem ao lead.]", None) == "📷 Imagem (sem transcrição)"
+    assert ver("texto", "[quero] saber - do meu *direito*", None) == "[quero] saber - do meu direito"
+    assert ver("texto", "", None) == "(mensagem vazia)"
+
+
+def test_nenhum_comando_acontece_sem_confirmar():
+    """O pedido que executa sai de um lugar só, o botão de confirmar do pop-up; clicar em etapa ou comando só abre a prévia (dono, 29/12)."""
+    pagina = entrada.TELA.read_text(encoding="utf-8")
+    assert pagina.count("pedir('executar'") == 1 and pagina.count("onclick: confirmar") == 1 and pagina.count("confirmar()") == 1
+    assert "Nada mudou ainda." in pagina

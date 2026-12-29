@@ -75,6 +75,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .luz.viva::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: onda 2.6s var(--ease-out) infinite; }
 
 .titulo { margin: 20px 4px 8px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+.titulo span { margin-left: 8px; font-weight: 400; color: var(--ink-3); }
 .andares { isolation: isolate; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-3); }
 .andares li { flex: 1 1 auto; }
 .andar { position: relative; width: 100%; min-height: 36px; padding: 6px 11px; border-radius: 10px; font-size: 13px; color: var(--ink-2); white-space: nowrap; transition: background-color .15s, color .25s; }
@@ -163,6 +164,8 @@ dialog.crescendo .corpo { overflow-y: hidden; }
 .falha:empty { display: none; }
 .falha:not(:empty) + .rodape { border-top: 0; }
 .rodape { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--line); }
+.ainda { flex: 1 0 100%; display: flex; align-items: center; justify-content: flex-end; gap: 7px; color: var(--ink-2); font-size: 13px; }
+.ainda svg { width: 16px; height: 16px; }
 .rodape .lig { margin-right: auto; min-height: 44px; padding: 0 14px; font-size: 14px; }
 
 .acao {
@@ -277,6 +280,7 @@ input[type="datetime-local"].caixa { max-width: 270px; }
   .cmd .acoes { grid-column: 1 / -1; margin-top: 8px; }
   .cmd .acao { flex: 1; min-height: 44px; }
   .andares .fora { margin-left: 0; padding-left: 0; border-left: 0; }
+  .ainda { order: -2; justify-content: center; }
   .rodape .acao { flex: 1 1 100%; order: -1; }
   .rodape .lig { margin: 0 auto; }
 }
@@ -521,7 +525,7 @@ function desenharPainel() {
   for (const [codigo, no] of andares) {
     const atual = etapas.some((e) => e.codigo === codigo && e.atual);
     no.disabled = atual;
-    no.title = atual ? 'Etapa atual' : `Mudar para ${no.textContent}`;
+    no.title = atual ? 'Etapa atual' : `Mudar para ${no.textContent} (pede confirmação)`;
     if (atual) no.setAttribute('aria-current', 'step'); else no.removeAttribute('aria-current');
   }
   deslizar(etapaAntes, document.querySelector('.andar[aria-current]'));
@@ -607,7 +611,7 @@ function montarPainel(ids) {
       } }, 'Atualizar'),
       el('button', { class: 'lig', type: 'button', onclick: () => { acesso.limpar(); telaDeEntrada(); } }, 'Sair'))),
     el('section', { class: 'ficha', id: 'visor', 'aria-label': 'Lead aberto' }),
-    funil.length > 0 && el('nav', { 'aria-label': 'Etapas do funil' }, el('h2', { class: 'titulo' }, 'Etapa'), el('ol', { class: 'andares' }, funil.map(andar))),
+    funil.length > 0 && el('nav', { 'aria-label': 'Etapas do funil' }, el('h2', { class: 'titulo' }, 'Etapa', el('span', {}, 'Clique para mudar. Você confirma antes.')), el('ol', { class: 'andares' }, funil.map(andar))),
     el('h2', { class: 'titulo' }, 'Comandos'), el('ul', { class: 'linhas-cmd', id: 'comandos' }),
     el('h2', { class: 'titulo' }, 'Consultas'), el('div', { class: 'bolas', role: 'group', 'aria-label': 'Consultas' }, [...bolas.values()]),
     el('p', { id: 'recado', role: 'status' }));
@@ -786,8 +790,9 @@ function desenharRodape() {
   if (a.semPrevia) botoes.push(el('button', { class: 'acao', type: 'button', disabled: a.calculando, onclick: () => pedirPrevia() }, 'Tentar de novo'));
   else if (!a.feito && q?.pode) {
     botoes.push(el('button', { class: 'acao' + (a.enviando ? ' enviando' : ''), type: 'button', id: 'confirmar', onclick: confirmar,
-      disabled: a.enviando || a.calculando || falta(a) }, a.enviando ? 'Enviando…' : q.confirmar));
+      disabled: a.enviando || a.calculando || falta(a) }, a.enviando ? 'Enviando…' : `Confirmar: ${q.confirmar[0].toLowerCase()}${q.confirmar.slice(1)}`));
   }
+  if (!a.feito && !a.semPrevia && !a.enviando && q?.pode) botoes.unshift(el('p', { class: 'ainda' }, icone('parada'), 'Nada mudou ainda. Só acontece depois que você confirmar.'));
   const focado = document.activeElement?.id === 'confirmar';
   a.rodape.replaceChildren(...botoes);
   if (focado) document.getElementById('confirmar')?.focus();

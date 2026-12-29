@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import Request
 
+from app.gestao.atendimento_dados import fala_limpa
 from app.gestao.rotas import Contexto, _repo
 from app.gestao.rotas_execucoes import mascarar_texto
 from app.notificacoes import fuso
@@ -149,10 +151,29 @@ def faz(momento: datetime) -> str:
     return f"há {horas} h" if horas < 48 else f"há {horas // 24} dias"
 
 
+# O recado que app/midia escreve para a IA em volta do arquivo: "[O lead enviou uma imagem. O que dá para ver:]".
+_DITO_NO_ARQUIVO = re.compile(r"^\[O (?:lead|atendente) enviou [^\n:]*?O que (?:se ouve|diz|ele disse|ele fala no vídeo): (.*)\]", re.S)
+_CABECALHO = re.compile(r"^\[O (?:lead|atendente) enviou [^\n]*:\]\n")
+_SEM_CONTEUDO = re.compile(r"^\[O (?:lead|atendente) enviou ([^\]]*)\]\s*")
+
+
+def sem_recado(texto: str) -> str:
+    """O texto sem o recado interno da IA e sem marcação: do arquivo fica só o que ele diz ou mostra."""
+    if _DITO_NO_ARQUIVO.match(texto):
+        texto = _DITO_NO_ARQUIVO.sub(lambda m: m[1], texto)
+    elif _CABECALHO.match(texto):
+        linhas = [re.sub(r"^\s*[-•]\s+", "", x) for x in fala_limpa(_CABECALHO.sub("", texto)).splitlines()]
+        return re.sub(r"^Tipo:\s*(?:outr[ao]\s*[—–-]\s*)?", "", "\n".join(linhas))
+    elif m := _SEM_CONTEUDO.match(texto):
+        resto = re.sub(r"^Legenda do \w+: ", "", texto[m.end():])
+        return "\n".join(x for x in ("a IA não conseguiu abrir" if " não " in m[1] else "", resto) if x)
+    return fala_limpa(texto)
+
+
 def texto_da_mensagem(tipo: str | None, texto: str | None, extraido: str | None, tamanho: int = 600) -> str:
     """O que a pessoa lê: o texto, a transcrição do áudio ou o tipo do arquivo. CPF e RG mascarados."""
     midia = MIDIAS.get(tipo or "")
-    dito = "\n".join(" ".join(parte.split()) for parte in ((texto or "").strip() or extraido or "").splitlines() if parte.strip())
+    dito = "\n".join(" ".join(parte.split()) for parte in sem_recado((texto or "").strip() or extraido or "").splitlines() if parte.strip())
     dito = mascarar_texto(dito if len(dito) <= tamanho else dito[:tamanho].rstrip() + "…")
     if midia:
         return f"{midia}: {dito}" if dito else f"{midia} (sem transcrição)"
