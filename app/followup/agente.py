@@ -318,8 +318,11 @@ def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
         t = _limpo(fala)
         if len(t) <= 200 and _DEIXA_PARA_O_ANO.search(t):
             return str(fala)
-        if t and len(t) <= 120 and _DEPOIS_DA_VIRADA.search(t) and not re.search(r"\binformac|\besperava\b", t) and not _NAO_E_PEDIDO.search(t):
-            return str(fala)
+        # 29/12: num áudio longo o pedido ("entrem em contato depois do Ano Novo") está numa frase só, e o lembrete saiu no dia seguinte.
+        for frase in [t, *map(_limpo, re.split(r"[.!?\n]+", str(fala or "")))]:
+            if frase and len(frase) <= 120 and _DEPOIS_DA_VIRADA.search(frase) and not re.search(r"\binformac|\besperava\b", frase) \
+                    and not _NAO_E_PEDIDO.search(frase):
+                return str(fala)
         if t and len(t) <= 200 and not _NAO_E_PEDIDO.search(t) and (achado := _PEDE_OUTRO_DIA.search(t) or _DIA_E_MELHOR.search(t)):
             if "amanha" in achado.group(0) and _AMANHA_NAO_E_PEDIDO.search(t):
                 continue

@@ -509,10 +509,14 @@ ASSUNTO: dict[str, re.Pattern[str]] = {
                             r"papel|papeis|cat|registro\w*|comprovante\w*)\b"),
     "laudo_com_cid": _re(r"\b(?:laudo\w*|relatorio\w*|atestad\w*|cid|medic[oa]s?|neuro\w*|psiquiatr\w*|document\w*|papel|"
                          r"papeis)\b"),
-    "demissao_ano": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
+    "demissao_ano": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|saida|desligad\w*|dispensad\w*|mandad\w*|embora|"
+                        # 29/12: "Qual foi a última vez que você trabalhou de carteira assinada?" + a data solta era descartada.
+                        r"ultima vez que (?:voce |o senhor |a senhora )?trabalh\w*|"
                         r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|ultimo (?:mes|dia) de (?:trabalho|servico|carteira)|"
                         r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),
-    "demissao_mes": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
+    "demissao_mes": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|saida|desligad\w*|dispensad\w*|mandad\w*|embora|"
+                        # 29/12: "Qual foi a última vez que você trabalhou de carteira assinada?" + a data solta era descartada.
+                        r"ultima vez que (?:voce |o senhor |a senhora )?trabalh\w*|"
                         r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|ultimo (?:mes|dia) de (?:trabalho|servico|carteira)|"
                         r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),
     "demissao_ha_muitos_anos": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|embora|"
