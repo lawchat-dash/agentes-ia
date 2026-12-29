@@ -1799,6 +1799,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             and not _dispensa_a_conta(entrada, saida):
         linhas.append("\n" + LINHA_SAIDA_MAIS_FACIL)
         saida.contexto["saida_mais_facil"] = True
+    if etapa == "periododegraca" and _familia(produto) == "auxilio_acidente" and _mes_nao_muda_a_conta(
+            saida.fatos_depois, _regras_do_periodo(entrada, produto)):
+        linhas.append("\n" + LINHA_MES_NAO_MUDA)
     if contrato_com_a_equipe := str(entrada.fatos_sistema.get("contrato") or "") == situacoes.CONTRATO_COM_A_EQUIPE:
         linhas.append("\n" + situacoes.LINHA_CONTRATO_COM_A_EQUIPE)
     so_o_emprego = etapa == "contratos" and situacoes.so_conta_do_emprego(
@@ -2401,6 +2404,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "Pelos FATOS DO SISTEMA a pessoa estava coberta na data do acidente: não peça análise "
                                    "da equipe por causa de seguro-desemprego ou de data (o seguro não muda nada aqui). "
                                    "Deixe notificacao vazia e siga o roteiro de quem está coberto (passe para o Closer)."))
+        if (etapa == "periododegraca" and not destino and resposta.get("notificacao") == "analise_humana"
+                and _familia(produto) == "auxilio_acidente" and _mes_nao_muda_a_conta(saida.fatos_depois, regras)
+                and _EQUIPE_PELO_MES.search(normalizar_texto(" ".join(textos_ditos + list(map(str, entrada.novas or [])))))
+                and (falta_so := _periodo_nao_cobre(entrada, saida, regras)) in ("a_confirmar", "falta_contribuicao", "fora")
+                and str(saida.fatos_depois.get("vinculo_na_data") or "") != "empregado_sem_registro"
+                and str(saida.fatos_depois.get("contribuiu_por_conta_propria") or "") != "sim" and not _na_crise(entrada, saida)):
+            guardas.append(_Guarda("equipe_pelo_mes", LINHA_MES_NAO_MUDA + " Deixe notificacao vazia. "
+                                   + _orientacao_periodo_nao_cobre(saida, falta_so)))
         if esquecida := _desqualificacao_esquecida(entrada, produto, saida, etapa, destino, destinos):
             guardas.append(_Guarda("desqualificacao_esquecida", esquecida))
         vai_ao_closer = destino == "closer" or _anuncia_o_closer([m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis)
@@ -16868,6 +16879,22 @@ ORIENTACAO_RECUSOU_E_INSISTIU = (
 LINHA_SAIDA_NAO_LEMBRADA = (
     "(sistema) O lead já disse duas vezes que não lembra quando saiu do emprego. NÃO pergunte essa data de novo e não afirme que ele tem "
     "ou não tem direito: diga que tudo bem, que a equipe vai olhar o caso, e use a notificação analise_humana, com transferir_para vazio.")
+
+
+LINHA_MES_NAO_MUDA = (
+    "(sistema) O ano da saída do emprego já basta: o mês não muda a conta. NÃO pergunte o mês da saída e não chame a equipe por falta dele.")
+
+
+_EQUIPE_PELO_MES = re.compile(r"\b(?:mes|meses|datas?|nao (?:me )?(?:lembr\w*|record\w*|sei))\b")
+
+
+def _mes_nao_muda_a_conta(fatos: dict[str, Any], regras: Any) -> bool:
+    """29/12: o lead saiu em 2010, acidente em 2021, e a IA pediu o mês e chamou a equipe por ele. O mês
+    só é preciso quando o ano deixa a conta perto do limite."""
+    if not _ano(fatos.get("demissao_ano")) or fatos.get("demissao_mes") not in (None, ""):
+        return False
+    cobertura = contexto.cobertura_na_data_do_acidente(fatos, regras)
+    return bool(cobertura) and cobertura[0] in ("dentro", "fora")
 
 
 LINHA_SAIDA_MAIS_FACIL = (

@@ -478,6 +478,10 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
 # descartada e a conta do período de graça não fechava (cenário 02 da bateria).
 _ULTIMO_PAGAMENTO = (r"ultima contribuicao|(?:pag(?:uei|ou|ava|ar)|parei de pagar|recolh\w*) (?:o |a |ao |pelo )?"
                      r"(?:meu |minha )?(?:inss|carne|guia|gps|mei)|contribui(?:|a|u|ram)")
+# 29/12: em 14 dias, dezenas de respostas à pergunta do roteiro ("Qual foi a última vez que você trabalhou de carteira?")
+# foram descartadas por não terem "saiu" nem "demissão"; a conta não fechava e o lead caía na equipe.
+_ULTIMA_CARTEIRA = (r"ultima vez que (?:\w+ ){0,4}?trabalh\w*|rescis\w*|baixa (?:na|da|em|de) (?:\w+ )?(?:carteira|firma|empresa)|"
+                    r"carteira (?:\w+ ){0,3}?(?:dada|dado|deu|deram) baixa")
 ASSUNTO: dict[str, re.Pattern[str]] = {
     "aposentado": _re(r"\baposent\w*"),
     "aposentadoria_pedida": _re(r"\baposent\w*"),
@@ -499,7 +503,8 @@ ASSUNTO: dict[str, re.Pattern[str]] = {
     "documentos_rurais": _re(r"\b(?:rural|rurais|roca|lavoura|agricult\w*|sitio|fazenda|terra|terreno|plant\w*|"
                              r"colheita|sindicato|produtor\w*|lavrador\w*|itr|ccir|pronaf|dap|caf|incra|campo|"
                              r"rocado|gado|criacao)\b"),
-    "demissao_meses_antes_do_acidente": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|"
+    "demissao_meses_antes_do_acidente": _re(r"\b(?:" + _ULTIMA_CARTEIRA + r"|"
+        r"demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|"
                                             r"mandad\w*|embora|desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|"
                                             r"parei|parou|ultimo emprego|emprego)\b"),
     "seguro_desemprego": _re(r"\b(?:seguro\w*|desemprego)\b"),
@@ -509,17 +514,14 @@ ASSUNTO: dict[str, re.Pattern[str]] = {
                             r"papel|papeis|cat|registro\w*|comprovante\w*)\b"),
     "laudo_com_cid": _re(r"\b(?:laudo\w*|relatorio\w*|atestad\w*|cid|medic[oa]s?|neuro\w*|psiquiatr\w*|document\w*|papel|"
                          r"papeis)\b"),
-    "demissao_ano": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|saida|desligad\w*|dispensad\w*|mandad\w*|embora|"
-                        # 29/12: "Qual foi a última vez que você trabalhou de carteira assinada?" + a data solta era descartada.
-                        r"ultima vez que (?:voce |o senhor |a senhora )?trabalh\w*|"
+    "demissao_ano": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|saida|desligad\w*|dispensad\w*|mandad\w*|embora|" + _ULTIMA_CARTEIRA + r"|"
                         r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|ultimo (?:mes|dia) de (?:trabalho|servico|carteira)|"
                         r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),
-    "demissao_mes": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|saida|desligad\w*|dispensad\w*|mandad\w*|embora|"
-                        # 29/12: "Qual foi a última vez que você trabalhou de carteira assinada?" + a data solta era descartada.
-                        r"ultima vez que (?:voce |o senhor |a senhora )?trabalh\w*|"
+    "demissao_mes": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|saida|desligad\w*|dispensad\w*|mandad\w*|embora|" + _ULTIMA_CARTEIRA + r"|"
                         r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|ultimo (?:mes|dia) de (?:trabalho|servico|carteira)|"
                         r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),
-    "demissao_ha_muitos_anos": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|embora|"
+    "demissao_ha_muitos_anos": _re(r"\b(?:" + _ULTIMA_CARTEIRA + r"|"
+        r"demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|embora|"
                                    r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|"
                                    r"ultimo emprego|pedi (?:as )?contas?|" + _ULTIMO_PAGAMENTO + r")\b"),
     # 14/12 (leads reais, Coelho e Alves): "hoje estou sem trabalhar pq não aguento de dor" (resposta à data) e "tenho
@@ -621,6 +623,8 @@ def fora_do_assunto(chave: str, trecho: str, historico: list[dict[str, Any]], no
         return False
     trecho_normal = normalizar(trecho)
     mensagem, pergunta = _contexto_do_trecho(trecho_normal, historico, novas, normalizar)
+    if chave.startswith("demissao_") and pediu_a_ultima_carteira(historico):
+        return False                 # "Só um momento" / "Fica à vontade 😊" / "18/04/2025": a pergunta é a de antes
     if not mensagem and not pergunta:
         return False                 # sem achar onde está o trecho, a conferência do trecho já decidiu
     if chave == "contribuiu_por_conta_propria" and _CONTRIBUIU_PARA_O_PROBLEMA.search(pergunta) and not padrao.search(mensagem):
@@ -630,3 +634,41 @@ def fora_do_assunto(chave: str, trecho: str, historico: list[dict[str, Any]], no
     if chave == "tem_advogado_no_caso" and re.search(r"\bassin\w+ (?:\w+ ){0,2}?contrato ou procuracao\b", pergunta):
         return False
     return not (padrao.search(mensagem) or padrao.search(pergunta))
+
+
+# ---------------------------------------------------------------------------- C. a última carteira antes do acidente
+_PEDIU_A_CARTEIRA = _re(r"\b(?:ultima vez que (?:\w+ ){0,4}?trabalh\w*|(?:saiu|saida) d\w+ (?:\w+ ){0,3}?emprego|"
+                        r"antes d\w+ (?:acidente|queda|lesao)\b.{0,40}\btrabalh\w*\b.{0,20}\b(?:carteira|registrad\w*|clt)|"
+                        r"trabalh\w*\b.{0,20}\b(?:carteira|registrad\w*|clt)\b.{0,30}\bantes d\w+ (?:acidente|queda|lesao))\b")
+_NAO_E_A_DATA = _re(r"\bseguro desemprego\b|\b(?:10|dez) anos\b|\badvogad\w*\b")
+_SO_O_ANO_DITO = _re(r"^(?:(?:foi|la|so|sim|em|no|ano|de|por volta|acho que|eu acho que|mais ou menos|antes do acidente) )*"
+                     r"((?:19|20)\d\d)(?: (?:eu acho|acho|mais ou menos|por ai|se nao me engano))?$")
+_FAZ_MUITO_TEMPO = _re(r"^(?:(?:ja|faz|fazia|tem|foi|ha|a|isso|sim|la|bem) )*muit[oa]s? (?:tempo|anos)(?: (?:atras|ja|isso|mesmo|que \w+))*$")
+
+
+def pediu_a_ultima_carteira(historico: list[dict[str, Any]] | None) -> bool:
+    """A última pergunta da casa (a "Fica à vontade 😊" no meio não conta) foi a da última carteira antes do acidente."""
+    from app.cerebro.extrator import normalizar
+
+    for mensagem in reversed(historico or []):
+        texto = str(mensagem.get("texto") or "")
+        if mensagem.get("autor") in AUTORES_DA_IA and "?" in texto:
+            pergunta = normalizar(texto)
+            return bool(_PEDIU_A_CARTEIRA.search(pergunta)) and not _NAO_E_A_DATA.search(pergunta)
+    return False
+
+
+def saida_pela_pergunta(historico: list[dict[str, Any]] | None, novas: list[str],
+                        normalizar: Callable[[str], str]) -> tuple[str, Any, str] | None:
+    """(chave, valor, trecho) da saída dita numa resposta seca ("2010", "muito tempo atrás")
+    à pergunta da última carteira. O ano vale mais que o "faz tempo" do mesmo lote."""
+    if not pediu_a_ultima_carteira(historico):
+        return None
+    falas = [(str(t), normalizar(str(t))) for t in novas or []]
+    for texto, normal in falas:
+        if achado := _SO_O_ANO_DITO.match(normal):
+            return "demissao_ano", int(achado.group(1)), texto
+    for texto, normal in falas:
+        if _FAZ_MUITO_TEMPO.match(normal):
+            return "demissao_ha_muitos_anos", "sim", texto
+    return None

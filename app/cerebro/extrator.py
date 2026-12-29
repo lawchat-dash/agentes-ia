@@ -557,6 +557,16 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
         extracao.fatos.append(FatoExtraido(achado.chave, valor, achado.trecho))
         extracao.resolvidos.append({"chave": achado.chave, "valor": valor, "trecho": achado.trecho,
                                     "pergunta": resposta_curta.ultima_pergunta(historico)[-200:]})
+    # 29/12: "chegou a trabalhar de carteira antes do acidente?" / "Muito tempo atrás" / "2010" não virava fato: sem o ano da
+    # saída a conta do período de graça não fecha.
+    ja_tem = {f.chave for f in extracao.fatos} | {c for c, v in fatos_conhecidos.items() if v not in (None, "")}
+    da_saida = resposta_curta.saida_pela_pergunta(historico, novas, normalizar) if "demissao_ano" in aceitas else None
+    if da_saida and not ja_tem & {"demissao_ano", "demissao_meses_antes_do_acidente", da_saida[0]} \
+            and not any(f.chave == "acidente_ano" for f in extracao.fatos) \
+            and not (da_saida[0] == "demissao_ano" and str(fatos_conhecidos.get("acidente_ano") or "9999") < str(da_saida[1])):
+        extracao.fatos.append(FatoExtraido(*da_saida))
+        extracao.resolvidos.append({"chave": da_saida[0], "valor": da_saida[1], "trecho": da_saida[2],
+                                    "pergunta": resposta_curta.ultima_pergunta(historico)[-200:]})
     texto_lead = normalizar(" ".join(novas))
     _servidor_pelo_regime(extracao, historico, novas, aceitas | extras, normalizar)
     _desconto_em_folha(extracao, historico, novas, aceitas | extras, normalizar)
