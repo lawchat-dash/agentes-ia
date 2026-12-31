@@ -542,6 +542,8 @@ class Atendimento:
         if horas >= followup_regras.HORAS_OUTRO_DIA and (marcar := getattr(self.repo, "followup_no_dia_combinado", None)):
             # Dono, 19/12: pediu outro dia = follow-up futuro; pula os toques curtos e sai o de 24 h, no dia combinado.
             await marcar(id_lead, base + timedelta(hours=horas), base)
+        elif horas and (adiar_ate := getattr(self.repo, "adiar_followups_ate", None)):
+            await adiar_ate(id_lead, base + timedelta(hours=horas), base)
         elif horas and (adiar := getattr(self.repo, "adiar_followups", None)):
             await adiar(id_lead, horas, base)
 

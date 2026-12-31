@@ -1085,7 +1085,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.eventos.append(_evento("pausa_temporaria_recusada", "info", "lawchat",
                                      "Pausa temporária sem pedido de tempo na mensagem nova do lead: a conversa segue.",
                                      texto=" ".join(entrada.novas)[:200]))
-    manda_agora = _manda_agora_e_responde_depois(entrada.novas)
+    manda_agora = _manda_agora_e_responde_depois(entrada.novas) or _aceitou_e_se_desculpou(entrada)
     if manda_agora:
         extracao.intencoes["pausa_temporaria"] = False
         saida.intencoes = extracao.intencoes
@@ -1093,7 +1093,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             and not extracao.intencoes.get("pausa_temporaria"):
         extracao.intencoes["pausa_temporaria"] = True
         saida.intencoes = extracao.intencoes
-    if not manda_agora and (_combinou_outro_dia(entrada) or _pediu_outro_dia(entrada.novas, entrada.historico)):
+    if not manda_agora and (_combinou_outro_dia(entrada) or _pediu_outro_dia(entrada.novas, entrada.historico) or _deu_a_data_da_volta(entrada)):
         extracao.intencoes["pausa_temporaria"] = True
         saida.intencoes = extracao.intencoes
         saida.contexto["combinou_outro_dia"] = True
@@ -3551,7 +3551,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.intencoes["diz_que_assinou"] = True
     if saida.intencoes.get("diz_que_assinou") and etapa == "assinatura":
         saida.motivo = "diz_que_assinou"
-    if not destino and not resposta.get("notificacao") and "analise_humana" in notificacoes and _duvida_que_voltou(entrada) \
+    if not destino and not resposta.get("notificacao") and "analise_humana" in notificacoes and (
+            _duvida_que_voltou(entrada) or situacoes.linhas_da_duvida_que_decide(
+                entrada.historico, entrada.novas, etapa in ("closer", "contratos", "assinatura"))) \
             and not _resposta_pede_algo(saida.mensagens) and any(
                 _EQUIPE_VAI_EXPLICAR.search(normalizar_texto(f)) and not _PROMESSA_COM_CONDICAO.search(normalizar_texto(f))
                 for m in saida.mensagens for f in _FRASE.findall(str(m.get("texto") or ""))):
@@ -4846,6 +4848,36 @@ _MANDA_AI_QUE_VEJO = re.compile(
     r"(?:vejo|escuto|ouco|olho|leio|respondo|assisto|dou|vou (?:ver|ouvir|ler|olhar|escutar))\b")
 
 
+# 31/12: "Sim" a "Posso explicar os honorários?" + "Desculpe, é que tô meio ocupado" é desculpa pela demora, não pedido de tempo.
+_DESCULPA_DA_DEMORA = re.compile(r"^(?:me )?descul\w+\b.{0,30}\b(?:ocupad\w+|corrid\w+|trabalhando|demora\w*(?: \w+){0,3})$|^(?:eu )?(?:to|tou|estou|tava|estava) (?:no trabalho|no servico|trabalhando|(?:meio |muito )?ocupad\w+)$")
+
+
+def _aceitou_e_se_desculpou(entrada: Entrada) -> bool:
+    falas = [re.sub(r"[^\w ]+", " ", normalizar_texto(str(t))).strip() for t in entrada.novas or [] if str(t or "").strip()]
+    return 2 <= len(falas) <= 3 and re.match(r"^(?:me )?descul", falas[1]) is not None and "?" in " ".join(_ultima_resposta_da_ia(entrada.historico)) and bool(
+        re.match(r"^(?:sim|pode|quero|claro)(?: (?:sim|pode|quero|claro|explicar))*$", falas[0]) and all(_DESCULPA_DA_DEMORA.match(" ".join(f.split())) for f in falas[1:]))
+
+
+# 31/12: "vamos deixar para dia 1º de janeiro" e "só volto de viagem dia 06/01" não eram lidos como dia pedido.
+_ADIA_ATE_A_DATA = re.compile(r"\b(?:deixa\w* (?:pra|para)|volto|retorno|so (?:em|no|na|dia|depois|a partir)|a partir d\w+|depois d\w+)\b.{0,40}\b\d{1,2}o?\b|"
+                              r"\bso depois d\w+ .{0,20}(?:fim|final) de ano\b")
+
+
+def _deu_a_data_da_volta(entrada: Entrada) -> bool:
+    from app.followup import agente as agente_fu
+
+    falas = [str(t) for t in entrada.novas or [] if str(t or "").strip()]
+    casa = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
+    if any(re.search(r"\b(?:quando|que dia|mes e ano|data)\b.*\b(?:acidente|aconteceu|foi|saiu)\b", q) for q in _PERGUNTA.findall(casa)):
+        return False
+    momento = contexto.agora_em_brasilia(entrada.agora)
+    # Férias valem ("só volto dia 06/01"); cirurgia, perícia e consulta são relato do caso.
+    return any(len(t.split()) <= 40 and _ADIA_ATE_A_DATA.search(n := normalizar_texto(t))
+               and not re.search(r"\b(?:cirurgia|operac\w+|pericia|consulta|exame|medic\w+|licenca|atestado|trabalhar|escritorio|foi|fui|cai|aconteceu|era)\b", n)
+               and (agente_fu.espera_com_data(t, momento) or agente_fu.quando_pediu([t], momento)) is not None
+               or re.search(r"\b(?:que|qual) dia\b.*\b(?:retom\w+|continu\w+|segu\w+|melhor)\b", casa) and agente_fu.dia_de_enviar(t, momento) for t in falas)
+
+
 def _manda_agora_e_responde_depois(novas: list[str]) -> bool:
     fala = normalizar_texto(" ".join(str(t or "") for t in novas or []))
     return bool(_MANDA_AI_QUE_VEJO.search(fala)
@@ -4868,7 +4900,7 @@ def _combinou_outro_dia(entrada: Entrada) -> bool:
 def _horas_ate_o_dia(entrada: Entrada) -> int:
     """Até quando o follow-up espera: o dia que o lead disse no meio da fala ("segunda" = segunda), ou 3 dias quando ele só
     aceitou a oferta da IA de retomar "daqui a alguns dias"."""
-    if _pediu_outro_dia(entrada.novas, entrada.historico):
+    if _pediu_outro_dia(entrada.novas, entrada.historico) or _deu_a_data_da_volta(entrada):
         return horas_da_pausa(entrada.novas, entrada.agora)
     achado = _OUTRO_DIA.search(normalizar_texto(" ".join(str(t or "") for t in entrada.novas)))
     # "Vou aguasdar uhs dias" (digitado assim) também é "uns dias", não os 30 dias de quem não disse prazo.
@@ -4914,7 +4946,8 @@ def horas_da_pausa(novas: list[str], agora: Any = None) -> int:
     if (quando := agente_fu.quando_pediu([str(t or "") for t in novas or [] if str(t or "").strip()], momento)) is not None:
         return max(1, round((quando - momento).total_seconds() / 3600))        # 19/12: segunda é segunda, não 20 h
     junta = " ".join(str(t or "") for t in novas or [])
-    if (quando := agente_fu.espera_com_data(junta, momento) or agente_fu.prazo_combinado(junta, momento)) is not None:
+    if (quando := agente_fu.espera_com_data(junta, momento) or agente_fu.prazo_combinado(junta, momento)
+            or agente_fu.dia_de_enviar(junta, momento)) is not None:
         return max(1, min(PAUSA_SEM_MENSAGEM_HORAS, round((quando - momento).total_seconds() / 3600)))    # 20/12: hora ou prazo dito
     fala = normalizar_texto(" ".join(str(t or "") for t in novas))
     if _PAUSA_DE_SEMANA.search(fala):
@@ -9283,6 +9316,9 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
     linhas.append(situacoes.linha_quer_gente(entrada.novas))
     if etapa == "sdr" and familia == "auxilio_acidente":
         linhas.append(situacoes.linha_outro_assunto(entrada.historico, entrada.novas))
+    if etapa in ("sdr", "periododegraca", "closer", "contratos", "assinatura"):
+        linhas.append(situacoes.linha_equipe_aceita(entrada.historico, entrada.novas))
+        linhas += situacoes.linhas_da_duvida_que_decide(entrada.historico, entrada.novas, venda or etapa == "assinatura")
     if situacoes.aceitou_por_texto(entrada.historico, entrada.novas):
         linhas.append(situacoes.LINHA_POR_TEXTO)
     if etapa in ("sdr", "periododegraca", "closer", "contratos"):       # causas de 24/12
@@ -9304,7 +9340,7 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
         if etapa in ("sdr", "periododegraca"):
             linhas.append(situacoes.linha_papel_rural(entrada.historico, entrada.novas))
         if etapa == "periododegraca" and (conta := contexto.cobertura_na_data_do_acidente(saida.fatos_depois)) and conta[0] == "fora":
-            linhas.append(situacoes.LINHA_MOTIVO_DA_COBERTURA)
+            linhas.append(situacoes.linha_do_motivo(saida.fatos_depois))
         if etapa == "closer":
             marcado = entrada.fatos.get(situacoes.MARCA_SEM_TRIAGEM)
             if not marcado and not entrada.conversa_cortada and situacoes.chegou_sem_triagem(_conversa_toda(entrada), entrada.fatos):
@@ -9625,7 +9661,9 @@ _ADVOGADO_NA_FALA = re.compile(
     r"\b(?:com |pro |para o |pra |pelo |pela )?(?:um |uma |o |a |meu |minha )?(?:a[dv]?[ei]?vogad|devogad)\w*|"
     r"\b(?:meu|minha|o|a) (?:a[dv]?[ei]?vogad|devogad)\w* (?:falou|disse|fez|ta|esta|entrou|sumiu|desapareceu|"
     r"nao responde|cuida|pegou|botou|colocou)\b|\b(?:a[dv]?[ei]?vogad|devogad|advgd)\w* (?:fez|faz|que fez)\b|"
-    r"\bele (?:a[dv]?[ei]?vogad|advgd)\w* fez\b|\b(?:a[dv]?[ei]?vogad|advgd|devogad)\w* sumiu\b")
+    r"\bele (?:a[dv]?[ei]?vogad|advgd)\w* fez\b|\b(?:a[dv]?[ei]?vogad|advgd|devogad)\w* sumiu\b|"
+    # 31/12: "negaram e o advogado está tentando recorrer" ficou sem anotar e a triagem seguiu.
+    r"\ba[dv]?[ei]?vogad\w* (?:que )?(?:ele |ela )?(?:ta|esta|vai) (?:tentando |querendo )?recorr\w+")
 _SEM_ADVOGADO = re.compile(r"\b(?:nao|nunca|sem)\b.{0,12}\b(?:tenho|tive|tem|peguei|contratei)?\s*(?:um |uma |o |a )?"
                            r"(?:a[dv]?[ei]?vogad|devogad)\w*")
 _INVALIDEZ_NA_FALA = re.compile(r"\b(?:aposentad\w*|aposentei|aposentadoria|aposento|encostad\w*|sai|saiu|fez|feito|"
@@ -9691,7 +9729,8 @@ def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
             saida.fatos_depois["tem_advogado_no_caso"] = "sim"
         return
     if str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "sim" and entrada.etapa in ("sdr", "periododegraca", "closer") and (
-            trecho := situacoes.advogado_por_procuracao(entrada.historico, entrada.novas)):
+            trecho := situacoes.advogado_por_procuracao(entrada.historico, entrada.novas)
+            or situacoes.acha_que_assinou(entrada.historico, entrada.novas)):
         saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "tem_advogado_no_caso"]
         saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "sim", "trecho": trecho, "fonte": "extrator"})
         saida.fatos_depois["tem_advogado_no_caso"] = "sim"

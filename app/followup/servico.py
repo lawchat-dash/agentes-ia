@@ -184,6 +184,15 @@ async def adiar(pool: asyncpg.Pool, id_lead: str, horas: float, depois_de: datet
     return int(resultado.split()[-1])
 
 
+async def adiar_ate(pool: asyncpg.Pool, id_lead: str, quando: datetime, depois_de: datetime) -> int:
+    """O lead pediu um tempo: o follow-up pendente não sai antes de `quando`. 31/12: somar as horas ao horário já levado para a
+    abertura do dia seguinte jogava "te retorno amanhã à tarde" para a manhã de depois de amanhã."""
+    resultado = await pool.execute(
+        """update agentesia_followups set agendado_para = greatest(agendado_para, $2), base = greatest(base, $3)
+           where id_lead = $1::uuid and situacao = 'pendente'""", id_lead, quando, depois_de)
+    return int(resultado.split()[-1])
+
+
 async def no_dia_combinado(pool: asyncpg.Pool, id_lead: str, quando: datetime, depois_de: datetime) -> datetime | None:
     """Dono, 19/12: o lead pediu para falar em outro dia ("segunda", "daqui uns dias"). O follow-up pendente pula os toques
     curtos: vira o de 24 h, no dia combinado (no expediente). Os seguintes contam a partir dele (_proximo)."""

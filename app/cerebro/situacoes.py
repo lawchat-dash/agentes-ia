@@ -30,7 +30,11 @@ def ultimo_bloco_da_ia(historico: list[dict[str, Any]] | None) -> list[str]:
 
 # --- Explicação oferecida e aceita (Renata edf710b4, Elson e875c1d1 e bc1b0b75): "Quer que eu explique?" / "Sim" / outro assunto.
 _OFERECE_EXPLICAR = re.compile(r"\b(?:quer|gostaria|prefere) que (?:eu )?(?:te |lhe )?(?:expli\w+|mostre|conte)\b|"
-                               r"\bposso (?:te |lhe )?(?:explicar|mostrar)\b|\bquer (?:saber|entender) (?:como|melhor|mais)\b")
+                               r"\bposso (?:te |lhe )?(?:explicar|mostrar)\b|\bquer (?:saber|entender) (?:como|melhor|mais)\b|"
+                               r"\bquer que (?:eu )?(?:continu\w+|sig\w+|fale) (?:por|com|de) ?(?:ess|est)\w+ (?:parte|ponto|assunto)\b")
+# 31/12: a mensagem aprovada oferece sem interrogação ("Se quiser, posso te explicar o que costuma ser necessário..."); o lead
+# aceitava e a IA oferecia de novo em vez de explicar.
+_OFERTA_SEM_PERGUNTA = re.compile(r"\bse (?:voce )?quiser (?:eu )?posso (?:te |lhe )?(?:explicar|mostrar)\b")
 # O convite do roteiro ("como funciona o benefício", honorários) já tem o próprio passo: áudio ou explicação da etapa.
 _CONVITE_DO_ROTEIRO = re.compile(r"\bfunciona\w*\b|\bhonorari\w*|\bcobranca\b|\bpagamento\b|\bcondicoes\b|\bbeneficio\b.{0,12}$|"
                                  r"\bmuda na (?:sua )?vida\b|\bresumo\b|\bformaliza\w*|\bproximo passo\b|\bpasso a passo\b|"
@@ -50,13 +54,16 @@ _ACEITOU_COM_MAIS = re.compile(r"^(?:ola |oi |bom dia |boa tarde |boa noite )?(?
 
 def linha_explicacao_aceita(historico: list[dict[str, Any]] | None, novas: list[str] | None, triagem: bool = False) -> str | None:
     bloco, fala_do_lead = ultimo_bloco_da_ia(historico), _n(" ".join(map(str, novas or [])))
-    if not bloco or "?" not in bloco[-1]:
+    ofertas = [f for f in re.split(r"(?<=[.!?])\s+|\n+", bloco[-1]) if _OFERTA_SEM_PERGUNTA.search(_n(f))] if bloco else []
+    if not bloco or "?" not in bloco[-1] and not ofertas:
         return None
-    if not _ACEITOU.match(fala_do_lead) and not (triagem and _ACEITOU_COM_MAIS.match(fala_do_lead)):
+    # "Eu recebi quando saí" + "quero": o aceite é uma mensagem só, junto de outra resposta (31/12).
+    if not _ACEITOU.match(fala_do_lead) and not (triagem and _ACEITOU_COM_MAIS.match(fala_do_lead)) and not (
+            any(_ACEITOU.match(_n(t)) for t in novas or []) and not re.search(r"\b(?:nao|depois|amanha|ocupad\w*)\b", fala_do_lead)):
         return None
     fala = " ".join(bloco[-1].split())
-    perguntas = re.findall(r"[^?.!\n]*\?", fala)
-    if not perguntas or not (_OFERECE_EXPLICAR.search(_n(perguntas[-1])) or _OFERTA_DO_LEMBRETE.search(_n(perguntas[-1]))):
+    perguntas = ofertas[-1:] if ofertas and not fala.rstrip(" 🙂😊💛").endswith("?") else re.findall(r"[^?.!\n]*\?", fala)
+    if not perguntas or not (_OFERTA_SEM_PERGUNTA.search(_n(perguntas[-1])) or _OFERECE_EXPLICAR.search(_n(perguntas[-1])) or _OFERTA_DO_LEMBRETE.search(_n(perguntas[-1]))):
         return None
     # "Quer que eu explique?" sozinho: o assunto está na frase de antes.
     assunto = perguntas[-1] if len(_n(perguntas[-1]).split()) > 6 else fala[-260:]
@@ -66,6 +73,25 @@ def linha_explicacao_aceita(historico: list[dict[str, Any]] | None, novas: list[
             "que o roteiro, a BASE e os DADOS DO ESCRITÓRIO dizem disso; não diga que será explicado depois nem troque de "
             "assunto. Só depois faça a próxima pergunta."
             + (" Preço e honorários continuam para a etapa certa." if triagem else ""))
+
+
+# --- 31/12: o lembrete ofereceu que a equipe falasse com o lead ("Você prefere esse contato?"); ele disse sim e a IA pediu o CPF.
+_OFERECEU_A_EQUIPE = re.compile(r"\b(?:equipe|advogad[oa]|alguem do escritorio)\b(?: \w+){0,3}? (?:fal\w+|convers\w+|lig\w+|cham\w+|entr\w+ em contato|explic\w+)\b|"
+                                r"\bfalar com (?:a |alguem da )(?:nossa )?equipe\b")
+_PERGUNTA_SE_QUER = re.compile(r"\b(?:prefere|quer|gostaria|deseja|pode ser|posso pedir)\b")
+LINHA_CHAMAR_A_EQUIPE = (
+    "(sistema) Você ofereceu que a equipe fale com o lead e ele aceitou. Cumpra: diga em 1 frase que vai chamar a equipe para falar com ele "
+    "por aqui e marque notificacao \"analise_humana\", se houver essa opção. Não peça dado nem volte ao roteiro nesta resposta.")
+
+
+def linha_equipe_aceita(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str | None:
+    bloco = ultimo_bloco_da_ia(historico)
+    perguntas = re.findall(r"[^?.!\n]*\?", bloco[-1]) if bloco else []
+    if not perguntas or not _ACEITOU.match(_n(" ".join(map(str, novas or [])))) or re.search(r"\bvideo\w*", _n(bloco[-1])):
+        return None
+    pergunta = _n(perguntas[-1])
+    contato = re.search(r"\b(?:ess[ea]|est[ea]) (?:contato|conversa)\b", pergunta) and _OFERECEU_A_EQUIPE.search(_n(bloco[-1]))
+    return LINHA_CHAMAR_A_EQUIPE if _PERGUNTA_SE_QUER.search(pergunta) and (contato or _OFERECEU_A_EQUIPE.search(pergunta)) else None
 
 
 # --- Dúvida dos honorários com mais de um ponto (Sousa & Costa d19d9be5: "o retroativo é todo de vocês? ou 30%?").
@@ -354,6 +380,8 @@ def linha_oab_sem_cadastro(novas: list[str] | None, dados_do_escritorio: Any) ->
 _PERGUNTOU_DO_BPC = re.compile(r"\b(?:bpc|loas)\b.{0,60}\b(?:e seu|seu mesmo|voce recebe|recebe (?:hoje|atualmente))\b|"
                                r"\bvoce (?:ja )?recebe\b.{0,30}\b(?:bpc|loas)\b")
 _RECEBO_BPC = re.compile(r"\b(?:eu |ja |hoje )*(?:eu recebendo|eu ja ter|eu ja receber|recebo|sou beneficiari[oa] d[oe]|estou recebendo|to recebendo)(?: \w+){0,2} (?:bpc|loas)\b")
+# 31/12: "final do ano passado consegui o loas" e "prestação continuada" depois da apresentação passaram batido.
+_CONSEGUI_BPC = re.compile(r"\b(?:consegui|ganhei|saiu o meu|aprovaram (?:o )?meu)(?: \w+){0,2} (?:bpc|loas|beneficio de prestacao continuada)\b")
 _NAO_RECEBO = re.compile(r"\b(?:nao|nunca|nem|se eu|ainda nao|pra eu|para eu|quando)\b(?: \w+){0,3} $")
 _SIM_DO_BPC = re.compile(r"^(?:sim+|s|ss|isso|recebo|e meu|e minha|sim (?:sim|recebo|e meu|eu recebo|isso))$")
 
@@ -362,7 +390,7 @@ def recebe_bpc_proprio(historico: list[dict[str, Any]] | None, novas: list[str] 
     """O trecho em que o lead diz que ele mesmo recebe o BPC; "" se não disse."""
     for texto in novas or []:
         fala = _n(texto)
-        achado = _RECEBO_BPC.search(fala)
+        achado = _RECEBO_BPC.search(fala) or _CONSEGUI_BPC.search(fala)
         if achado and "?" not in str(texto) and not _NAO_RECEBO.search(fala[:achado.start()]) \
                 and not re.search(r"\bbpc\b.{0,12}\b(?:d[oa] (?:meu|minha)|pel[oa])\b|\bloas\b.{0,12}\b(?:d[oa] (?:meu|minha)|pel[oa])\b", fala):
             return str(texto).strip()[:200]
@@ -395,6 +423,15 @@ def endereco_como_ele_escreveu(endereco: Any, falas: list[Any] | None) -> str:
 LINHA_MOTIVO_DA_COBERTURA = (
     "(sistema) Se encerrar por causa das datas, o motivo a dizer é só este: na data do acidente ele não estava coberto pelo INSS, porque "
     "já fazia tempo que tinha saído do último emprego. Nunca diga que o motivo é ter menos de 10 anos de carteira.")
+# 31/12: quem pagava o MEI em dia ouvia que "não estava coberto porque já fazia tempo que saiu do emprego" e respondia "mas eu pago".
+LINHA_MOTIVO_POR_CONTA = (
+    "(sistema) Se encerrar, o motivo a dizer é só este: na data do acidente ele trabalhava por conta própria, e o auxílio-acidente não é pago a quem "
+    "contribui por conta própria, mesmo com o pagamento em dia. NÃO diga que ele não estava coberto pelo INSS nem que o motivo é o tempo desde o último "
+    "emprego.")
+
+
+def linha_do_motivo(fatos: dict[str, Any] | None) -> str:
+    return LINHA_MOTIVO_POR_CONTA if str((fatos or {}).get("vinculo_na_data") or "") == "mei_autonomo_ci" else LINHA_MOTIVO_DA_COBERTURA
 
 
 # ============================================================ auditoria de 23 a 25/12 (822 leads lidos): causas novas
@@ -708,6 +745,20 @@ _ESTAVA_COM_UM = re.compile(r"^(?:eu |entao |bom |olha |sim |ja )*(?:es)?tava co
 _NAO_TENHO_MAIS = re.compile(r"\bnao (?:tenho|to com|estou com) mais (?:o |a |um |uma |nenhum |nenhuma )?advogad\w*")
 
 
+# --- 31/12: "Provavelmente sim, acredito que sim" à pergunta do contrato com o outro advogado não era anotado.
+_PERGUNTA_DO_CONTRATO_DELE = re.compile(r"\bassin\w+ (?:\w+ ){0,2}?contrato ou procuracao\b")
+_ACHA_QUE_ASSINOU = re.compile(r"^(?:eu )?(?:provavelmente|acho|acredito|creio|deve|devo)(?: que| ter)?(?: eu)?(?: ja)? (?:sim|assin\w+)\b")
+
+
+def acha_que_assinou(historico: list[dict[str, Any]] | None, novas: list[str] | None) -> str:
+    perguntas = [_n(p) for t in ultimo_bloco_da_ia(historico) for p in re.findall(r"[^?.!\n]*\?", t)]
+    fala = " ".join(map(str, novas or []))
+    if perguntas and _PERGUNTA_DO_CONTRATO_DELE.search(perguntas[-1]) and _ACHA_QUE_ASSINOU.match(_n(fala)) \
+            and not re.search(r"\b(?:nao|nunca|voces|vcs)\b", _n(fala)):
+        return fala.strip()[:200]
+    return ""
+
+
 def ja_teve_advogado(fala: Any, perguntou: bool) -> bool:
     fala = _n(fala)
     return bool(_NAO_TENHO_MAIS.search(fala) or (perguntou and _ESTAVA_COM_UM.search(fala)))
@@ -871,6 +922,21 @@ _DUVIDAS = (
      "aconteceu enquanto ele trabalhava registrado, e que a decisão sobre demissão ou acordo é melhor ver antes com a equipe, sem você aconselhar. Se ele já perguntou isso "
      "antes ou depende disso para seguir, marque notificacao \"analise_humana\", se houver essa opção."),
 )
+_DUVIDAS += (
+    # 31/12: as que ainda ouviam "o escritório explica quando cuidar do caso".
+    (re.compile(r"\b(?:audiencias?|desloc\w+|ir ate ai)\b"),
+     "O lead perguntou de audiência ou deslocamento. Diga que com o escritório tudo é feito pelo celular; que a perícia do INSS é presencial, "
+     "em geral na agência mais perto dele; e que a equipe avisa antes se precisar ir a algum lugar. Não prometa que será tudo online."),
+    (re.compile(r"\b(?:prorrog\w+|prolong\w+|renovar|estender)\b"),
+     "O lead perguntou como prorrogar o auxílio-doença. Diga que o pedido de prorrogação é feito pelo Meu INSS ou pelo telefone 135, nos "
+     "últimos 15 dias antes de o benefício terminar."),
+    (re.compile(r"\b(?:13|decimo terceiro)\b(?! (?:de |do |/)?(?:\d|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez))"),
+     "O lead perguntou do 13º. Diga que quem recebe auxílio-doença ou auxílio-acidente do INSS também recebe o 13º (abono anual), proporcional "
+     "aos meses do ano em que recebeu. Não calcule valor."),
+    (re.compile(r"\b(?:dpvat|seguro obrigatorio|spvat)\b"),
+     "O lead perguntou do seguro obrigatório (DPVAT). Diga que é outro pedido, que não passa pelo INSS, que você não consegue consultar por aqui, "
+     "e que ter recebido o seguro não impede o auxílio-acidente."),
+)
 _E_PERGUNTA = re.compile(r"\?|\b(?:sera que|tem que|precisa|posso|pode|como fica|esta certo|e verdade)\b")
 
 
@@ -888,6 +954,54 @@ def linhas_de_duvida(novas: list[str] | None) -> list[str]:
                 if padrao.search(fala) and linha not in saida:
                     saida.append(linha)
     return saida[:2]
+
+
+# --- 31/12: regras do contrato perguntadas antes de assinar e quem quer indicar clientes: a resposta era "o escritório explica quando
+# cuidar do seu caso", ninguém era avisado e a IA pedia o CPF.
+_TERMOS_DO_CONTRATO = re.compile(
+    r"\bvalor (?:bruto|liquido)\b|\bbruto ou (?:o )?liquido\b|\b(?:sem|diretamente|direto)\b.{0,40}\b(?:justica|judicial|pelo inss)\b.{0,60}\b(?:honorari\w*|cobr\w+|mesm\w+)\b|"
+    r"\b(?:despesas?|custas|custos?|taxas?)\b.{0,30}\b(?:adiciona\w+|extras?|alem|a mais|do processo)\b|"
+    r"\b(?:se eu|caso eu|posso|puder|quiser|e se)\b.{0,25}\bdesist\w+")
+LINHA_TERMOS_DO_CONTRATO = (
+    "(sistema) O lead perguntou regras do contrato antes de assinar. Responda cada ponto que estiver no card de HONORÁRIOS. O que não estiver, não "
+    "invente e não diga que o escritório explica quando cuidar do caso: diga que uma pessoa da equipe vai responder esse ponto por aqui antes de ele "
+    "assinar e marque notificacao \"analise_humana\", se houver essa opção. Não peça CPF nem outro dado nesta resposta.")
+_RISCO = r"(?:riscos?|perigo\w*|(?:algum|trazer|dar|causar|ter) (?:algum )?problemas?|me prejudic\w+)"
+_RISCO_DE_ASSINAR = re.compile(rf"\b{_RISCO}\b.{{0,60}}\bassin(?:ar|o|ando)\b|\bassin(?:ar|o|ando)\b.{{0,60}}\b{_RISCO}\b")
+_PROBLEMA_PARA_ASSINAR = re.compile(r"\b(?:carteira|nao (?:consigo|consegui)|codigo|link|aplicativo|deu (?:erro|problema)|problema (?:para|pra|na hora de|em) assinar)\b")
+LINHA_RISCO_DE_ASSINAR = (
+    "(sistema) O lead perguntou os riscos de assinar. Responda agora, em 2 ou 3 frases: a assinatura autoriza o escritório a fazer o pedido ao INSS "
+    "em nome dele; o pedido é contra o INSS, não contra a empresa onde ele trabalha; e diga, pelo card de HONORÁRIOS, quando ele paga e quando não "
+    "paga. Não prometa aprovação nem prazo e não mostre o resumo dos dados antes de responder.")
+_QUER_PARCERIA = re.compile(
+    r"\b(?:ganh\w+|receb\w+|tem|pag\w+|e a|da)\b(?: \w+){0,3}? comissao\b|\b(?:tem|fazem|fazer|faz|aceitam|trabalham com|interesse em) (?:\w+ ){0,2}?parcerias?\b|"
+    r"\b(?:quero|gostaria de|posso|consigo) (?:ser parceir\w+|(?:te |lhe )?indicar (?:clientes?|pessoas?|gente))\b")
+LINHA_PARCERIA = (
+    "(sistema) O lead quer parceria, comissão ou indicar clientes: isso não é o caso dele. Diga em 1 frase que quem trata disso é a equipe e que ela vai "
+    "falar com ele por aqui, e marque notificacao \"analise_humana\", se houver essa opção. Não combine valor nem continue a triagem.")
+_FICOU_PARA_DEPOIS = re.compile(r"\bescritorio (?:te |lhe )?explica\b|\bess[ea] (?:detalhe|ponto)\b.{0,30}\bexplicad[oa] pelo escritorio\b")
+_CACOETE = re.compile(r"(?i),?\s*\b(?:né|ne|tá|ta|entendeu|sabe|viu|certo|ok)\s*\?")
+LINHA_SEGUNDA_DUVIDA = (
+    "(sistema) Você já deixou uma dúvida deste lead para o escritório explicar depois. Se a resposta da pergunta de agora está no roteiro, nos HONORÁRIOS "
+    "ou na BASE, responda. Se não está, não repita que o escritório explica depois: diga que uma pessoa da equipe vai responder por aqui e marque "
+    "notificacao \"analise_humana\", se houver essa opção.")
+
+
+def linhas_da_duvida_que_decide(historico: list[dict[str, Any]] | None, novas: list[str] | None, venda: bool) -> list[str]:
+    """`venda`: do Closer em diante, quando o contrato já está em jogo."""
+    cru = _CACOETE.sub(". ", sem_conteudo_de_midia("\n".join(map(str, novas or []))))
+    fala, saida = _n(cru), []
+    # Áudio longo: a dúvida está numa frase, e só ela conta.
+    frases = [_n(f) for f in re.split(r"(?<=[.!?])\s+|\n+", cru) if len(_n(f).split()) <= 40]
+    if _QUER_PARCERIA.search(fala) and not re.search(r"\bcomissao (?:do|da|no) (?:trabalho|empresa|salario|vendas?)\b", fala):
+        return [LINHA_PARCERIA]
+    if venda and "?" in cru and any(_TERMOS_DO_CONTRATO.search(f) for f in frases):
+        saida.append(LINHA_TERMOS_DO_CONTRATO)
+    if venda and any(_RISCO_DE_ASSINAR.search(f) and not _PROBLEMA_PARA_ASSINAR.search(f) for f in frases):
+        saida.append(LINHA_RISCO_DE_ASSINAR)
+    if not saida and "?" in cru and any(m.get("autor") in _IA and _FICOU_PARA_DEPOIS.search(_n(m.get("texto"))) for m in historico or []):
+        saida.append(LINHA_SEGUNDA_DUVIDA)
+    return saida
 
 
 # --- 29/12: o lembrete ofereceu explicar por texto, "sem você precisar ouvir áudio"; o lead aceitou e recebeu o áudio.

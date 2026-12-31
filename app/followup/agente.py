@@ -253,6 +253,9 @@ _ESPERA = ((re.compile(r"\b(?:estou|to|tou)(?: aqui)? (?:no hospital|internad\w*
            (re.compile(r"\bpreciso de um tempinho\b|\bna semana (?:eu )?vou ter tempo\b"), 72.0),
            # 21/12 (consultoria dos 7 dias): "só quando eu tiver um tempinho" e "de manhã eu vou continuar" recebiam a cobrança 1 h depois.
            (re.compile(r"\b(?:quando|assim que|na hora que) (?:eu )?tiver (?:um |com )?(?:tempinho|tempo)\b|\bpreciso ter um tempinho\b"), 24.0),
+           # 31/12: "na hora que eu tiver mais tranquilo eu te chamo" recebia a cobrança na manhã seguinte.
+           (re.compile(r"\b(?:quando|assim que|na hora que|a hora que) (?:eu )?(?:tiver|estiver|ficar) (?:\w+ )?(?:tranquil[oa]|sossegad[oa]|livre|"
+                       r"de folga|com calma)\b"), 48.0),
            (re.compile(r"\bde manha (?:eu )?(?:vou |te |a gente )?(?:continu\w+|falo|chamo|respondo|termino|retorno|mando)\b"), 12.0),
            (re.compile(r"\b(?:assim que|quando|qdo) (?:eu )?(?:chegar|cheg\w+|estiver|sair)\b|\bchegando em casa\b|\bmeu intervalo\b|"
                        r"\b(?:na )?hora do almoco\b|\bfazendo um bico\b|\bexecutando tarefa\w*\b"), 5.0),
@@ -290,7 +293,7 @@ _PEDE_OUTRO_DIA = re.compile(rf"\b{_ACAO_DEPOIS}\b.{{0,45}}\b(?:{_DIA_PEDIDO})|\
 # 26/12: "na segunda é melhor" recebeu os honorários um minuto depois.
 _DIA_E_MELHOR = re.compile(rf"\b(?:{_DIA_PEDIDO})(?: (?:e|eh|fica|seria|acho que e|pra mim e))? melhor\b|\bmelhor (?:na |no |pra |para |so |ser |la )+(?:{_DIA_PEDIDO})")
 # "Depois da virada do ano": volta em janeiro.
-_DEPOIS_DA_VIRADA = re.compile(r"\b(?:a?pois|depois|passa\w*|so)(?: \w+){0,2}? (?:virada|ano novo|reveillon|festas|fim de ano)\b")
+_DEPOIS_DA_VIRADA = re.compile(r"\b(?:a?pois|depois|passa\w*|so)(?: \w+){0,2}? (?:virada|ano novo|reveillon|festas|(?:dias )?(?:de )?(?:fim|final) de ano)\b")
 _SO_O_DIA = re.compile(rf"^(?:(?:pode ser|so|na|ate|talvez|agora so) )*(?:{_DIA_PEDIDO})"
                        r"(?: (?:de|a|pela|na) (?:manha|tarde|noite))?(?: (?:ok|ta|tudo bem|blz|pode ser|obrigad[oa]))*$")
 _NAO_E_PEDIDO = re.compile(r"\b(?:fui|falei|conversei|liguei|foi|era|estava|aconteceu|cai|trabalh\w*|toda|todo|desde|"
@@ -426,10 +429,10 @@ def espera_na_fala(texto: str | None) -> float | None:
 # toques para trás e só a última fala era lida. Agora as 2 últimas falas do lead decidem, em qualquer toque.
 _MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho": 6, "julho": 7, "agosto": 8,
           "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
-_DATA_DITA = re.compile(r"\b(?:dia )?(\d{1,2})(?:\s*(?:de\s+)?(" + "|".join(_MESES) + r")\b|/(\d{1,2})\b)")
+_DATA_DITA = re.compile(r"\b(?:dia )?(\d{1,2})(?:[oº°])?(?:\s*(?:de\s+)?(" + "|".join(_MESES) + r")\b|/(\d{1,2})\b)")
 _CONTEXTO_DE_ESPERA = re.compile(r"\b(?:licenca|cirurgia|operac\w*|operar|recuper\w*|termin\w*|acab\w*|depois|quando|"
-                                 r"so (?:em|no|na|a partir)|a partir|voltar|retorn\w*)\b")
-_FIM_DO_ANO = re.compile(r"\b(?:fim|final) do ano\b|\bano que vem\b|\bdepois das festas\b|\bem janeiro\b|"
+                                 r"so (?:em|no|na|a partir)|a partir|voltar|volto|deixa\w* (?:pra|para)|retorn\w*)\b")
+_FIM_DO_ANO = re.compile(r"\b(?:fim|final) d[oe] ano\b|\bano que vem\b|\bdepois das festas\b|\bem janeiro\b|"
                          # 24/12 (Sousa & Costa fd148427): "Estou de férias só janeiro" e a mensagem aprovada saiu dia 24.
                          r"\bso (?:agora |mesmo |la )?(?:pra |para )?(?:o mes de )?janeiro\b")
 _SEM_DATA_30_DIAS = re.compile(r"\b(?:fim|final|termin\w*|acab\w*) (?:da|a|minha) licenca\b|\bdepois da (?:cirurgia|operacao)\b|"
@@ -792,6 +795,19 @@ def _dia_ja_combinado(historico: list[dict[str, Any]], dita_em: Any, agora: Any)
     return None
 
 
+# 31/12: "posso te enviar quinta-feira", "domingo pego esse papel": na triagem é resposta (a conversa segue), mas a cobrança
+# espera o dia.
+_FAZ_NO_DIA = re.compile(r"\b(?:(?:posso|vou|consigo) (?:te |lhe )?(?:enviar|mandar|passar|pegar)|te (?:envio|mando|passo)|enviarei|mandarei|pegarei|pego ess[ea])\b")
+
+
+def dia_de_enviar(fala: str | None, agora: Any) -> Any | None:
+    t = _limpo(fala)
+    dia = next((n for n in _DIAS_DA_SEMANA if re.search(rf"\b{n}\b(?: ?feira)?{_NAO_E_DIA}", t)), None)
+    if not dia or len(t) > 160 or not _FAZ_NO_DIA.search(t) or _NAO_E_PEDIDO.search(t):
+        return None
+    return quando_pediu([f"falamos {dia}"], agora)
+
+
 def esperar_ate(historico: list[dict[str, Any]], dita_em: Any, agora: Any) -> tuple[Any, str] | None:
     """Até quando o lead pediu para esperar e o motivo, contando da hora em que ELE falou. None = não pediu, ou o prazo já
     passou (aí a retomada sai agora). 20/12: contava da hora do toque, e "amanhã" virava depois de amanhã."""
@@ -812,7 +828,7 @@ def esperar_ate(historico: list[dict[str, Any]], dita_em: Any, agora: Any) -> tu
             alvo, motivo = espera_com_data(fala, hora), "lead pediu para esperar até uma data"
     for fala, hora in falas:
         if alvo is None:
-            alvo, motivo = prazo_combinado(fala, hora), "lead combinou a hora"
+            alvo, motivo = prazo_combinado(fala, hora) or dia_de_enviar(fala, hora), "lead combinou a hora"
         if alvo is None and (horas := espera_na_fala(fala)):
             alvo, motivo = horario_dito(fala, hora), "lead disse a hora"
             if alvo is None:

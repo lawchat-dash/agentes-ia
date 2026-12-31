@@ -1113,6 +1113,10 @@ class RepositorioPostgres:
         from app.followup import servico
         await servico.no_dia_combinado(self._pool, id_lead, quando, depois_de)
 
+    async def adiar_followups_ate(self, id_lead, quando, depois_de) -> None:
+        from app.followup import servico
+        await servico.adiar_ate(self._pool, id_lead, quando, depois_de)
+
     async def adiar_followups(self, id_lead, horas, depois_de) -> None:
         from app.followup import servico
         await servico.adiar(self._pool, id_lead, horas, depois_de)
