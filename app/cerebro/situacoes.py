@@ -1151,3 +1151,31 @@ def nome_veio_do_endereco(nome: Any, antes: Any, historico: list[dict[str, Any]]
         return True
     pedido = _n(" ".join(ultimo_bloco_da_ia(historico)))
     return bool(re.search(r"\b(?:cep|endereco|rua|bairro)\b", pedido)) and not re.search(r"\bnome\b", pedido)
+
+
+# --- 01/01: o lead conta do trabalho do jeito dele ("trabalho pra mim mesmo", "descontava no pagamento", "nunca fui registrado") e a IA
+# fazia em seguida a pergunta pronta da carteira e a do carnê, como se ele não tivesse dito nada.
+_TRABALHO_DITO = re.compile(
+    r"\b(?:(?:trabalh\w+|pag\w+|sou|era|estava|tava|vivo) (?:\w+ ){0,3}?por conta propria|(?:pra|para) mim mesm[oa]|a[ul]tonom[oa]|(?:sou|era|pago|pagava) (?:o )?mei|simples nacional)\b|"
+    r"(?:^|\b(?:sou|era|fui|como) (?:um |uma )?)(?:policial|bombeir[oa]|guarda municipal)\b|\b(?:regime proprio|servidora? public[oa]|funcionari[oa] public[oa]|concursad[oa])\b|"
+    r"\b(?:na|da|pela|com a|pra|para a) prefeitura\b|"
+    r"\bnunca (?:trabalhei (?:de |com )?(?:carteira|registrad[oa]|fichad[oa])|fui (?:registrad[oa]|fichad[oa])|tive (?:registro|carteira))\b|"
+    r"\b(?:era|eram|vinha) descontad[oa]s?\b|\bdescontava\w* (?:\w+ ){0,3}?(?:pagamento|folha|salario|holerite|contracheque)\b|"
+    r"\b(?:empresa|firma|patrao|patroa|eles?) (?:que )?pag(?:ava|avam|ou|aram|arao) (?:\w+ ){0,2}?(?:inss|nss)\b")
+_NEGA_O_TRABALHO = re.compile(r"\bnao (?:\w+ ){0,2}?$")
+LINHA_TRABALHO_JA_DITO = (
+    "(sistema) Sobre o trabalho dele, o lead já contou: {falas}. Parta disso: não faça a pergunta da carteira assinada nem a de pagar o INSS por conta "
+    "própria como se ele não tivesse dito nada. Se falta saber se era assim na data do acidente, pergunte só isso, citando o que ele contou.")
+
+
+def linha_trabalho_ja_dito(historico: list[dict[str, Any]] | None, novas: list[str] | None, fatos: dict[str, Any] | None) -> str | None:
+    if str((fatos or {}).get("vinculo_na_data") or ""):
+        return None
+    achadas: list[str] = []
+    for texto in [*(m.get("texto") for m in historico or [] if m.get("autor") == "lead"), *(novas or [])]:
+        for frase in re.split(r"(?<=[.!?])\s+|\n+", sem_conteudo_de_midia(str(texto or ""))):
+            fala = _n(frase)
+            achado = _TRABALHO_DITO.search(fala)
+            if achado and "?" not in frase and not _NEGA_O_TRABALHO.search(fala[:achado.start()]) and frase.strip() not in achadas:
+                achadas.append(frase.strip())
+    return LINHA_TRABALHO_JA_DITO.format(falas="; ".join(f"\"{a[:120]}\"" for a in achadas[-2:])) if achadas else None

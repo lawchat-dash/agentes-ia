@@ -2349,10 +2349,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if ((terceira := _pergunta_pela_terceira_vez(entrada, textos_da_resposta))
                 and not _fatos_respondem(entrada, saida.fatos_novos, terceira)):
             # Com dado novo do lead sobre o assunto (corrigiu a cidade, mandou o CPF) perguntar de novo é o certo.
-            guardas.append(_Guarda("pergunta_pela_terceira_vez", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada) else (
+            guardas.append(_Guarda("pergunta_pela_terceira_vez", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada) else _com_as_respostas(
                 f"Você já fez esta pergunta duas vezes e o lead não respondeu direto: \"{terceira[:120]}\". "
                 "Não pergunte de novo: aceite o que ele já disse (\"não sei\" também vale), responda ao "
-                "que ele escreveu agora e siga para o próximo passo do roteiro.")))
+                "que ele escreveu agora e siga para o próximo passo do roteiro.", entrada, terceira)))
         elif (_repetiu_a_respondida(entrada, textos_da_resposta)
                 and saida.contexto.get("desqualificacao_no_closer") != "confirmar"):
             guardas.append(_Guarda("repetiu_a_respondida", ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))
@@ -2365,7 +2365,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             fala_sim = _reconheceu_entendimento(entrada)
             guardas.append(_Guarda("pergunta_igual_seguida", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada)
                                    else ORIENTACAO_JA_RESPONDEU.format(fala=fala_sim) if fala_sim
-                                   else ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))     # leve: nunca pausa
+                                   else _com_as_respostas(ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA, entrada, seguida)))     # leve: nunca pausa
         elif ((respondida := _pergunta_ja_respondida_na_resposta(entrada, textos_da_resposta))
                 and not _fatos_respondem(entrada, saida.fatos_novos, respondida)):
             # Placar de 09/12: "tem alguém com 65 anos ou mais na família?" -> "Não"; laudo; e a mesma pergunta de novo.
@@ -9314,6 +9314,8 @@ def _linhas_da_auditoria_de_23_12(entrada: Entrada, produto: Any, saida: Saida, 
     if etapa in ("contratos", "assinatura"):
         linhas.append(situacoes.linha_copia_do_contrato(entrada.novas))
     linhas.append(situacoes.linha_quer_gente(entrada.novas))
+    if etapa in ("sdr", "periododegraca") and familia == "auxilio_acidente":
+        linhas.append(situacoes.linha_trabalho_ja_dito(entrada.historico, entrada.novas, saida.fatos_depois))
     if etapa == "sdr" and familia == "auxilio_acidente":
         linhas.append(situacoes.linha_outro_assunto(entrada.historico, entrada.novas))
     if etapa in ("sdr", "periododegraca", "closer", "contratos", "assinatura"):
@@ -11717,8 +11719,10 @@ def _liberou_repetir(entrada: Entrada, reenvio: bool = True) -> bool:
 _CUMPRIMENTO = frozenset({"oi", "ola", "bom", "boa", "dia", "tarde", "noite", "tudo", "bem", "e", "ai", "voce", "vc",
                           "de", "novo", "opa", "alo"})
 _CONFERENCIA_DO_CONTRATO = re.compile(r"\b(?:posso gerar|esta tudo (?:certo|correto)|tudo correto)\b")
-ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA = ("Você acabou de fazer essa pergunta. Reformule em sim ou não, ou deixe o campo e "
-                                     "siga para a próxima pergunta.")
+# 01/01: a orientação mandava "reformule em sim ou não" e era isso que saía: a mesma pergunta, com outras palavras.
+ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA = ("Você acabou de fazer essa pergunta. Use o que o lead respondeu, mesmo que tenha sido do jeito "
+                                     "dele, e siga para a próxima pergunta. Só se não der para entender nada da resposta, pergunte "
+                                     "uma única vez por outro lado, com um exemplo do dia a dia.")
 
 
 # Piloto real (29/11, B2068 e B0392): a IA perguntava o mesmo ASSUNTO com palavras um pouco diferentes ("como o autismo
@@ -11742,8 +11746,20 @@ _MOLDURA = re.compile(r"^(?:so (?:para|pra) (?:eu )?confirmar|so confirmando|dei
                       r"(?:voce\s+)?|[\s,]*(?:sim ou nao|ou nao)\s*$")
 
 
+# "Para preencher o contrato, qual é o seu CPF?" e "..., qual é o seu estado civil?" só têm a entrada em comum (01/01).
+_ENTRADA_DA_COLETA = re.compile(r"^(?:e |agora )?para (?:preencher|incluir|completar|localizar|colocar|finalizar)\b(?: \w+){0,7}? "
+                                r"(?=(?:qual|quais|me passa|me informe)\b)")
+
+
 def _sem_moldura(pergunta_normal: str) -> str:
-    return _MOLDURA.sub("", pergunta_normal).strip()
+    return _ENTRADA_DA_COLETA.sub("", _MOLDURA.sub("", pergunta_normal).strip()).strip()
+
+
+# 01/01 (592 de 2.000 pares reais): "qual era sua profissão na época do acidente?" e "recebeu auxílio-doença na época do
+# acidente?" contavam como a mesma pergunta pelas palavras da cena. O aviso falso saía em quase toda triagem e perdia a força.
+_CENA_DA_PERGUNTA = frozenset({"acide", "epoca", "data", "momen", "antes", "depoi", "aconte", "acont", "caso", "pedid", "contr"})
+_DADO_DA_COLETA = re.compile(r"\b(?:cpf|rg|cep|e ?mail|bairro|profissao|estado civil|telefone|numero|complemento|nacionalidade|filiacao)\b")
+_QUANTO_TEMPO = re.compile(r"\b(?:quanto tempo|desde quando|ate quando)\b")
 
 
 def _raizes_do_assunto(pergunta: str) -> set[str]:
@@ -11753,10 +11769,18 @@ def _raizes_do_assunto(pergunta: str) -> set[str]:
 def _mesmo_assunto_da_pergunta(atual: str, anterior: str) -> bool:
     """A pergunta nova é a anterior com outras palavras (SequenceMatcher > 0,85 ou o mesmo assunto pelas raízes)."""
     a, b = _sem_moldura(normalizar_texto(atual)), _sem_moldura(normalizar_texto(anterior))
+    dados_a, dados_b = set(_DADO_DA_COLETA.findall(a)), set(_DADO_DA_COLETA.findall(b))
+    if dados_a and dados_b and not dados_a & dados_b:
+        return False
+    if bool(_QUANTO_TEMPO.search(a)) != bool(_QUANTO_TEMPO.search(b)):
+        return False                     # "recebeu auxílio-doença?" / "por quanto tempo?" é a pergunta seguinte
     if a and b and difflib.SequenceMatcher(None, a, b).ratio() > 0.85:
         return True
-    ra, rb = _raizes_do_assunto(atual), _raizes_do_assunto(anterior)
+    ra, rb = _raizes_do_assunto(a), _raizes_do_assunto(b)
     comum = ra & rb
+    proprias_a, proprias_b = ra - _CENA_DA_PERGUNTA, rb - _CENA_DA_PERGUNTA
+    if proprias_a and proprias_b and len(proprias_a & proprias_b) / min(len(proprias_a), len(proprias_b)) < 0.5:
+        return False
     # A anterior também com 3+ raízes: "Em qual ano aconteceu o acidente?" (acidente, aconteceu) cabe inteira em quase
     # toda pergunta do Auxílio-Acidente e não é o mesmo assunto de "trabalhava de carteira quando o acidente aconteceu?".
     return len(ra) >= 4 and len(rb) >= 3 and len(comum) >= 2 and len(comum) / min(len(ra), len(rb)) >= 0.6
@@ -11799,6 +11823,33 @@ def _fatos_respondem(entrada: Entrada, fatos_novos: list[dict[str, Any]], pergun
         if _raizes_do_assunto(f"{chave} {fato.get('valor') or ''}") & alvo:
             return True
     return False
+
+
+def _respostas_ja_dadas(entrada: Entrada, pergunta: str) -> list[str]:
+    """O que o lead escreveu depois de cada vez que a casa fez esta pergunta (as 2 últimas). Mídia e link não respondem."""
+    conversa = [*(entrada.historico or []), *({"autor": "lead", "texto": str(t)} for t in entrada.novas or [])]
+    achadas: list[str] = []
+    for i, m in enumerate(conversa):
+        if m.get("autor") not in _FALAS_DA_CASA or not any(
+                _mesmo_assunto_da_pergunta(pergunta, q) for q in _PERGUNTA.findall(str(m.get("texto") or ""))):
+            continue
+        falas: list[str] = []
+        for seguinte in conversa[i + 1:]:
+            if seguinte.get("autor") != "lead":
+                if falas or "?" in str(seguinte.get("texto") or ""):
+                    break
+                continue
+            falas.append(str(seguinte.get("texto") or "").strip())
+        fala = " / ".join(f for f in falas if f and not f.startswith("[") and not re.match(r"https?://", f))[:120]
+        if fala and fala not in achadas:
+            achadas.append(fala)
+    return achadas[-2:]
+
+
+def _com_as_respostas(orientacao: str, entrada: Entrada, pergunta: str) -> str:
+    """01/01: a correção dizia "não pergunte de novo" sem mostrar a resposta que já estava na conversa."""
+    dadas = _respostas_ja_dadas(entrada, pergunta)
+    return orientacao + (" Ele já respondeu: " + "; ".join(f"\"{d}\"" for d in dadas) + "." if dadas else "")
 
 
 _PEDIDO_SEM_INTERROGACAO = re.compile(r"\b(?:confirme|confirma|me (?:diga|diz|fala|informe|conta)|preciso saber)\b")
@@ -17032,6 +17083,8 @@ PERGUNTA_DO_MOTIVO = {"renda_total_reais": "hoje a renda da casa é só essa que
                       "ja_recebeu_por_esse_filho": "você já recebeu o salário-maternidade por este mesmo filho?",
                       "categoria": "você é concursada, servidora pública de regime próprio?",
                       "rural_tem_documento": "você não tem nenhum documento do trabalho rural, nem em nome de parente?",
+                      # 01/01: a chave gravada é esta; sem ela saía só "Só pra eu não errar: é isso mesmo?", 7 vezes seguidas.
+                      "documentos_rurais": "você não tem nenhum documento do trabalho rural, nem em nome de parente?",
                       "menor_16_no_parto": "você tinha menos de 16 anos quando o bebê nasceu?",
                       triagem_bpc.FATO: triagem_bpc.PERGUNTA_DO_MOTIVO}
 
