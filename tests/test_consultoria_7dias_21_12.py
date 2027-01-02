@@ -207,7 +207,12 @@ def test_descontado_em_folha_responde_a_carteira():
 
 @pytest.mark.parametrize("resposta", ["o card não especifica se os primeiros pagamentos são direcionados ao escritório",
                                       "ainda preciso completar a triagem para saber se o caso se enquadra",
-                                      "Resumo (BLOCO B): seus dados estão certos?"])
+                                      "Resumo (BLOCO B): seus dados estão certos?",
+                                      # 02/01: frases sem a palavra do 1º grupo derrubavam o turno ("no such group") e o lead ficava sem resposta
+                                      "O contrato não especifica o número de parcelas.",
+                                      "Isso não está especificado aqui.",
+                                      "Já considerei essa informação.",
+                                      "Qual pergunta eu faço agora?"])
 def test_termo_interno_dito_ao_lead(resposta):
     assert turno._termo_interno_dito(_ent(["e como fica o pagamento?"]), [resposta])
 

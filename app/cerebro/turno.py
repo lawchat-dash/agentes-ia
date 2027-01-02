@@ -16251,7 +16251,7 @@ def _termo_interno_dito(entrada: Entrada, textos: list[str]) -> str | None:
     do_lead = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
                                         + [str(t or "") for t in entrada.novas or []]))
     for achado in _TERMO_INTERNO.finditer(normalizar_texto(" ".join(str(t or "") for t in textos))):
-        chave = (achado.group(1) or achado.group(2) or "").split(" ")[0].rstrip("s")
+        chave = (achado.group(1) or "").split(" ")[0].rstrip("s")
         if chave and re.search(rf"\b{chave}", do_lead):
             continue
         return achado.group(0)
