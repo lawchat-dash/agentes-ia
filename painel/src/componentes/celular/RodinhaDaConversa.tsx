@@ -12,7 +12,9 @@ import { Folha } from "./Folha";
  * IA, resumo, agendar...); no celular ela esconde. O círculo abre uma rodinha com os mesmos apps, já com os dados da conversa.
  *  - conversa aberta por uma lista do painel: o painel sabe quem é;
  *  - aberta pela lista da própria plataforma: ele não tem como saber (é outro site dentro do quadro), então mostra as
- *    últimas conversas para a pessoa só tocar no nome (a busca fica de apoio e não abre o teclado sozinha).
+ *    últimas conversas para a pessoa só tocar no nome (a busca fica de apoio e não abre o teclado sozinha). Pergunta a cada
+ *    toque no círculo, com a última escolhida em primeiro: a pessoa pode ter aberto outra conversa nesse meio tempo, e a
+ *    rodinha ficava presa na anterior (02/01).
  * O nome fica sempre no meio da rodinha, para ninguém mexer na conversa errada.
  */
 interface Atalhos { id_lead: string; nome: string; sessao: string | null; contato: string | null; apps: { codigo: string; url: string }[] }
@@ -42,6 +44,8 @@ export function RodinhaDaConversa({ escritorio }: { escritorio: string }) {
   const { pathname } = useLocation();
   const cheia = useTelaCheia();
   const [escolhido, setEscolhido] = useState<Quem | null>(null);
+  const [ultima, setUltima] = useState<Conversa | null>(null);
+  const { navegou, continuaNela } = useNavegouNaPlataforma(cheia);
   const [aberta, setAberta] = useState(false);
   const [perguntando, setPerguntando] = useState(false);
   const [app, setApp] = useState<string | null>(null);
@@ -49,6 +53,7 @@ export function RodinhaDaConversa({ escritorio }: { escritorio: string }) {
   const [erro, setErro] = useState<string | null>(null);
   // Mudou a conversa aberta (ou saiu dela): esquece quem tinha sido escolhido.
   useEffect(() => { setEscolhido(null); setAberta(false); setApp(null); }, [cheia, escritorio, pathname]);
+  useEffect(() => { setUltima(null); }, [escritorio]);
 
   const quem = escolhido ?? (cheia?.id ? { id: cheia.id, nome: cheia.nome ?? "Lead" } : null);
   const idQuem = quem?.id;
@@ -73,9 +78,11 @@ export function RodinhaDaConversa({ escritorio }: { escritorio: string }) {
   const raio = 112;
   return (
     <>
-      <Circulo aoTocar={() => { if (quem) setAberta(true); else setPerguntando(true); }} />
+      <Circulo aoTocar={() => {
+        if (cheia?.id && !navegou()) { setEscolhido(null); setAberta(true); } else setPerguntando(true);
+      }} />
       <Folha aberta={perguntando} aoFechar={() => setPerguntando(false)} titulo="Escolha a conversa" cheia classe="rod-folha">
-        <EscolherConversa aoEscolher={(l) => { setEscolhido({ id: l.id_lead, nome: l.nome }); setPerguntando(false); setAberta(true); }} />
+        <EscolherConversa primeiro={ultima} aoEscolher={(l) => { setUltima(l); if (l.id_lead === cheia?.id) continuaNela(); setEscolhido({ id: l.id_lead, nome: l.nome }); setPerguntando(false); setAberta(true); }} />
       </Folha>
       {aberta && quem && createPortal(
         <div className="rod-veu" role="dialog" aria-modal="true" aria-label={`Ações da conversa de ${quem.nome}`} onClick={() => setAberta(false)}>
@@ -84,6 +91,7 @@ export function RodinhaDaConversa({ escritorio }: { escritorio: string }) {
               <small>Conversa de</small><b>{quem.nome}</b>
               {!atalhos && !erro && <Loader2 className="cia-gira" size={18} aria-label="Carregando" />}
               {erro && <em role="alert">{erro}</em>}
+              {atalhos && !atalhos.sessao && <em>Sem atendimento aberto: só a IA</em>}
               <button type="button" onClick={() => { setAberta(false); setPerguntando(true); }}>Trocar</button>
             </div>
             {itens.map((codigo, i) => {
@@ -104,6 +112,22 @@ export function RodinhaDaConversa({ escritorio }: { escritorio: string }) {
   );
 }
 
+/**
+ * A conversa foi aberta por uma lista do painel, mas a pessoa pode voltar e abrir outra dentro da própria plataforma. Ela não
+ * avisa; só que cada tela nova dela entra no histórico do navegador. Cresceu depois de assentar: a rodinha pergunta de quem é.
+ */
+const ASSENTA_MS = 15_000;
+function useNavegouNaPlataforma(cheia: unknown) {
+  const base = useRef(window.history.length);
+  useEffect(() => {
+    base.current = window.history.length;
+    const fim = Date.now() + ASSENTA_MS;
+    const t = window.setInterval(() => { base.current = window.history.length; if (Date.now() > fim) window.clearInterval(t); }, 500);
+    return () => window.clearInterval(t);
+  }, [cheia]);
+  return { navegou: () => window.history.length !== base.current, continuaNela: () => { base.current = window.history.length; } };
+}
+
 const haQuanto = (iso?: string | null) => {
   if (!iso) return "";
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -111,7 +135,7 @@ const haQuanto = (iso?: string | null) => {
 };
 
 /** As últimas conversas, prontas para tocar. Digitou: procura em todas (com ou sem acento, telefone com ou sem o 9). */
-export function EscolherConversa({ aoEscolher }: { aoEscolher: (l: LeadIA) => void }) {
+export function EscolherConversa({ aoEscolher, primeiro }: { aoEscolher: (l: LeadIA) => void; primeiro?: LeadIA | null }) {
   const [q, setQ] = useState("");
   const [recentes, setRecentes] = useState<Conversa[] | null>(null);
   const [achados, setAchados] = useState<{ termo: string; lista: Conversa[] } | null>(null);
@@ -129,7 +153,8 @@ export function EscolherConversa({ aoEscolher }: { aoEscolher: (l: LeadIA) => vo
     }, procurando ? 300 : 0);
     return () => { vale = false; window.clearTimeout(t); };
   }, [termo, procurando, vez]);
-  const lista = procurando ? (achados?.termo === termo ? achados.lista : null) : recentes;
+  const ultimas = recentes && primeiro ? [recentes.find((l) => l.id_lead === primeiro.id_lead) ?? primeiro as Conversa, ...recentes.filter((l) => l.id_lead !== primeiro.id_lead)] : recentes;
+  const lista = procurando ? (achados?.termo === termo ? achados.lista : null) : ultimas;
   return (
     <div className="rod-escolha">
       <label className="rod-busca">
@@ -147,7 +172,7 @@ export function EscolherConversa({ aoEscolher }: { aoEscolher: (l: LeadIA) => vo
               <button type="button" onClick={() => aoEscolher(l)}>
                 <i aria-hidden>{(l.nome || "?").trim().charAt(0).toUpperCase()}</i>
                 <span><b>{l.nome}</b><small>{l.telefone ?? "Sem telefone"} · {l.encerrado ? "encerrada" : l.ia_ligada ? "IA ligada" : "IA desativada"}</small></span>
-                <time>{haQuanto(l.falou_em)}</time>
+                <time>{!procurando && l.id_lead === primeiro?.id_lead ? "última usada" : haQuanto(l.falou_em)}</time>
               </button>
             </li>
           ))}
@@ -173,7 +198,7 @@ function AbreApp({ app, quem, atalhos, link, aoFechar }: { app: string | null; q
 }
 
 function IADaConversa({ atalhos }: { atalhos: Atalhos }) {
-  const [alvo] = useState(() => ({ sessao: atalhos.sessao ?? undefined, contato: atalhos.contato ?? undefined }));
+  const [alvo] = useState(() => ({ idLead: atalhos.id_lead, sessao: atalhos.sessao ?? undefined, contato: atalhos.contato ?? undefined }));
   const ctl = useLeadIA(alvo, true);
   return <PainelDoLead ctl={ctl} alvo={alvo} aoBuscar={false} />;
 }

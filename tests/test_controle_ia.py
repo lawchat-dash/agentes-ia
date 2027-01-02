@@ -448,6 +448,11 @@ async def test_atalhos_da_rodinha_do_celular(ambiente, monkeypatch):  # noqa: F8
         assert campos["id_da_conta"] == [conta] and campos["id_do_atendimento"] == [sessao], a
         assert ("assinatura" in campos) == (a["codigo"] == "analista")
     assert (await pedir(sem_conversa)).json()["apps"] == []
+    # 02/01: sem atendimento vinculado, o botão IA da rodinha dava erro; agora vale o próprio lead, só do escritório dele.
+    async def lead_dele(quem, cab=h):
+        return await cliente.get("/api/controle-ia/lead", params={"id_lead": quem}, headers=cab)
+    assert (await lead_dele(sem_conversa)).json()["id_lead"] == str(sem_conversa)
+    assert (await lead_dele(sem_conversa, h2)).status_code == 404 and (await lead_dele("x")).status_code == 400
     assert (await pedir(lead, h2)).status_code == 404 and (await pedir("x")).status_code == 400
     # Quem é do escritório não vê o painel de comandos, que é da equipe LawChat.
     from app.gestao.rotas import Contexto

@@ -14,7 +14,7 @@ import "./controleIA.css";
 export const MENSAGEM_CONVERSA = "lawchat-conversa-aberta";
 export const MENSAGEM_POPUP_ABERTO = "lawchat-popup-ia-aberto";   // batimento do popup do Controle da IA
 
-export interface Alvo { sessao?: string; contato?: string; telefone?: string; conta?: string }
+export interface Alvo { idLead?: string; sessao?: string; contato?: string; telefone?: string; conta?: string }
 
 export interface LeadIA {
   id_lead: string; nome: string; telefone: string | null; agente: string | null; etapa: string | null;
@@ -69,6 +69,7 @@ export function useLeadIA(alvo: Alvo | null, ativo: boolean) {
       }
       if (alvo) {
         const p = new URLSearchParams();
+        if (alvo.idLead) p.set("id_lead", alvo.idLead);
         if (alvo.sessao) p.set("sessao", alvo.sessao);
         if (alvo.contato) p.set("contato", alvo.contato);
         if (alvo.telefone) p.set("telefone", alvo.telefone);

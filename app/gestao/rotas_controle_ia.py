@@ -160,8 +160,17 @@ NAO_ACHOU = "Esta conversa não tem lead da IA neste escritório (a IA ainda nã
 
 @api.get("/lead")
 async def lead_da_conversa(pedido: Request, sessao: str = "", contato: str = "", telefone: str = "", conta: str = "",
-                           ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
-    """Lead da conversa aberta na Central: pela sessão (atendimento), pelo contato e, por último, pelo telefone."""
+                           id_lead: str = "", ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """Lead da conversa aberta na Central: pela sessão (atendimento), pelo contato e, por último, pelo telefone.
+    A rodinha do celular já sabe qual é o lead (id_lead): vale ele, mesmo sem atendimento vinculado."""
+    if id_lead.strip():
+        if not UUID.fullmatch(id_lead.strip()):
+            raise HTTPException(400, "Lead inválido.")
+        pool = _repo(pedido).pool
+        linha = await pool.fetchrow(_SELECAO + " and l.id = $2::uuid", await _escritorio(pool, ctx, conta), id_lead.strip())
+        if not linha:
+            raise HTTPException(404, NAO_ACHOU)
+        return _resumo(linha)
     sessao, contato, telefone = sessao.strip(), contato.strip(), telefone.strip()
     if not (sessao or contato or telefone):
         raise HTTPException(400, "Informe o atendimento, o contato ou o telefone da conversa.")
