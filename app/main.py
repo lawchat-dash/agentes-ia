@@ -213,7 +213,7 @@ async def _ciclo(app: FastAPI):
         tarefa_webhooks = asyncio.create_task(carteiro.rodar())
         # Resumo da fila no grupo de alerta (dono, 28/12): desligado em todas as contas até ligar uma a uma.
         from app.gestao import resumo_da_fila
-        tarefa_fila = asyncio.create_task(resumo_da_fila.rodar(repo._pool))
+        tarefa_fila = asyncio.create_task(resumo_da_fila.rodar(app))
         app.state.tarefas = {"resumo_fila": tarefa_fila, "executor": tarefa_executor, "followup": tarefa_followup, "retomar": tarefa_esperas,
                              "central": tarefa_central, "indice": tarefa_indice, "cobranca": tarefa_cobranca,
                              "crm": tarefa_crm, "contas": tarefa_contas, "relatorio": tarefa_relatorio,

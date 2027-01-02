@@ -1,5 +1,5 @@
-// Superadmin > Configurações > Resumo da fila (dono, 28/12): de segunda a sexta, na hora escolhida, o grupo de alerta da
-// conta recebe quem está esperando a equipe e o que fazer. Desligado em todas as contas até ligar uma a uma.
+// Superadmin > Configurações > Resumo da fila (dono, 28/12 e 02/01): todo dia, na hora escolhida, o grupo de alerta da
+// conta recebe os leads em que ninguém da equipe entrou em ação, com motivo e link. Desligado em todas as contas até ligar uma a uma.
 // Backend: app/gestao/resumo_da_fila.py.
 import { useEffect, useState } from "react";
 import { api, enviar } from "../api";
@@ -33,7 +33,7 @@ export function ResumoDaFila({ titulo }: { titulo: string }) {
     if (campos.ligado) {
       const ok = await confirmar({
         titulo: `Ligar o resumo da fila de ${c.nome}?`, confirmar: "Ligar",
-        texto: <>De segunda a sexta às <b>{hh(x.hora)}</b>, o grupo <b>{c.grupo}</b> recebe quem está esperando a equipe. O cliente vê essa mensagem. Dia sem ninguém esperando não manda nada.</>,
+        texto: <>Todo dia às <b>{hh(x.hora)}</b>, o grupo <b>{c.grupo}</b> recebe os leads em que ninguém da equipe entrou em ação. O cliente vê essa mensagem. Dia sem ninguém esperando não manda nada.</>,
       });
       if (!ok) return;
     }
@@ -49,14 +49,14 @@ export function ResumoDaFila({ titulo }: { titulo: string }) {
       <div className="cfg-cabeca"><h1 className="cfg-tit">{titulo}</h1></div>
       {erro && <Alerta tipo="bad">Não deu para carregar as contas: {erro}</Alerta>}
       {dados && (
-        <Bloco titulo="Contas" texto={<><b>{ligadas} de {dados.length}</b> ligadas. A mensagem sai no grupo de alerta da conta, de segunda a sexta. Clique numa conta para ver o texto que sairia agora.</>}>
+        <Bloco titulo="Contas" texto={<><b>{ligadas} de {dados.length}</b> ligadas. A mensagem sai no grupo de alerta da conta, todo dia. Clique numa conta para ver o texto que sairia agora.</>}>
           <div className="cfg-dupla">
             <div className="cfg-lista">
               {dados.map((c) => (
                 <div key={c.id} className={`cfg-cliente ${c.id === atual?.id ? "on" : ""}`} onClick={() => setSel(c.id)}>
                   <div className="cfg-cliente-topo">
                     <div className="min-w-0"><b>{c.nome}</b>
-                      <span className="cfg-cliente-sub">{!c.grupo ? "Sem grupo de alerta" : c.ligado ? `Segunda a sexta às ${hh(c.hora)}` : "Desligado"}</span></div>
+                      <span className="cfg-cliente-sub">{!c.grupo ? "Sem grupo de alerta" : c.ligado ? `Todo dia às ${hh(c.hora)}` : "Desligado"}</span></div>
                     <div onClick={(ev) => ev.stopPropagation()}>
                       <Interruptor ligado={c.ligado} rotulo={`Resumo da fila de ${c.nome}`} desligado={ocupado || (!c.ligado && !c.grupo)}
                         aoMudar={(v) => void salvar(c, { ligado: v })} />

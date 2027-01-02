@@ -30,7 +30,7 @@ type Secao = { codigo: string; rotulo: string; resumo: string; icone: LucideIcon
 
 const SECOES: Secao[] = [
   { codigo: "relatorio", rotulo: "Relatório diário", resumo: "Grupo, hora e envio de cada cliente, e as mensagens de cada tipo de dia.", icone: CalendarClock },
-  { codigo: "fila", rotulo: "Resumo da fila", resumo: "Quem espera a equipe, de manhã, no grupo de alerta de cada conta.", icone: ListTodo },
+  { codigo: "fila", rotulo: "Resumo da fila", resumo: "Leads sem ação da equipe, todo dia, no grupo de alerta de cada conta.", icone: ListTodo },
   { codigo: "trafego", rotulo: "Relatório de tráfego pago", resumo: "PDF da semana por cliente: criativos, contratos e ajustes nos anúncios.", icone: Megaphone, pdf: "trafego" },
   { codigo: "atendimento", rotulo: "Relatório de atendimento", resumo: "PDF por conta e período: o que funcionou, o que melhorar e quem chamar.", icone: FileText },
 ];

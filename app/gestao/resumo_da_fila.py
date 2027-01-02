@@ -1,7 +1,7 @@
 """Resumo da fila no grupo do escritório (dono, 28/12): quem espera a equipe, no WhatsApp, sem ninguém precisar abrir a aba.
 
-De segunda a sexta, na hora escolhida, o grupo de alerta da conta recebe os primeiros nomes da lista "Fale agora" com o que
-fazer. Nasce DESLIGADO em todas as contas: liga em Superadmin > Configurações > Resumo da fila, conta por conta. Dia sem
+Todo dia, na hora escolhida, o grupo de alerta da conta recebe até 10 leads que precisam de atenção e em que ninguém da equipe
+entrou em ação: nome, motivo e link da conversa (texto e "todo dia" pedidos pelo dono em 02/01). Nasce DESLIGADO em todas as contas: liga em Superadmin > Configurações > Resumo da fila, conta por conta. Dia sem
 ninguém esperando não manda nada.
 
 Sem tabela nova: a escolha fica em agentesia_escritorios.config->'resumo_fila' ({"ligado", "hora"}) e o envio é uma ação
@@ -19,11 +19,13 @@ import json
 import logging
 import random
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.cerebro.sinais import link_da_conversa
 from app.gestao import supervisao as regra
 from app.gestao.placar_calculo import BRASILIA
 from app.gestao.rotas import ADMIN, Contexto, _repo
@@ -31,7 +33,7 @@ from app.gestao.rotas import ADMIN, Contexto, _repo
 log = logging.getLogger("agentesia.resumo_fila")
 api = APIRouter(prefix="/api/admin/resumo-fila")
 
-NOMES = 5                        # quantos leads vão com nome; o resto vira número
+NOMES = 10                       # quantos leads vão com nome e link; o resto vira número
 HORA_PADRAO = 9
 ATRASO_MAX_H = 2                 # servidor parado na hora marcada: ainda manda até aqui
 ESPACO_S = (60, 150)             # entre um grupo e outro, como no relatório diário (não arriscar o número)
@@ -55,43 +57,46 @@ def _nome(item: dict[str, Any]) -> str:
     return f"Lead com final {str(item.get('telefone') or '')[-4:] or '?'}"
 
 
-def _leads(n: int) -> str:
-    return f"{n} {'lead' if n == 1 else 'leads'}"
+def ninguem_agiu(item: dict[str, Any], momento: datetime) -> bool:
+    """Espera a equipe e ninguém entrou em ação: nenhuma pessoa assumiu a conversa nem falou com o lead nas últimas 24 h."""
+    equipe_em = item.get("_equipe_em")
+    return (item["grupo"] in (*regra.DE_AGORA, "atrasado") and not item.get("alguem_pegou")
+            and not (equipe_em and momento - equipe_em < timedelta(hours=regra.HOJE_H)))
 
 
-def montar(fila: list[dict[str, Any]], contratos: list[dict[str, Any]], escritorio: str, momento: datetime) -> str | None:
+def montar(fila: list[dict[str, Any]], config: dict[str, Any] | None, momento: datetime) -> str | None:
     """O texto do grupo, ou None quando ninguém espera. `fila` já vem na ordem da tela."""
-    agora = [i for i in fila if i["grupo"] in regra.DE_AGORA]
-    atrasados = [i for i in fila if i["grupo"] == "atrasado"]
-    if not agora and not atrasados:
+    lista = [i for i in fila if ninguem_agiu(i, momento)]
+    if not lista:
         return None
-    lista = agora or atrasados
-    if agora:
-        abre = f"*{_leads(len(agora))}* {'espera' if len(agora) == 1 else 'esperam'} a equipe agora."
-    else:
-        abre = f"*{_leads(len(atrasados))}* {'espera' if len(atrasados) == 1 else 'esperam'} a equipe há mais de 1 dia."
-    linhas = [f"📋 *Fale agora · {escritorio.replace('*', '').strip()}*", "", abre + (" Comece por:" if len(lista) > 1 else "")]
+    linhas = ["🚨 *Leads que precisam de atenção e ninguém da equipe entrou em ação*"]
     for n, i in enumerate(lista[:NOMES], 1):
-        linhas += ["", f"{n}. *{_nome(i)}* (espera há {_espera(i['espera_desde'], momento)})", f"{i['fazer']}. {i['porque']}."]
+        linhas += ["", f"{n}. *{_nome(i)}* ({i['porque']}, espera há {_espera(i['espera_desde'], momento)})"]
+        if link := link_da_conversa(config, i.get("_sessao")):
+            linhas.append(link)
     resto = len(lista) - NOMES
     if resto > 0:
-        linhas += ["", f"E mais {resto} na lista."]
-    if agora and atrasados:
-        linhas += ["", f"⏳ {'Outro espera' if len(atrasados) == 1 else f'Outros {len(atrasados)} esperam'} há mais de 1 dia."]
-    na_lista = {i["id"] for i in lista}
-    assinar = sum(1 for c in contratos if c["situacao"] == "falta_assinar" and c["parado"] and c["id"] not in na_lista)
-    if assinar:
-        linhas += ["", f"✍️ {assinar} {'contrato espera' if assinar == 1 else 'contratos esperam'} a assinatura: vale oferecer ajuda."]
-    linhas += ["", "Responda pela aba *Atendimento* do painel. Quem é respondido sai da lista sozinho."]
+        linhas += ["", f"E mais {resto} na aba *Atendimento* do painel."]
     return "\n".join(linhas)
 
 
-async def preparar(pool: Any, id_escritorio: str, nome: str) -> str | None:
+async def preparar(app: Any, id_escritorio: str) -> str | None:
+    """`app`: o aplicativo no ar. O envio das 9 h roda sem ninguém com a tela aberta, então confere na hora, na plataforma,
+    quem já está com uma pessoa; sem isso o grupo cobraria lead que alguém acabou de assumir."""
     from app.gestao import rotas_supervisao as sup
 
+    pool = app.state.gestao.pool
     lido = await sup._ler(pool, id_escritorio)
-    fila = await sup._com_a_plataforma(pool, id_escritorio, lido["fila"], None)      # o que já foi encerrado por lá não é cobrado
-    return montar(fila, lido["contratos"], nome, lido["momento"])
+    esperando = [i for i in lido["fila"] if ninguem_agiu(i, lido["momento"])]
+    if esperando:
+        sessoes = [i["_sessao"] for i in esperando[:NOMES * 2] if i["_sessao"]]
+        try:
+            await asyncio.wait_for(sup._conferir(SimpleNamespace(app=app), id_escritorio, sessoes), 40)
+        except asyncio.TimeoutError:
+            log.warning("resumo da fila: a plataforma demorou, vale só o banco (%s)", id_escritorio)
+    fila = await sup._com_a_plataforma(pool, id_escritorio, lido["fila"], None)
+    config = await pool.fetchval("select config from agentesia_escritorios where id = $1::uuid", id_escritorio)
+    return montar(fila, json.loads(config) if isinstance(config, str) else config, lido["momento"])
 
 
 # ------------------------------------------------------------------ o envio
@@ -105,14 +110,13 @@ def _escolha(config: Any) -> dict[str, Any]:
     return {"ligado": c.get("ligado") is True, "hora": hora if isinstance(hora, int) and 0 <= hora <= 23 else HORA_PADRAO}
 
 
-async def enviar_devidos(pool: Any, agora: datetime | None = None) -> int:
+async def enviar_devidos(app: Any, agora: datetime | None = None) -> int:
     """Põe na fila de envio o resumo de cada conta ligada cuja hora chegou. Devolve quantos."""
     from app.gestao.rotas_ao_vivo import _liberado
 
+    pool = app.state.gestao.pool
     agora = agora or datetime.now(timezone.utc)
     local = agora.astimezone(BRASILIA)
-    if local.weekday() >= 5:
-        return 0
     contas = await pool.fetch(
         """select e.id, e.nome, e.config->'resumo_fila' as escolha, g.id_grupo from agentesia_escritorios e
              join agentesia_grupo_alerta g on g.id_escritorio = e.id and g.ativo and g.id_grupo is not null
@@ -124,7 +128,7 @@ async def enviar_devidos(pool: Any, agora: datetime | None = None) -> int:
         if not hora <= local.hour <= hora + ATRASO_MAX_H or not await _liberado(pool, str(c["id"])):
             continue
         try:
-            texto = await preparar(pool, str(c["id"]), c["nome"])
+            texto = await preparar(app, str(c["id"]))
         except Exception:  # noqa: BLE001 - uma conta não trava as outras; tenta de novo no próximo minuto
             log.exception("resumo da fila do escritório %s falhou", c["id"])
             continue
@@ -146,10 +150,10 @@ def _chave_do_dia(local: datetime) -> str:
     return f":{EVENTO}:{local.date().isoformat()}"
 
 
-async def rodar(pool: Any, intervalo_s: float = 60.0) -> None:
+async def rodar(app: Any, intervalo_s: float = 60.0) -> None:
     while True:
         try:
-            await enviar_devidos(pool)
+            await enviar_devidos(app)
         except Exception:  # noqa: BLE001 - tenta no próximo minuto
             log.exception("resumo da fila: a rodada falhou")
         await asyncio.sleep(intervalo_s)
@@ -189,9 +193,8 @@ async def ver(pedido: Request, _: Contexto = Depends(ADMIN)) -> list[dict[str, A
 
 @api.get("/{id_escritorio}/previa")
 async def previa(id_escritorio: str, pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
-    pool = _repo(pedido).pool
-    conta = await _conta(pool, id_escritorio)
-    return {"texto": await preparar(pool, str(conta["id"]), conta["nome"])}
+    conta = await _conta(_repo(pedido).pool, id_escritorio)
+    return {"texto": await preparar(pedido.app, str(conta["id"]))}
 
 
 class Escolha(BaseModel):
